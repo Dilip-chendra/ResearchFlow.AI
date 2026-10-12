@@ -14,6 +14,9 @@ import {
   BYOKKeyRecord,
   WorkspaceAIConfig,
   AIProviderType,
+  CompetitiveChangeItem,
+  StrategicDecision,
+  ResearchSchedule,
 } from '../types';
 import { UserAccount, UserSession } from './store';
 
@@ -212,6 +215,39 @@ export class NeonDatabaseAdapter {
           data JSONB NOT NULL
         )
       `;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_change_radar (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          significance TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_change_radar_ws ON app_change_radar(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_strategic_decisions (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          status TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_strategic_decisions_ws ON app_strategic_decisions(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_schedules (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
+
       this.isInitialized = true;
       logger.info('[NEON] PostgreSQL schema initialized successfully.');
     } catch (err: any) {
@@ -798,6 +834,76 @@ export class NeonDatabaseAdapter {
   }
 
   /**
+   * Persists a competitive change item to Neon Postgres.
+   */
+  public async saveChangeItem(item: CompetitiveChangeItem): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_change_radar (id, workspace_id, significance, created_at, data)
+        VALUES (
+          ${item.id},
+          ${item.workspaceId || 'ws_default_prod'},
+          ${item.significance || 'MEDIUM'},
+          ${item.detectedAt || new Date().toISOString()},
+          ${JSON.stringify(item)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save change item to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a strategic decision to Neon Postgres.
+   */
+  public async saveStrategicDecision(decision: StrategicDecision): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_strategic_decisions (id, workspace_id, status, created_at, data)
+        VALUES (
+          ${decision.id},
+          ${decision.workspaceId || 'ws_default_prod'},
+          ${decision.status || 'PENDING_EVALUATION'},
+          ${decision.decidedAt || new Date().toISOString()},
+          ${JSON.stringify(decision)}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save strategic decision to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a research schedule to Neon Postgres.
+   */
+  public async saveSchedule(schedule: ResearchSchedule): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_schedules (id, workspace_id, created_at, data)
+        VALUES (
+          ${schedule.id},
+          ${schedule.workspaceId || 'ws_default_prod'},
+          ${schedule.createdAt || new Date().toISOString()},
+          ${JSON.stringify(schedule)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save schedule to Postgres:', err.message);
+    }
+  }
+
+  /**
    * Loads all domain entities from Neon Postgres into memory.
    */
   public async loadInitialDomainRecords(): Promise<{
@@ -810,6 +916,9 @@ export class NeonDatabaseAdapter {
     subscriptions: UserSubscription[];
     byokKeys: BYOKKeyRecord[];
     aiConfigs: WorkspaceAIConfig[];
+    changeItems: CompetitiveChangeItem[];
+    strategicDecisions: StrategicDecision[];
+    schedules: ResearchSchedule[];
   }> {
     if (!this.sql) {
       return {
@@ -822,6 +931,9 @@ export class NeonDatabaseAdapter {
         subscriptions: [],
         byokKeys: [],
         aiConfigs: [],
+        changeItems: [],
+        strategicDecisions: [],
+        schedules: [],
       };
     }
 
@@ -837,6 +949,9 @@ export class NeonDatabaseAdapter {
         subRows,
         byokRows,
         aiConfigRows,
+        changeRows,
+        decisionRows,
+        scheduleRows,
       ] = (await Promise.all([
         this.sql`SELECT data FROM app_research_jobs`,
         this.sql`SELECT data FROM app_sources`,
@@ -847,7 +962,10 @@ export class NeonDatabaseAdapter {
         this.sql`SELECT data FROM app_user_subscriptions`,
         this.sql`SELECT data FROM app_byok_keys`,
         this.sql`SELECT data FROM app_workspace_ai_configs`,
-      ])) as [any[], any[], any[], any[], any[], any[], any[], any[], any[]];
+        this.sql`SELECT data FROM app_change_radar`,
+        this.sql`SELECT data FROM app_strategic_decisions`,
+        this.sql`SELECT data FROM app_schedules`,
+      ])) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
 
       const parseJson = (r: any) => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data);
 
@@ -861,6 +979,9 @@ export class NeonDatabaseAdapter {
         subscriptions: subRows.map(parseJson),
         byokKeys: byokRows.map(parseJson),
         aiConfigs: aiConfigRows.map(parseJson),
+        changeItems: changeRows.map(parseJson),
+        strategicDecisions: decisionRows.map(parseJson),
+        schedules: scheduleRows.map(parseJson),
       };
     } catch (err: any) {
       logger.warn('[NEON] Failed to load domain records from Postgres:', err.message);
@@ -874,6 +995,9 @@ export class NeonDatabaseAdapter {
         subscriptions: [],
         byokKeys: [],
         aiConfigs: [],
+        changeItems: [],
+        strategicDecisions: [],
+        schedules: [],
       };
     }
   }

@@ -578,6 +578,14 @@ export const api = {
   getExecutiveBrief: () => request<{ success: boolean; brief: ExecutiveBrief }>('/api/war-room/brief'),
   getCompanyScorecard: () => request<{ success: boolean; scorecard: CompanyScorecard }>('/api/war-room/scorecard'),
   getStrategicDecisions: () => request<{ success: boolean; decisions: StrategicDecision[] }>('/api/war-room/decisions'),
+  evaluateDecisionOutcome: (id: string, data: { actualOutcome: string; status: 'SUCCESS' | 'MIXED' | 'FAILED'; learningNotes?: string }) =>
+    request<{ success: boolean; decision: StrategicDecision }>(`/api/war-room/decisions/${id}/outcome`, { method: 'POST', body: JSON.stringify(data) }),
+  convertChangeItemToCounterMove: (id: string) =>
+    request<{ success: boolean; recommendation: WarRoomRecommendation; task?: ExecutionTask }>(`/api/change-radar/${id}/counter-move`, { method: 'POST' }),
+  actionChangeRadarItem: (id: string) =>
+    request<{ success: boolean; item: any }>(`/api/change-radar/${id}/action`, { method: 'POST' }),
+  detectChangeRadar: (data: { sourceUrl: string; sourceTitle?: string; category?: string; previousSnippet?: string; currentSnippet: string }) =>
+    request<any>('/api/change-radar/detect', { method: 'POST', body: JSON.stringify(data) }),
   getStrategicExperiments: () => request<{ success: boolean; experiments: StrategicExperiment[] }>('/api/war-room/experiments'),
   searchWarRoom: (q: string) => request<any>(`/api/war-room/search?q=${encodeURIComponent(q)}`),
 

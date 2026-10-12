@@ -18,6 +18,7 @@ import { razorpayService } from '../billing/razorpayService';
 import { entitlementEngine } from '../billing/entitlementEngine';
 import { aiGateway } from '../ai/gateway';
 import { User, Workspace, ActionableTaskItem, ExecutionTask, JobStatus, AIProviderType } from '../types';
+import { signalMonitoringService } from '../services/signalMonitoringService';
 import { emailService } from '../services/emailService';
 
 export const apiRouter = Router();
@@ -1722,26 +1723,8 @@ apiRouter.post('/schedules/:id/run-now', async (req: Request, res: Response) => 
   if (!schedule) return res.status(404).json({ error: 'Schedule not found' });
 
   try {
-    const job = researchService.createJob(
-      {
-        businessName: schedule.businessName,
-        businessDescription: schedule.businessDescription,
-        campaignObjective: schedule.campaignObjective,
-        targetAudience: schedule.targetAudience,
-        competitorUrls: schedule.sourceUrls,
-        additionalUrls: [],
-      },
-      wsId
-    );
-
-    job.scheduleId = schedule.id;
-    db.saveResearchJob(job);
-
-    schedule.lastRunAt = new Date().toISOString();
-    schedule.lastJobId = job.id;
-    db.saveSchedule(schedule);
-
-    res.json(job);
+    const result = await signalMonitoringService.executeScheduledScan(schedule.id, wsId);
+    res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -1754,6 +1737,50 @@ apiRouter.get('/change-radar', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
   const radar = db.listChangeRadar(wsId);
   res.json(radar);
+});
+
+apiRouter.post('/change-radar/detect', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  const { sourceUrl, sourceTitle, category, previousSnippet, currentSnippet } = req.body;
+  if (!sourceUrl || !currentSnippet) {
+    return res.status(400).json({ error: 'sourceUrl and currentSnippet are required.' });
+  }
+  const result = signalMonitoringService.evaluateChange({
+    workspaceId: wsId,
+    sourceUrl,
+    sourceTitle: sourceTitle || sourceUrl,
+    category: category || 'MARKET_OFFERING',
+    previousSnippet,
+    currentSnippet,
+  });
+  res.json(result);
+});
+
+apiRouter.post('/change-radar/:id/action', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  const radar = db.listChangeRadar(wsId);
+  const item = radar.find(r => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Change item not found' });
+
+  item.isActioned = true;
+  db.saveChangeItem(item);
+  res.json({ success: true, item });
+});
+
+apiRouter.post('/change-radar/:id/counter-move', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  const user = getAuthUser(req);
+  try {
+    const result = warRoomService.createCounterMoveFromChangeItem(
+      wsId,
+      req.params.id,
+      user?.id || 'usr_system',
+      user?.name || 'Strategic Lead'
+    );
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 apiRouter.get('/sources/health', (req: Request, res: Response) => {
@@ -3200,6 +3227,27 @@ apiRouter.get('/war-room/decisions', (req: Request, res: Response) => {
     res.json({ success: true, decisions });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/war-room/decisions/:id/outcome', (req: Request, res: Response) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const user = getAuthUser(req);
+    const { actualOutcome, status, learningNotes } = req.body;
+    if (!actualOutcome || !status) {
+      return res.status(400).json({ error: 'actualOutcome and status (SUCCESS, MIXED, FAILED) are required.' });
+    }
+    const decision = warRoomService.evaluateDecisionOutcome(
+      wsId,
+      req.params.id,
+      { actualOutcome, status, learningNotes },
+      user?.id || 'usr_system',
+      user?.name || 'Strategic Lead'
+    );
+    res.json({ success: true, decision });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
   }
 });
 

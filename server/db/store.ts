@@ -367,9 +367,18 @@ export class PersistentDatabaseStore {
       for (const c of domain.aiConfigs) {
         this.workspaceAIConfigs.set(c.workspaceId, c);
       }
+      for (const chg of domain.changeItems || []) {
+        this.changeItems.set(chg.id, chg);
+      }
+      for (const dec of domain.strategicDecisions || []) {
+        this.strategicDecisions.set(dec.id, dec);
+      }
+      for (const sched of domain.schedules || []) {
+        this.schedules.set(sched.id, sched);
+      }
 
       logger.info(
-        `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks.`
+        `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks, ${(domain.changeItems || []).length} changes, ${(domain.strategicDecisions || []).length} decisions.`
       );
     } catch (err: any) {
       logger.warn('[store] Error hydrating from Neon:', err?.message || err);
@@ -1938,6 +1947,11 @@ export class PersistentDatabaseStore {
   saveSchedule(schedule: ResearchSchedule): ResearchSchedule {
     this.schedules.set(schedule.id, schedule);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveSchedule(schedule).catch(err => {
+        logger.warn('[store] Failed to save schedule to Neon:', err?.message || err);
+      });
+    }
     return schedule;
   }
 
@@ -2000,6 +2014,11 @@ export class PersistentDatabaseStore {
   saveChangeItem(item: CompetitiveChangeItem): CompetitiveChangeItem {
     this.changeItems.set(item.id, item);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveChangeItem(item).catch(err => {
+        logger.warn('[store] Failed to save change item to Neon:', err?.message || err);
+      });
+    }
     return item;
   }
 
@@ -2962,6 +2981,11 @@ export class PersistentDatabaseStore {
   saveStrategicDecision(decision: StrategicDecision): StrategicDecision {
     this.strategicDecisions.set(decision.id, decision);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveStrategicDecision(decision).catch(err => {
+        logger.warn('[store] Failed to save strategic decision to Neon:', err?.message || err);
+      });
+    }
     return decision;
   }
 

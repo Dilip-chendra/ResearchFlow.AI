@@ -19,6 +19,7 @@ import {
   WarRoomOverviewResponse,
   CampaignBrief,
   ExecutionTask,
+  CompetitiveChangeItem,
 } from '../types';
 import { db } from '../db/store';
 import { entitlementEngine } from '../billing/entitlementEngine';
@@ -945,32 +946,59 @@ export const warRoomService = {
 
     db.saveStrategicDecision(decision);
 
-    // If approved and action is GTM_CAMPAIGN, automatically create draft campaign
-    if (decisionType === 'APPROVE' && rec.actionType === 'GTM_CAMPAIGN') {
-      const campaignId = `brief_rec_${Date.now()}`;
-      const campaign: CampaignBrief = {
-        id: campaignId,
-        workspaceId,
-        researchJobId: `job_rec_${Date.now()}`,
-        title: rec.title,
-        businessName: db.getWorkspace(workspaceId)?.businessName || 'Our Product',
-        objective: rec.title,
-        targetAudience: db.getMarketModel(workspaceId)?.targetCustomers || 'Target Customers',
-        status: 'DRAFT',
-        strategicAngle: rec.rationale,
-        coreMessage: rec.title,
-        supportingMessages: ['Evidence-backed differentiation', 'Transparent positioning'],
-        proofPoints: [],
-        channels: ['LINKEDIN', 'EMAIL', 'SEO'],
-        callToAction: 'Act now with verified confidence.',
-        evidenceCount: rec.evidenceIds.length,
-        confidenceScore: rec.confidence,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      db.saveCampaignBrief(campaign);
-      rec.campaignId = campaignId;
-      db.saveWarRoomRecommendation(rec);
+    // If approved, automatically provision executable artifacts (Campaign or Task)
+    if (decisionType === 'APPROVE') {
+      if (rec.actionType === 'GTM_CAMPAIGN') {
+        const campaignId = `brief_rec_${Date.now()}`;
+        const campaign: CampaignBrief = {
+          id: campaignId,
+          workspaceId,
+          researchJobId: `job_rec_${Date.now()}`,
+          title: rec.title,
+          businessName: db.getWorkspace(workspaceId)?.businessName || 'Our Product',
+          objective: rec.title,
+          targetAudience: db.getMarketModel(workspaceId)?.targetCustomers || 'Target Customers',
+          status: 'DRAFT',
+          strategicAngle: rec.rationale,
+          coreMessage: rec.title,
+          supportingMessages: ['Evidence-backed differentiation', 'Transparent positioning'],
+          proofPoints: [],
+          channels: ['LINKEDIN', 'EMAIL', 'SEO'],
+          callToAction: 'Act now with verified confidence.',
+          evidenceCount: rec.evidenceIds.length,
+          confidenceScore: rec.confidence,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        db.saveCampaignBrief(campaign);
+        rec.campaignId = campaignId;
+        decision.campaignId = campaignId;
+        db.saveWarRoomRecommendation(rec);
+        db.saveStrategicDecision(decision);
+      } else if (rec.actionType === 'PRODUCT_FEATURE' || rec.actionType === 'DEFENSIVE_TASK' || rec.actionType === 'STRATEGIC_PIVOT') {
+        const taskId = `task_rec_${Date.now()}`;
+        const task: ExecutionTask = {
+          id: taskId,
+          workspaceId,
+          campaignId: `decision_sprint_${Date.now()}`,
+          title: rec.title,
+          description: rec.rationale,
+          channel: rec.actionType === 'PRODUCT_FEATURE' ? 'PRODUCT_CORE' : 'MARKETING_GTM',
+          status: 'PENDING',
+          assignedTo: userName,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          evidenceGrounding: [rec.metricToEvaluate],
+          evidenceCount: rec.evidenceIds.length,
+          estimatedHours: 12,
+          sourceOrigin: 'WAR_ROOM',
+        };
+        db.saveTask(task);
+        rec.taskId = taskId;
+        decision.taskId = taskId;
+        db.saveWarRoomRecommendation(rec);
+        db.saveStrategicDecision(decision);
+      }
     }
 
     db.logAuditEvent({
@@ -1020,5 +1048,149 @@ export const warRoomService = {
     );
 
     return { competitors, moves, gaps, opportunities, threats, recommendations };
+  },
+
+  /**
+   * Evaluates the measured business outcome of an implemented strategic decision.
+   * Closes the loop: Signal -> Evidence -> Decision -> Action -> Measured Outcome -> Learning.
+   */
+  evaluateDecisionOutcome(
+    workspaceId: string,
+    decisionId: string,
+    data: {
+      actualOutcome: string;
+      status: 'SUCCESS' | 'MIXED' | 'FAILED';
+      learningNotes?: string;
+    },
+    userId: string,
+    userName: string
+  ): StrategicDecision {
+    const decisions = db.getStrategicDecisions(workspaceId);
+    const decision = decisions.find(d => d.id === decisionId);
+    if (!decision) throw new Error('Decision not found in this workspace.');
+
+    decision.actualOutcome = sanitizeStrategicInput(data.actualOutcome);
+    decision.status = data.status;
+    if (data.learningNotes) {
+      decision.learningNotes = sanitizeStrategicInput(data.learningNotes);
+    }
+    decision.outcomeEvaluatedAt = new Date().toISOString();
+
+    db.saveStrategicDecision(decision);
+
+    if (decision.recommendationId) {
+      const rec = db.getWarRoomRecommendation(decision.recommendationId);
+      if (rec && rec.workspaceId === workspaceId) {
+        rec.status = 'IMPLEMENTED';
+        db.saveWarRoomRecommendation(rec);
+      }
+    }
+
+    db.logAuditEvent({
+      workspaceId,
+      actorId: userId,
+      actorName: userName,
+      action: 'UPDATE',
+      resourceType: 'DECISION_OUTCOME',
+      resourceId: decisionId,
+      details: { status: data.status, actualOutcome: data.actualOutcome, learningNotes: data.learningNotes },
+    });
+
+    return decision;
+  },
+
+  /**
+   * Converts a detected competitive change item from Change Radar directly into a Counter-Move recommendation and execution task.
+   */
+  createCounterMoveFromChangeItem(
+    workspaceId: string,
+    changeItemId: string,
+    userId: string,
+    userName: string
+  ): { recommendation: WarRoomRecommendation; task?: ExecutionTask } {
+    const changeItems = db.listChangeRadar(workspaceId);
+    const item = changeItems.find(c => c.id === changeItemId);
+    if (!item) throw new Error('Change item not found in this workspace.');
+
+    item.isActioned = true;
+    db.saveChangeItem(item);
+
+    let title = '';
+    let actionType: WarRoomRecommendation['actionType'] = 'GTM_CAMPAIGN';
+    let rationale = '';
+    let metricToEvaluate = '';
+
+    if (item.changeType === 'PRICING') {
+      title = `Counter-move: Defend against ${item.sourceTitle} pricing revision`;
+      actionType = 'GTM_CAMPAIGN';
+      rationale = `Competitor shifted pricing (${item.changeDescription}). Deploy transparent value comparison and highlight total cost of ownership advantages.`;
+      metricToEvaluate = 'Win rate against competitor and churn retention %';
+    } else if (item.changeType === 'FEATURE') {
+      title = `Product response: Counter ${item.sourceTitle} feature launch`;
+      actionType = 'PRODUCT_FEATURE';
+      rationale = `Competitor announced: ${item.changeDescription}. Evaluate roadmap acceleration or emphasize architectural superiority.`;
+      metricToEvaluate = 'Product feature adoption and competitive retention';
+    } else if (item.changeType === 'POSITIONING') {
+      title = `Strategic pivot: Counter ${item.sourceTitle} positioning shift`;
+      actionType = 'STRATEGIC_PIVOT';
+      rationale = `Competitor reframed value proposition: ${item.changeDescription}. Re-anchor our differentiated enterprise positioning and brand defensibility.`;
+      metricToEvaluate = 'Qualified inbound pipeline and enterprise deal velocity';
+    } else {
+      title = `Tactical counter-campaign: Response to ${item.sourceTitle} update`;
+      actionType = 'GTM_CAMPAIGN';
+      rationale = `Observed market signal: ${item.changeDescription}. Deploy targeted sales enablement and marketing counter-rebuttals.`;
+      metricToEvaluate = 'Sales cycle duration and objection handling pass rate';
+    }
+
+    const recId = `rec_counter_${Date.now()}`;
+    const rec: WarRoomRecommendation = {
+      id: recId,
+      workspaceId,
+      title,
+      type: 'RECOMMENDATION',
+      actionType,
+      priority: item.significance === 'CRITICAL' ? 'P1' : item.significance === 'HIGH' ? 'P1' : 'P2',
+      rationale,
+      whatIfWeDoNothing: 'Risk losing prospective evaluations and ceding perception leadership to competitor.',
+      whyThisCouldFail: 'If counter-positioning lacks credible verified evidence or delayed execution.',
+      metricToEvaluate,
+      confidence: item.confidence === 'HIGH' ? 88 : 75,
+      status: 'PROPOSED',
+      evidenceIds: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    const taskId = `task_counter_${Date.now()}`;
+    const task: ExecutionTask = {
+      id: taskId,
+      workspaceId,
+      campaignId: `counter_move_${Date.now()}`,
+      title,
+      description: rationale,
+      channel: actionType === 'PRODUCT_FEATURE' ? 'PRODUCT_CORE' : 'MARKETING_GTM',
+      status: 'PENDING',
+      assignedTo: userName || 'Product & Strategy Lead',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      evidenceGrounding: [item.changeDescription],
+      evidenceCount: 1,
+      estimatedHours: 8,
+      sourceOrigin: 'WAR_ROOM',
+    };
+    db.saveTask(task);
+    rec.taskId = taskId;
+    db.saveWarRoomRecommendation(rec);
+
+    db.logAuditEvent({
+      workspaceId,
+      actorId: userId,
+      actorName: userName,
+      action: 'CREATE',
+      resourceType: 'COUNTER_MOVE',
+      resourceId: recId,
+      details: { changeItemId, recTitle: title, taskId },
+    });
+
+    return { recommendation: rec, task };
   },
 };

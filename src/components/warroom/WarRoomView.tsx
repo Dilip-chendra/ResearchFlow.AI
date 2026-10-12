@@ -42,6 +42,8 @@ import { MapMyMarketModal } from './MapMyMarketModal';
 import { ScenarioSimulatorModal } from './ScenarioSimulatorModal';
 import { MarketGraphModal } from './MarketGraphModal';
 import { StrategicSearchModal } from './StrategicSearchModal';
+import { ChangeRadarSection } from './ChangeRadarSection';
+import { DecisionLedgerSection } from './DecisionLedgerSection';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
 export const WarRoomView: React.FC = () => {
@@ -504,7 +506,15 @@ export const WarRoomView: React.FC = () => {
         </div>
       )}
 
-      {/* 4. SECTION: COMPETITOR UNIVERSE & COVERAGE */}
+      {/* 4. SECTION: COMPETITIVE CHANGE RADAR & LIVE SIGNAL STREAM */}
+      {(perspective === 'all' || perspective === 'executive' || perspective === 'marketing') && (
+        <ChangeRadarSection
+          onRefreshOverview={loadOverview}
+          onNavigateToTasks={() => setActiveView('tasks')}
+        />
+      )}
+
+      {/* 5. SECTION: COMPETITOR UNIVERSE & COVERAGE */}
       <div className="space-y-4 min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
           <div>
@@ -1093,7 +1103,16 @@ export const WarRoomView: React.FC = () => {
         </div>
       </div>
 
-      {/* 10. SECTION: COMPANY SCORECARD */}
+      {/* 10. SECTION: STRATEGIC DECISION LEDGER & CLOSED-LOOP OUTCOMES */}
+      {(perspective === 'all' || perspective === 'executive' || perspective === 'product') && (
+        <DecisionLedgerSection
+          onRefreshOverview={loadOverview}
+          onNavigateToTasks={() => setActiveView('tasks')}
+          onNavigateToCampaigns={() => setActiveView('campaigns')}
+        />
+      )}
+
+      {/* 11. SECTION: COMPANY SCORECARD */}
       {scorecard && (
         <div className="p-5 sm:p-6 rounded-2xl border border-zinc-200 bg-white space-y-4 shadow-xs min-w-0 overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">

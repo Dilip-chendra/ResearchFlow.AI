@@ -1183,6 +1183,10 @@ export interface StrategicDecision {
   outcomeEvaluatedAt?: string;
   learningNotes?: string;
   status: 'PENDING_EVALUATION' | 'SUCCESS' | 'MIXED' | 'FAILED';
+  taskId?: string;
+  campaignId?: string;
+  experimentId?: string;
+  changeItemId?: string;
 }
 
 export interface StrategicExperiment {

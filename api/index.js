@@ -247,6 +247,35 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
+          await this.sql`
+        CREATE TABLE IF NOT EXISTS app_change_radar (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          significance TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+          await this.sql`CREATE INDEX IF NOT EXISTS idx_change_radar_ws ON app_change_radar(workspace_id)`;
+          await this.sql`
+        CREATE TABLE IF NOT EXISTS app_strategic_decisions (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          status TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+          await this.sql`CREATE INDEX IF NOT EXISTS idx_strategic_decisions_ws ON app_strategic_decisions(workspace_id)`;
+          await this.sql`
+        CREATE TABLE IF NOT EXISTS app_schedules (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+          await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
           this.isInitialized = true;
           logger.info("[NEON] PostgreSQL schema initialized successfully.");
         } catch (err) {
@@ -790,6 +819,73 @@ var init_neonAdapter = __esm({
         }
       }
       /**
+       * Persists a competitive change item to Neon Postgres.
+       */
+      async saveChangeItem(item) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_change_radar (id, workspace_id, significance, created_at, data)
+        VALUES (
+          ${item.id},
+          ${item.workspaceId || "ws_default_prod"},
+          ${item.significance || "MEDIUM"},
+          ${item.detectedAt || (/* @__PURE__ */ new Date()).toISOString()},
+          ${JSON.stringify(item)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+        } catch (err) {
+          logger.warn("[NEON] Failed to save change item to Postgres:", err.message);
+        }
+      }
+      /**
+       * Persists a strategic decision to Neon Postgres.
+       */
+      async saveStrategicDecision(decision) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_strategic_decisions (id, workspace_id, status, created_at, data)
+        VALUES (
+          ${decision.id},
+          ${decision.workspaceId || "ws_default_prod"},
+          ${decision.status || "PENDING_EVALUATION"},
+          ${decision.decidedAt || (/* @__PURE__ */ new Date()).toISOString()},
+          ${JSON.stringify(decision)}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          data = EXCLUDED.data
+      `;
+        } catch (err) {
+          logger.warn("[NEON] Failed to save strategic decision to Postgres:", err.message);
+        }
+      }
+      /**
+       * Persists a research schedule to Neon Postgres.
+       */
+      async saveSchedule(schedule) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_schedules (id, workspace_id, created_at, data)
+        VALUES (
+          ${schedule.id},
+          ${schedule.workspaceId || "ws_default_prod"},
+          ${schedule.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
+          ${JSON.stringify(schedule)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+        } catch (err) {
+          logger.warn("[NEON] Failed to save schedule to Postgres:", err.message);
+        }
+      }
+      /**
        * Loads all domain entities from Neon Postgres into memory.
        */
       async loadInitialDomainRecords() {
@@ -803,7 +899,10 @@ var init_neonAdapter = __esm({
             tasks: [],
             subscriptions: [],
             byokKeys: [],
-            aiConfigs: []
+            aiConfigs: [],
+            changeItems: [],
+            strategicDecisions: [],
+            schedules: []
           };
         }
         try {
@@ -817,7 +916,10 @@ var init_neonAdapter = __esm({
             taskRows,
             subRows,
             byokRows,
-            aiConfigRows
+            aiConfigRows,
+            changeRows,
+            decisionRows,
+            scheduleRows
           ] = await Promise.all([
             this.sql`SELECT data FROM app_research_jobs`,
             this.sql`SELECT data FROM app_sources`,
@@ -827,7 +929,10 @@ var init_neonAdapter = __esm({
             this.sql`SELECT data FROM app_execution_tasks`,
             this.sql`SELECT data FROM app_user_subscriptions`,
             this.sql`SELECT data FROM app_byok_keys`,
-            this.sql`SELECT data FROM app_workspace_ai_configs`
+            this.sql`SELECT data FROM app_workspace_ai_configs`,
+            this.sql`SELECT data FROM app_change_radar`,
+            this.sql`SELECT data FROM app_strategic_decisions`,
+            this.sql`SELECT data FROM app_schedules`
           ]);
           const parseJson = (r) => typeof r.data === "string" ? JSON.parse(r.data) : r.data;
           return {
@@ -839,7 +944,10 @@ var init_neonAdapter = __esm({
             tasks: taskRows.map(parseJson),
             subscriptions: subRows.map(parseJson),
             byokKeys: byokRows.map(parseJson),
-            aiConfigs: aiConfigRows.map(parseJson)
+            aiConfigs: aiConfigRows.map(parseJson),
+            changeItems: changeRows.map(parseJson),
+            strategicDecisions: decisionRows.map(parseJson),
+            schedules: scheduleRows.map(parseJson)
           };
         } catch (err) {
           logger.warn("[NEON] Failed to load domain records from Postgres:", err.message);
@@ -852,7 +960,10 @@ var init_neonAdapter = __esm({
             tasks: [],
             subscriptions: [],
             byokKeys: [],
-            aiConfigs: []
+            aiConfigs: [],
+            changeItems: [],
+            strategicDecisions: [],
+            schedules: []
           };
         }
       }
@@ -1132,8 +1243,17 @@ var init_store = __esm({
           for (const c of domain.aiConfigs) {
             this.workspaceAIConfigs.set(c.workspaceId, c);
           }
+          for (const chg of domain.changeItems || []) {
+            this.changeItems.set(chg.id, chg);
+          }
+          for (const dec of domain.strategicDecisions || []) {
+            this.strategicDecisions.set(dec.id, dec);
+          }
+          for (const sched of domain.schedules || []) {
+            this.schedules.set(sched.id, sched);
+          }
           logger.info(
-            `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks.`
+            `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks, ${(domain.changeItems || []).length} changes, ${(domain.strategicDecisions || []).length} decisions.`
           );
         } catch (err) {
           logger.warn("[store] Error hydrating from Neon:", err?.message || err);
@@ -2485,6 +2605,11 @@ var init_store = __esm({
       saveSchedule(schedule) {
         this.schedules.set(schedule.id, schedule);
         this.scheduleSave();
+        if (neonAdapter.isAvailable()) {
+          neonAdapter.saveSchedule(schedule).catch((err) => {
+            logger.warn("[store] Failed to save schedule to Neon:", err?.message || err);
+          });
+        }
         return schedule;
       }
       deleteSchedule(id, workspaceId) {
@@ -2536,6 +2661,11 @@ var init_store = __esm({
       saveChangeItem(item) {
         this.changeItems.set(item.id, item);
         this.scheduleSave();
+        if (neonAdapter.isAvailable()) {
+          neonAdapter.saveChangeItem(item).catch((err) => {
+            logger.warn("[store] Failed to save change item to Neon:", err?.message || err);
+          });
+        }
         return item;
       }
       // ----------------------------------------------------
@@ -3368,6 +3498,11 @@ var init_store = __esm({
       saveStrategicDecision(decision) {
         this.strategicDecisions.set(decision.id, decision);
         this.scheduleSave();
+        if (neonAdapter.isAvailable()) {
+          neonAdapter.saveStrategicDecision(decision).catch((err) => {
+            logger.warn("[store] Failed to save strategic decision to Neon:", err?.message || err);
+          });
+        }
         return decision;
       }
       // Experiments
@@ -10963,31 +11098,58 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       status: "PENDING_EVALUATION"
     };
     db.saveStrategicDecision(decision);
-    if (decisionType === "APPROVE" && rec.actionType === "GTM_CAMPAIGN") {
-      const campaignId = `brief_rec_${Date.now()}`;
-      const campaign = {
-        id: campaignId,
-        workspaceId,
-        researchJobId: `job_rec_${Date.now()}`,
-        title: rec.title,
-        businessName: db.getWorkspace(workspaceId)?.businessName || "Our Product",
-        objective: rec.title,
-        targetAudience: db.getMarketModel(workspaceId)?.targetCustomers || "Target Customers",
-        status: "DRAFT",
-        strategicAngle: rec.rationale,
-        coreMessage: rec.title,
-        supportingMessages: ["Evidence-backed differentiation", "Transparent positioning"],
-        proofPoints: [],
-        channels: ["LINKEDIN", "EMAIL", "SEO"],
-        callToAction: "Act now with verified confidence.",
-        evidenceCount: rec.evidenceIds.length,
-        confidenceScore: rec.confidence,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      db.saveCampaignBrief(campaign);
-      rec.campaignId = campaignId;
-      db.saveWarRoomRecommendation(rec);
+    if (decisionType === "APPROVE") {
+      if (rec.actionType === "GTM_CAMPAIGN") {
+        const campaignId = `brief_rec_${Date.now()}`;
+        const campaign = {
+          id: campaignId,
+          workspaceId,
+          researchJobId: `job_rec_${Date.now()}`,
+          title: rec.title,
+          businessName: db.getWorkspace(workspaceId)?.businessName || "Our Product",
+          objective: rec.title,
+          targetAudience: db.getMarketModel(workspaceId)?.targetCustomers || "Target Customers",
+          status: "DRAFT",
+          strategicAngle: rec.rationale,
+          coreMessage: rec.title,
+          supportingMessages: ["Evidence-backed differentiation", "Transparent positioning"],
+          proofPoints: [],
+          channels: ["LINKEDIN", "EMAIL", "SEO"],
+          callToAction: "Act now with verified confidence.",
+          evidenceCount: rec.evidenceIds.length,
+          confidenceScore: rec.confidence,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        db.saveCampaignBrief(campaign);
+        rec.campaignId = campaignId;
+        decision.campaignId = campaignId;
+        db.saveWarRoomRecommendation(rec);
+        db.saveStrategicDecision(decision);
+      } else if (rec.actionType === "PRODUCT_FEATURE" || rec.actionType === "DEFENSIVE_TASK" || rec.actionType === "STRATEGIC_PIVOT") {
+        const taskId = `task_rec_${Date.now()}`;
+        const task = {
+          id: taskId,
+          workspaceId,
+          campaignId: `decision_sprint_${Date.now()}`,
+          title: rec.title,
+          description: rec.rationale,
+          channel: rec.actionType === "PRODUCT_FEATURE" ? "PRODUCT_CORE" : "MARKETING_GTM",
+          status: "PENDING",
+          assignedTo: userName,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          evidenceGrounding: [rec.metricToEvaluate],
+          evidenceCount: rec.evidenceIds.length,
+          estimatedHours: 12,
+          sourceOrigin: "WAR_ROOM"
+        };
+        db.saveTask(task);
+        rec.taskId = taskId;
+        decision.taskId = taskId;
+        db.saveWarRoomRecommendation(rec);
+        db.saveStrategicDecision(decision);
+      }
     }
     db.logAuditEvent({
       workspaceId,
@@ -11027,6 +11189,121 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       (r) => r.title.toLowerCase().includes(q) || r.rationale.toLowerCase().includes(q)
     );
     return { competitors, moves, gaps, opportunities, threats, recommendations };
+  },
+  /**
+   * Evaluates the measured business outcome of an implemented strategic decision.
+   * Closes the loop: Signal -> Evidence -> Decision -> Action -> Measured Outcome -> Learning.
+   */
+  evaluateDecisionOutcome(workspaceId, decisionId, data, userId, userName) {
+    const decisions = db.getStrategicDecisions(workspaceId);
+    const decision = decisions.find((d) => d.id === decisionId);
+    if (!decision) throw new Error("Decision not found in this workspace.");
+    decision.actualOutcome = sanitizeStrategicInput(data.actualOutcome);
+    decision.status = data.status;
+    if (data.learningNotes) {
+      decision.learningNotes = sanitizeStrategicInput(data.learningNotes);
+    }
+    decision.outcomeEvaluatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    db.saveStrategicDecision(decision);
+    if (decision.recommendationId) {
+      const rec = db.getWarRoomRecommendation(decision.recommendationId);
+      if (rec && rec.workspaceId === workspaceId) {
+        rec.status = "IMPLEMENTED";
+        db.saveWarRoomRecommendation(rec);
+      }
+    }
+    db.logAuditEvent({
+      workspaceId,
+      actorId: userId,
+      actorName: userName,
+      action: "UPDATE",
+      resourceType: "DECISION_OUTCOME",
+      resourceId: decisionId,
+      details: { status: data.status, actualOutcome: data.actualOutcome, learningNotes: data.learningNotes }
+    });
+    return decision;
+  },
+  /**
+   * Converts a detected competitive change item from Change Radar directly into a Counter-Move recommendation and execution task.
+   */
+  createCounterMoveFromChangeItem(workspaceId, changeItemId, userId, userName) {
+    const changeItems = db.listChangeRadar(workspaceId);
+    const item = changeItems.find((c) => c.id === changeItemId);
+    if (!item) throw new Error("Change item not found in this workspace.");
+    item.isActioned = true;
+    db.saveChangeItem(item);
+    let title = "";
+    let actionType = "GTM_CAMPAIGN";
+    let rationale = "";
+    let metricToEvaluate = "";
+    if (item.changeType === "PRICING") {
+      title = `Counter-move: Defend against ${item.sourceTitle} pricing revision`;
+      actionType = "GTM_CAMPAIGN";
+      rationale = `Competitor shifted pricing (${item.changeDescription}). Deploy transparent value comparison and highlight total cost of ownership advantages.`;
+      metricToEvaluate = "Win rate against competitor and churn retention %";
+    } else if (item.changeType === "FEATURE") {
+      title = `Product response: Counter ${item.sourceTitle} feature launch`;
+      actionType = "PRODUCT_FEATURE";
+      rationale = `Competitor announced: ${item.changeDescription}. Evaluate roadmap acceleration or emphasize architectural superiority.`;
+      metricToEvaluate = "Product feature adoption and competitive retention";
+    } else if (item.changeType === "POSITIONING") {
+      title = `Strategic pivot: Counter ${item.sourceTitle} positioning shift`;
+      actionType = "STRATEGIC_PIVOT";
+      rationale = `Competitor reframed value proposition: ${item.changeDescription}. Re-anchor our differentiated enterprise positioning and brand defensibility.`;
+      metricToEvaluate = "Qualified inbound pipeline and enterprise deal velocity";
+    } else {
+      title = `Tactical counter-campaign: Response to ${item.sourceTitle} update`;
+      actionType = "GTM_CAMPAIGN";
+      rationale = `Observed market signal: ${item.changeDescription}. Deploy targeted sales enablement and marketing counter-rebuttals.`;
+      metricToEvaluate = "Sales cycle duration and objection handling pass rate";
+    }
+    const recId = `rec_counter_${Date.now()}`;
+    const rec = {
+      id: recId,
+      workspaceId,
+      title,
+      type: "RECOMMENDATION",
+      actionType,
+      priority: item.significance === "CRITICAL" ? "P1" : item.significance === "HIGH" ? "P1" : "P2",
+      rationale,
+      whatIfWeDoNothing: "Risk losing prospective evaluations and ceding perception leadership to competitor.",
+      whyThisCouldFail: "If counter-positioning lacks credible verified evidence or delayed execution.",
+      metricToEvaluate,
+      confidence: item.confidence === "HIGH" ? 88 : 75,
+      status: "PROPOSED",
+      evidenceIds: [],
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const taskId = `task_counter_${Date.now()}`;
+    const task = {
+      id: taskId,
+      workspaceId,
+      campaignId: `counter_move_${Date.now()}`,
+      title,
+      description: rationale,
+      channel: actionType === "PRODUCT_FEATURE" ? "PRODUCT_CORE" : "MARKETING_GTM",
+      status: "PENDING",
+      assignedTo: userName || "Product & Strategy Lead",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      evidenceGrounding: [item.changeDescription],
+      evidenceCount: 1,
+      estimatedHours: 8,
+      sourceOrigin: "WAR_ROOM"
+    };
+    db.saveTask(task);
+    rec.taskId = taskId;
+    db.saveWarRoomRecommendation(rec);
+    db.logAuditEvent({
+      workspaceId,
+      actorId: userId,
+      actorName: userName,
+      action: "CREATE",
+      resourceType: "COUNTER_MOVE",
+      resourceId: recId,
+      details: { changeItemId, recTitle: title, taskId }
+    });
+    return { recommendation: rec, task };
   }
 };
 
@@ -13180,6 +13457,205 @@ var AIGateway = class {
 };
 var aiGateway = new AIGateway();
 
+// server/services/signalMonitoringService.ts
+init_store();
+init_researchService();
+init_logger();
+import crypto6 from "crypto";
+var SignalMonitoringService = class {
+  /**
+   * Evaluates text delta between two crawls or research runs for a target source.
+   * Differentiates true strategic shifts from cosmetic whitespace/boilerplate noise.
+   */
+  evaluateChange(input) {
+    const { workspaceId, sourceUrl, sourceTitle, category, previousSnippet, currentSnippet } = input;
+    if (!previousSnippet || previousSnippet.trim() === currentSnippet.trim()) {
+      return { hasMeaningfulChange: false, reason: "Zero delta observed" };
+    }
+    const prevClean = this.normalizeContent(previousSnippet);
+    const currClean = this.normalizeContent(currentSnippet);
+    if (prevClean === currClean) {
+      return { hasMeaningfulChange: false, reason: "Cosmetic or formatting noise only" };
+    }
+    const { changeType, significance, description, suggestedAction } = this.classifyChange(
+      prevClean,
+      currClean,
+      category
+    );
+    if (significance === "NOISE") {
+      return { hasMeaningfulChange: false, reason: "Change evaluated as low-impact noise" };
+    }
+    const changeItem = {
+      id: `chg_${Date.now()}_${crypto6.randomBytes(4).toString("hex")}`,
+      workspaceId,
+      sourceUrl,
+      sourceTitle,
+      category,
+      changeType,
+      beforeSnippet: previousSnippet.slice(0, 300),
+      afterSnippet: currentSnippet.slice(0, 300),
+      changeDescription: description,
+      significance,
+      confidence: "HIGH",
+      detectedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      suggestedAction,
+      isActioned: false
+    };
+    db.saveChangeItem(changeItem);
+    if (significance === "HIGH" || significance === "CRITICAL") {
+      db.createNotification({
+        workspaceId,
+        title: `\u{1F6A8} ${significance} Competitor Move Detected: ${sourceTitle}`,
+        message: description,
+        type: "CONFLICT_DETECTED",
+        isRead: false,
+        linkUrl: `/war-room`,
+        metadata: { changeId: changeItem.id, sourceUrl, changeType }
+      });
+    }
+    db.recordAudit({
+      workspaceId,
+      eventType: "competitor_change_detected",
+      summary: `Detected ${significance} ${changeType} change on ${sourceTitle}`,
+      details: { changeId: changeItem.id, sourceUrl, changeType, significance }
+    });
+    return {
+      hasMeaningfulChange: true,
+      changeItem
+    };
+  }
+  /**
+   * Executes an automated continuous monitoring scan for a registered schedule.
+   */
+  async executeScheduledScan(scheduleId, workspaceId) {
+    const schedule = db.getSchedule(scheduleId, workspaceId);
+    if (!schedule) throw new Error(`Schedule ${scheduleId} not found in workspace.`);
+    logger.info(`[SIGNAL_MONITOR] Executing scheduled continuous intelligence scan: ${schedule.name}`);
+    const previousEvidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+    const previousEvidenceByUrl = /* @__PURE__ */ new Map();
+    for (const ev of previousEvidenceList) {
+      if (!previousEvidenceByUrl.has(ev.sourceUrl)) {
+        previousEvidenceByUrl.set(ev.sourceUrl, ev);
+      }
+    }
+    const job = researchService.createJob(
+      {
+        businessName: schedule.businessName,
+        businessDescription: schedule.businessDescription,
+        campaignObjective: schedule.campaignObjective,
+        targetAudience: schedule.targetAudience,
+        competitorUrls: schedule.sourceUrls
+      },
+      workspaceId
+    );
+    const completedJob = await researchService.runJob(job.id, workspaceId);
+    const nextRun = this.computeNextRunDate(schedule.frequency);
+    db.saveSchedule({
+      ...schedule,
+      lastRunAt: (/* @__PURE__ */ new Date()).toISOString(),
+      nextRunAt: nextRun.toISOString(),
+      lastJobId: completedJob.id,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    const newEvidenceList = db.listEvidence(completedJob.id);
+    const changesDetected = [];
+    for (const newEv of newEvidenceList) {
+      const prevEv = previousEvidenceByUrl.get(newEv.sourceUrl);
+      if (prevEv && prevEv.supportingText) {
+        const evalResult = this.evaluateChange({
+          workspaceId,
+          sourceUrl: newEv.sourceUrl,
+          sourceTitle: newEv.sourceTitle || newEv.sourceUrl,
+          category: newEv.category,
+          previousSnippet: prevEv.supportingText,
+          currentSnippet: newEv.supportingText
+        });
+        if (evalResult.hasMeaningfulChange && evalResult.changeItem) {
+          changesDetected.push(evalResult.changeItem);
+        }
+      }
+    }
+    logger.info(
+      `[SIGNAL_MONITOR] Completed scheduled scan ${schedule.name}: ${changesDetected.length} meaningful shift(s) identified.`
+    );
+    return { job: completedJob, changesDetected };
+  }
+  /**
+   * Normalizes content removing non-substantive noise.
+   */
+  normalizeContent(text) {
+    return text.toLowerCase().replace(/(©|copyright)\s*\d{4}[^.\n]*/gi, "").replace(/all rights reserved/gi, "").replace(/\s+/g, " ").trim();
+  }
+  /**
+   * Classifies the semantic nature and urgency of a detected change.
+   */
+  classifyChange(prev, curr, category) {
+    const priceRegex = /(\$\d+(\.\d{2})?|\b\d+\s*(usd|inr|eur|gbp|mo|month|yr|year)\b|free trial|freemium)/i;
+    if (priceRegex.test(prev) || priceRegex.test(curr) || category === "MARKET_OFFERING") {
+      const prevPrice = prev.match(/\$\d+(\.\d+)?/)?.[0];
+      const currPrice = curr.match(/\$\d+(\.\d+)?/)?.[0];
+      if (prevPrice && currPrice && prevPrice !== currPrice) {
+        return {
+          changeType: "PRICING",
+          significance: "CRITICAL",
+          description: `Direct pricing revision: shifted from ${prevPrice} to ${currPrice}.`,
+          suggestedAction: "Update comparative pricing matrix in Market War Room and review positioning."
+        };
+      }
+      if (/free trial|14-day|30-day/i.test(curr) && !/free trial|14-day|30-day/i.test(prev)) {
+        return {
+          changeType: "PRICING",
+          significance: "HIGH",
+          description: "Introduced self-serve free trial or modified onboarding gating.",
+          suggestedAction: "Deploy high-intent search ad highlighting instant time-to-value."
+        };
+      }
+    }
+    if (/(enterprise|soc-2|hipaa|gdpr|security|sso|saml)/i.test(curr) && !/(enterprise|soc-2|hipaa|gdpr|security|sso|saml)/i.test(prev)) {
+      return {
+        changeType: "POSITIONING",
+        significance: "HIGH",
+        description: "Upmarket expansion detected: Added enterprise compliance / security certifications.",
+        suggestedAction: "Strengthen security differentiators in sales battlecards."
+      };
+    }
+    if (/(ai|copilot|autonomous|agent|workflow|integration|api|v2|beta)/i.test(curr)) {
+      return {
+        changeType: "FEATURE",
+        significance: "MEDIUM",
+        description: "Product feature or technological capability update observed on primary landing page.",
+        suggestedAction: "Audit feature gap analysis in War Room and assess competitive parity."
+      };
+    }
+    return {
+      changeType: "MESSAGING",
+      significance: "LOW",
+      description: "Copy and value proposition messaging update.",
+      suggestedAction: "Monitor customer sentiment to determine whether positioning resonates."
+    };
+  }
+  computeNextRunDate(freq) {
+    const d = /* @__PURE__ */ new Date();
+    switch (freq) {
+      case "DAILY":
+        d.setDate(d.getDate() + 1);
+        break;
+      case "WEEKLY":
+        d.setDate(d.getDate() + 7);
+        break;
+      case "BIWEEKLY":
+        d.setDate(d.getDate() + 14);
+        break;
+      case "MONTHLY":
+      default:
+        d.setDate(d.getDate() + 30);
+        break;
+    }
+    return d;
+  }
+};
+var signalMonitoringService = new SignalMonitoringService();
+
 // server/services/emailService.ts
 init_logger();
 var EmailService = class {
@@ -14702,23 +15178,8 @@ apiRouter.post("/schedules/:id/run-now", async (req, res) => {
   const schedule = db.getSchedule(req.params.id, wsId);
   if (!schedule) return res.status(404).json({ error: "Schedule not found" });
   try {
-    const job = researchService.createJob(
-      {
-        businessName: schedule.businessName,
-        businessDescription: schedule.businessDescription,
-        campaignObjective: schedule.campaignObjective,
-        targetAudience: schedule.targetAudience,
-        competitorUrls: schedule.sourceUrls,
-        additionalUrls: []
-      },
-      wsId
-    );
-    job.scheduleId = schedule.id;
-    db.saveResearchJob(job);
-    schedule.lastRunAt = (/* @__PURE__ */ new Date()).toISOString();
-    schedule.lastJobId = job.id;
-    db.saveSchedule(schedule);
-    res.json(job);
+    const result = await signalMonitoringService.executeScheduledScan(schedule.id, wsId);
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -14727,6 +15188,46 @@ apiRouter.get("/change-radar", (req, res) => {
   const wsId = getWorkspaceId(req);
   const radar = db.listChangeRadar(wsId);
   res.json(radar);
+});
+apiRouter.post("/change-radar/detect", (req, res) => {
+  const wsId = getWorkspaceId(req);
+  const { sourceUrl, sourceTitle, category, previousSnippet, currentSnippet } = req.body;
+  if (!sourceUrl || !currentSnippet) {
+    return res.status(400).json({ error: "sourceUrl and currentSnippet are required." });
+  }
+  const result = signalMonitoringService.evaluateChange({
+    workspaceId: wsId,
+    sourceUrl,
+    sourceTitle: sourceTitle || sourceUrl,
+    category: category || "MARKET_OFFERING",
+    previousSnippet,
+    currentSnippet
+  });
+  res.json(result);
+});
+apiRouter.post("/change-radar/:id/action", (req, res) => {
+  const wsId = getWorkspaceId(req);
+  const radar = db.listChangeRadar(wsId);
+  const item = radar.find((r) => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "Change item not found" });
+  item.isActioned = true;
+  db.saveChangeItem(item);
+  res.json({ success: true, item });
+});
+apiRouter.post("/change-radar/:id/counter-move", (req, res) => {
+  const wsId = getWorkspaceId(req);
+  const user = getAuthUser(req);
+  try {
+    const result = warRoomService.createCounterMoveFromChangeItem(
+      wsId,
+      req.params.id,
+      user?.id || "usr_system",
+      user?.name || "Strategic Lead"
+    );
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 apiRouter.get("/sources/health", (req, res) => {
   const wsId = getWorkspaceId(req);
@@ -15976,6 +16477,26 @@ apiRouter.get("/war-room/decisions", (req, res) => {
     res.json({ success: true, decisions });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/war-room/decisions/:id/outcome", (req, res) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const user = getAuthUser(req);
+    const { actualOutcome, status, learningNotes } = req.body;
+    if (!actualOutcome || !status) {
+      return res.status(400).json({ error: "actualOutcome and status (SUCCESS, MIXED, FAILED) are required." });
+    }
+    const decision = warRoomService.evaluateDecisionOutcome(
+      wsId,
+      req.params.id,
+      { actualOutcome, status, learningNotes },
+      user?.id || "usr_system",
+      user?.name || "Strategic Lead"
+    );
+    res.json({ success: true, decision });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 apiRouter.get("/war-room/experiments", (req, res) => {
