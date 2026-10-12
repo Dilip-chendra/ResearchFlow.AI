@@ -254,6 +254,30 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
 
   const normalizedEmail = email.trim().toLowerCase();
   try {
+    // 1. If an account already exists with this email, check if the password matches!
+    const existingAccount = await db.getUserAccountAsync(normalizedEmail);
+    if (existingAccount) {
+      const authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
+      if (authResult) {
+        // Matched! Seamlessly log them in and take them to their workspace
+        const workspaces = db.getWorkspacesForUser(authResult.user.id);
+        return res.json({
+          user: authResult.user,
+          token: authResult.token,
+          workspaces,
+          activeWorkspaceId: workspaces[0]?.id || 'ws_demo_sandbox',
+          message: 'Welcome back! Signed in to your existing account.',
+        });
+      }
+
+      // Existing account, but password didn't match
+      return res.status(400).json({
+        error: 'An account with this email already exists. Please sign in with your password, or click "Forgot password?" to reset it.',
+        code: 'ACCOUNT_EXISTS',
+        email: normalizedEmail,
+      });
+    }
+
     const { user, token } = await db.registerUserAsync({
       email: normalizedEmail,
       password: password.trim(),
@@ -369,7 +393,21 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
         activeWorkspaceId: workspaces[0]?.id || 'ws_demo_sandbox',
       });
     }
-    return res.status(401).json({ error: 'Invalid email or password.' });
+
+    const existingAccount = await db.getUserAccountAsync(normalizedEmail);
+    if (existingAccount) {
+      return res.status(401).json({
+        error: 'Incorrect password for this account. Please verify your password or use "Forgot password?".',
+        code: 'INVALID_PASSWORD',
+        email: normalizedEmail,
+      });
+    }
+
+    return res.status(401).json({
+      error: 'No account found with this email. Please check your email or click "Create Account".',
+      code: 'ACCOUNT_NOT_FOUND',
+      email: normalizedEmail,
+    });
   }
 
   const { user, token } = authResult;

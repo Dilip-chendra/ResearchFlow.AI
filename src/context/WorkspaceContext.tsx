@@ -285,24 +285,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const normalizedEmail = email.trim().toLowerCase();
     const clientBackup = getClientAccountBackup(normalizedEmail);
     try {
-      let res;
-      try {
-        res = await api.login({ email: normalizedEmail, password, clientAccountSync: clientBackup || undefined });
-      } catch (err: any) {
-        // Cold-start instance recovery: if server lost memory but user registered locally with this password
-        if (clientBackup && clientBackup.password === password) {
-          res = await api.signup({
-            email: normalizedEmail,
-            password,
-            name: clientBackup.name,
-            workspaceName: clientBackup.workspaceName,
-            businessName: clientBackup.businessName,
-            industry: clientBackup.industry,
-          });
-        } else {
-          throw err;
-        }
-      }
+      const res = await api.login({ email: normalizedEmail, password, clientAccountSync: clientBackup || undefined });
 
       setAuthToken(res.token);
       setDemoModeHeader(false);

@@ -1533,7 +1533,7 @@ var init_store = __esm({
               return { user: user2, token: token2 };
             }
           }
-          throw new Error(`An account with email "${data.email}" already exists.`);
+          throw new Error(`An account with email "${data.email}" already exists. Please sign in with your password, or click "Forgot password?" to reset it.`);
         }
         const userId = existingAccount?.id || `usr_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
         const salt = crypto.randomBytes(16).toString("hex");
@@ -1588,9 +1588,49 @@ var init_store = __esm({
         }
         return { user, token };
       }
+      getUserAccount(email) {
+        const normalizedEmail = email.trim().toLowerCase();
+        let account = this.userAccounts.get(normalizedEmail);
+        if (!account) {
+          for (const [accEmail, acc] of this.userAccounts.entries()) {
+            if (accEmail.trim().toLowerCase() === normalizedEmail || acc.email?.trim().toLowerCase() === normalizedEmail) {
+              account = acc;
+              break;
+            }
+          }
+        }
+        return account;
+      }
+      async getUserAccountAsync(email) {
+        const normalizedEmail = email.trim().toLowerCase();
+        let account = this.getUserAccount(normalizedEmail);
+        if (!account && neonAdapter.isAvailable()) {
+          try {
+            const fromNeon = await neonAdapter.getUserAccountByEmail(normalizedEmail);
+            if (fromNeon?.account) {
+              account = fromNeon.account;
+              this.userAccounts.set(normalizedEmail, account);
+              if (fromNeon.user) {
+                this.users.set(fromNeon.user.id, fromNeon.user);
+              }
+              const wsRecords = await neonAdapter.getWorkspacesAndMembersForUser(account.id);
+              for (const ws of wsRecords.workspaces) {
+                this.workspaces.set(ws.id, ws);
+              }
+              for (const m of wsRecords.members) {
+                this.members.set(m.id, m);
+              }
+            }
+          } catch (err) {
+            logger.warn("[store] Error checking account in Neon:", err?.message || err);
+          }
+        }
+        return account;
+      }
       async registerUserAsync(data) {
-        const result = this.registerUser(data);
         const normalizedEmail = data.email.trim().toLowerCase();
+        await this.getUserAccountAsync(normalizedEmail);
+        const result = this.registerUser(data);
         const account = this.userAccounts.get(normalizedEmail);
         if (account && neonAdapter.isAvailable()) {
           await neonAdapter.saveUserAndAccount(result.user, account).catch((err) => {
@@ -13943,6 +13983,25 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
   }
   const normalizedEmail = email.trim().toLowerCase();
   try {
+    const existingAccount = await db.getUserAccountAsync(normalizedEmail);
+    if (existingAccount) {
+      const authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
+      if (authResult) {
+        const workspaces2 = db.getWorkspacesForUser(authResult.user.id);
+        return res.json({
+          user: authResult.user,
+          token: authResult.token,
+          workspaces: workspaces2,
+          activeWorkspaceId: workspaces2[0]?.id || "ws_demo_sandbox",
+          message: "Welcome back! Signed in to your existing account."
+        });
+      }
+      return res.status(400).json({
+        error: 'An account with this email already exists. Please sign in with your password, or click "Forgot password?" to reset it.',
+        code: "ACCOUNT_EXISTS",
+        email: normalizedEmail
+      });
+    }
     const { user, token } = await db.registerUserAsync({
       email: normalizedEmail,
       password: password.trim(),
@@ -14044,7 +14103,19 @@ apiRouter.post("/auth/login", async (req, res) => {
         activeWorkspaceId: workspaces2[0]?.id || "ws_demo_sandbox"
       });
     }
-    return res.status(401).json({ error: "Invalid email or password." });
+    const existingAccount = await db.getUserAccountAsync(normalizedEmail);
+    if (existingAccount) {
+      return res.status(401).json({
+        error: 'Incorrect password for this account. Please verify your password or use "Forgot password?".',
+        code: "INVALID_PASSWORD",
+        email: normalizedEmail
+      });
+    }
+    return res.status(401).json({
+      error: 'No account found with this email. Please check your email or click "Create Account".',
+      code: "ACCOUNT_NOT_FOUND",
+      email: normalizedEmail
+    });
   }
   const { user, token } = authResult;
   const workspaces = db.getWorkspacesForUser(user.id);

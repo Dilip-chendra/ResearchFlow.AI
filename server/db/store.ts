@@ -682,7 +682,7 @@ export class PersistentDatabaseStore {
           return { user, token };
         }
       }
-      throw new Error(`An account with email "${data.email}" already exists.`);
+      throw new Error(`An account with email "${data.email}" already exists. Please sign in with your password, or click "Forgot password?" to reset it.`);
     }
 
     const userId = existingAccount?.id || `usr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -747,6 +747,47 @@ export class PersistentDatabaseStore {
     return { user, token };
   }
 
+  getUserAccount(email: string): UserAccount | undefined {
+    const normalizedEmail = email.trim().toLowerCase();
+    let account = this.userAccounts.get(normalizedEmail);
+    if (!account) {
+      for (const [accEmail, acc] of this.userAccounts.entries()) {
+        if (accEmail.trim().toLowerCase() === normalizedEmail || acc.email?.trim().toLowerCase() === normalizedEmail) {
+          account = acc;
+          break;
+        }
+      }
+    }
+    return account;
+  }
+
+  async getUserAccountAsync(email: string): Promise<UserAccount | undefined> {
+    const normalizedEmail = email.trim().toLowerCase();
+    let account = this.getUserAccount(normalizedEmail);
+    if (!account && neonAdapter.isAvailable()) {
+      try {
+        const fromNeon = await neonAdapter.getUserAccountByEmail(normalizedEmail);
+        if (fromNeon?.account) {
+          account = fromNeon.account;
+          this.userAccounts.set(normalizedEmail, account);
+          if (fromNeon.user) {
+            this.users.set(fromNeon.user.id, fromNeon.user);
+          }
+          const wsRecords = await neonAdapter.getWorkspacesAndMembersForUser(account.id);
+          for (const ws of wsRecords.workspaces) {
+            this.workspaces.set(ws.id, ws);
+          }
+          for (const m of wsRecords.members) {
+            this.members.set(m.id, m);
+          }
+        }
+      } catch (err: any) {
+        logger.warn('[store] Error checking account in Neon:', err?.message || err);
+      }
+    }
+    return account;
+  }
+
   async registerUserAsync(data: {
     email: string;
     password?: string;
@@ -757,8 +798,11 @@ export class PersistentDatabaseStore {
     avatarType?: 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
     avatarValue?: string;
   }): Promise<{ user: User; token: string }> {
-    const result = this.registerUser(data);
     const normalizedEmail = data.email.trim().toLowerCase();
+    // Ensure account from Neon is populated in memory before registering
+    await this.getUserAccountAsync(normalizedEmail);
+
+    const result = this.registerUser(data);
     const account = this.userAccounts.get(normalizedEmail);
     if (account && neonAdapter.isAvailable()) {
       await neonAdapter.saveUserAndAccount(result.user, account).catch(err => {

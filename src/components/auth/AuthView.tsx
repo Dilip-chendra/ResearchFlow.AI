@@ -35,6 +35,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   const [loading, setLoading] = useState(false);
 
+  // Keep mode in sync with initialMode prop updates
+  React.useEffect(() => {
+    if (initialMode) {
+      setMode(initialMode);
+      setErrorBanner(null);
+    }
+  }, [initialMode]);
+
   // Check URL query parameters for reset token & email on mount
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -109,6 +117,20 @@ export const AuthView: React.FC<AuthViewProps> = ({
       });
     } catch (err: any) {
       const msg = err.message || 'Registration failed';
+      // If account already exists, auto-try signing in seamlessly!
+      if (err?.code === 'ACCOUNT_EXISTS' || msg.toLowerCase().includes('already exist')) {
+        try {
+          await login(email.trim(), password.trim());
+          return; // Seamless login succeeded!
+        } catch (loginErr: any) {
+          // If login also failed with these credentials, switch to login tab and guide user
+          setMode('login');
+          const notice = 'An account with this email already exists. Please enter your password to sign in, or click "Forgot password?" to reset it.';
+          setErrorBanner(notice);
+          addToast(notice, 'warning');
+          return;
+        }
+      }
       setErrorBanner(msg);
       addToast(msg, 'error');
     } finally {
@@ -250,9 +272,26 @@ export const AuthView: React.FC<AuthViewProps> = ({
           </div>
 
           {errorBanner && (
-            <div className="mb-4 p-3 bg-red-950/60 border border-red-500/40 rounded-lg text-xs text-red-200 flex items-start gap-2">
-              <span className="shrink-0 font-bold">⚠️</span>
-              <span>{errorBanner}</span>
+            <div className="mb-4 p-3.5 bg-amber-950/60 border border-amber-500/40 rounded-xl text-xs text-amber-200 space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="shrink-0 font-bold text-amber-400">⚠️</span>
+                <span className="flex-1 leading-snug">{errorBanner}</span>
+              </div>
+              {errorBanner.toLowerCase().includes('already exist') && mode !== 'login' && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setErrorBanner(null);
+                    }}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-bold text-xs shadow-md transition-all cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span>Sign In to Existing Account</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

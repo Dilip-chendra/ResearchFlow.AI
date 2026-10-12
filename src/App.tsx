@@ -70,7 +70,7 @@ const ToastContainer: React.FC = () => {
 const MainApp: React.FC = () => {
   const { activeView, selectedJobId, isAuthenticated, isLoading, isPricingModalOpen, setIsPricingModalOpen } = useWorkspace();
   const [publicView, setPublicView] = useState<'landing' | 'auth'>('landing');
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('signup');
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('login');
 
   // Synchronize browser tab title with active view & authentication state
   useEffect(() => {
