@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { runAllTests } from '../server/tests/e2e.test';
 
 async function main() {

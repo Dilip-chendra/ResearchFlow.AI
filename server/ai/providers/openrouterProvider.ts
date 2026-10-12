@@ -129,48 +129,54 @@ export class OpenRouterProvider implements AIProvider {
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        let res: Response;
+        let json: any;
 
-        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-            'HTTP-Referer': 'https://researchflow.ai',
-            'X-Title': 'ResearchFlow AI',
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
+        try {
+          res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`,
+              'HTTP-Referer': 'https://researchflow.ai',
+              'X-Title': 'ResearchFlow AI',
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
 
-        clearTimeout(timeoutId);
+          const latencyMs = Date.now() - startTime;
 
-        const latencyMs = Date.now() - startTime;
+          if (!res.ok) {
+            const errorText = await res.text().catch(() => '');
+            const failureCategory = this.categorizeHttpError(res.status, errorText);
 
-        if (!res.ok) {
-          const errorText = await res.text().catch(() => '');
-          const failureCategory = this.categorizeHttpError(res.status, errorText);
+            // Retry on 5xx transient server errors with jitter (do not retry 429 quota exhaustion)
+            if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
+              const jitterMs = 300 + Math.random() * 500;
+              await new Promise(resolve => setTimeout(resolve, jitterMs));
+              continue;
+            }
 
-          // Retry on 5xx transient server errors with jitter (do not retry 429 quota exhaustion)
-          if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
-            const jitterMs = 300 + Math.random() * 500;
-            await new Promise(resolve => setTimeout(resolve, jitterMs));
-            continue;
+            freeModelRegistry.recordFailure(modelId, failureCategory, `HTTP ${res.status}: ${errorText.slice(0, 150)}`);
+
+            return {
+              success: false,
+              content: '',
+              model: modelId,
+              provider: 'openrouter',
+              latencyMs,
+              failureCategory,
+              errorMessage: `OpenRouter HTTP ${res.status}: ${errorText.slice(0, 200)}`,
+            };
           }
 
-          freeModelRegistry.recordFailure(modelId, failureCategory, `HTTP ${res.status}: ${errorText.slice(0, 150)}`);
-
-          return {
-            success: false,
-            content: '',
-            model: modelId,
-            provider: 'openrouter',
-            latencyMs,
-            failureCategory,
-            errorMessage: `OpenRouter HTTP ${res.status}: ${errorText.slice(0, 200)}`,
-          };
+          json = await res.json();
+        } finally {
+          clearTimeout(timeoutId);
         }
 
-        const json = await res.json();
+        const latencyMs = Date.now() - startTime;
         const choice = json?.choices?.[0];
         let content = choice?.message?.content || '';
 

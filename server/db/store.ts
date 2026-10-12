@@ -337,7 +337,40 @@ export class PersistentDatabaseStore {
       for (const m of records.members) {
         this.members.set(m.id, m);
       }
-      logger.info(`[store] Hydrated ${records.users.length} users and ${records.workspaces.length} workspaces from Neon Postgres.`);
+
+      // Hydrate domain entities from Neon Serverless PostgreSQL
+      const domain = await neonAdapter.loadInitialDomainRecords();
+      for (const job of domain.jobs) {
+        this.researchJobs.set(job.id, job);
+      }
+      for (const src of domain.sources) {
+        this.sources.set(src.id, src);
+      }
+      for (const ev of domain.evidence) {
+        this.evidence.set(ev.id, ev);
+      }
+      for (const b of domain.campaignBriefs) {
+        this.campaignBriefs.set(b.id, b);
+      }
+      for (const a of domain.campaignAssets) {
+        this.campaignAssets.set(a.id, a);
+      }
+      for (const t of domain.tasks) {
+        this.tasks.set(t.id, t);
+      }
+      for (const s of domain.subscriptions) {
+        this.subscriptions.set(s.workspaceId || s.userId, s);
+      }
+      for (const k of domain.byokKeys) {
+        this.byokKeys.set(`${k.workspaceId}_${k.provider}`, k);
+      }
+      for (const c of domain.aiConfigs) {
+        this.workspaceAIConfigs.set(c.workspaceId, c);
+      }
+
+      logger.info(
+        `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks.`
+      );
     } catch (err: any) {
       logger.warn('[store] Error hydrating from Neon:', err?.message || err);
     }
@@ -1392,6 +1425,11 @@ export class PersistentDatabaseStore {
   saveResearchJob(job: ResearchJob): ResearchJob {
     this.researchJobs.set(job.id, job);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveResearchJob(job).catch(err => {
+        logger.warn('[store] Background saveResearchJob to Neon failed:', err?.message || err);
+      });
+    }
     return job;
   }
 
@@ -1403,6 +1441,11 @@ export class PersistentDatabaseStore {
       if (progressPercent !== undefined) job.progressPercent = progressPercent;
       this.researchJobs.set(jobId, job);
       this.scheduleSave();
+      if (neonAdapter.isAvailable()) {
+        neonAdapter.saveResearchJob(job).catch(err => {
+          logger.warn('[store] Background saveResearchJob to Neon failed:', err?.message || err);
+        });
+      }
     }
   }
 
@@ -1436,6 +1479,11 @@ export class PersistentDatabaseStore {
   saveSource(source: ResearchSource): ResearchSource {
     this.sources.set(source.id, source);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveSource(source).catch(err => {
+        logger.warn('[store] Background saveSource to Neon failed:', err?.message || err);
+      });
+    }
     return source;
   }
 
@@ -1451,6 +1499,11 @@ export class PersistentDatabaseStore {
   saveEvidence(evidence: Evidence): Evidence {
     this.evidence.set(evidence.id, evidence);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveEvidence(evidence).catch(err => {
+        logger.warn('[store] Background saveEvidence to Neon failed:', err?.message || err);
+      });
+    }
     return evidence;
   }
 
@@ -1502,6 +1555,11 @@ export class PersistentDatabaseStore {
   saveCampaignBrief(brief: CampaignBrief): CampaignBrief {
     this.campaignBriefs.set(brief.id, brief);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveCampaignBrief(brief).catch(err => {
+        logger.warn('[store] Background saveCampaignBrief to Neon failed:', err?.message || err);
+      });
+    }
     return brief;
   }
 
@@ -1531,6 +1589,11 @@ export class PersistentDatabaseStore {
   updateCampaignBrief(brief: CampaignBrief): CampaignBrief {
     this.campaignBriefs.set(brief.id, brief);
     this.saveToDiskSync();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveCampaignBrief(brief).catch(err => {
+        logger.warn('[store] Background saveCampaignBrief to Neon failed:', err?.message || err);
+      });
+    }
     return brief;
   }
 
@@ -1544,6 +1607,11 @@ export class PersistentDatabaseStore {
   saveCampaignAsset(asset: CampaignAsset): CampaignAsset {
     this.campaignAssets.set(asset.id, asset);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveCampaignAsset(asset).catch(err => {
+        logger.warn('[store] Background saveCampaignAsset to Neon failed:', err?.message || err);
+      });
+    }
     return asset;
   }
 
@@ -1559,6 +1627,11 @@ export class PersistentDatabaseStore {
   saveTask(task: ExecutionTask): ExecutionTask {
     this.tasks.set(task.id, task);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveExecutionTask(task).catch(err => {
+        logger.warn('[store] Background saveExecutionTask to Neon failed:', err?.message || err);
+      });
+    }
     return task;
   }
 
@@ -1574,6 +1647,11 @@ export class PersistentDatabaseStore {
   updateTask(task: ExecutionTask): ExecutionTask {
     this.tasks.set(task.id, task);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveExecutionTask(task).catch(err => {
+        logger.warn('[store] Background saveExecutionTask to Neon failed:', err?.message || err);
+      });
+    }
     return task;
   }
 
@@ -3479,6 +3557,11 @@ export class PersistentDatabaseStore {
   setSubscription(subscription: UserSubscription): UserSubscription {
     this.subscriptions.set(subscription.workspaceId, subscription);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveSubscription(subscription).catch(err => {
+        logger.warn('[store] Background saveSubscription to Neon failed:', err?.message || err);
+      });
+    }
     return subscription;
   }
 
@@ -3492,6 +3575,11 @@ export class PersistentDatabaseStore {
     };
     this.subscriptions.set(workspaceId, updated);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveSubscription(updated).catch(err => {
+        logger.warn('[store] Background saveSubscription to Neon failed:', err?.message || err);
+      });
+    }
     return updated;
   }
 
@@ -3604,6 +3692,11 @@ export class PersistentDatabaseStore {
     const key = `${record.workspaceId}_${record.provider}`;
     this.byokKeys.set(key, record);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveBYOKKey(record).catch(err => {
+        logger.warn('[store] Background saveBYOKKey to Neon failed:', err?.message || err);
+      });
+    }
     return record;
   }
 
@@ -3619,6 +3712,11 @@ export class PersistentDatabaseStore {
     const key = `${workspaceId}_${provider}`;
     const deleted = this.byokKeys.delete(key);
     if (deleted) this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.deleteBYOKKey(workspaceId, provider).catch(err => {
+        logger.warn('[store] Background deleteBYOKKey to Neon failed:', err?.message || err);
+      });
+    }
     return deleted;
   }
 
@@ -3647,6 +3745,11 @@ export class PersistentDatabaseStore {
     };
     this.workspaceAIConfigs.set(workspaceId, updated);
     this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      neonAdapter.saveWorkspaceAIConfig(updated).catch(err => {
+        logger.warn('[store] Background saveWorkspaceAIConfig to Neon failed:', err?.message || err);
+      });
+    }
     return updated;
   }
 }

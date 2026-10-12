@@ -345,13 +345,11 @@ export class AIOrchestrator {
     if (this.routingMode === 'BALANCED') {
       if (hasGemini) {
         chain.push('gemini-3.6-flash');
+        chain.push('gemini-3.7-flash');
       }
       if (hasOpenRouter) {
         const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
         chain.push(...freeModels.slice(0, 3));
-      }
-      if (hasGemini && !chain.includes('gemini-3.7-flash')) {
-        chain.push('gemini-3.7-flash');
       }
     } else if (this.routingMode === 'FREE_ONLY') {
       if (hasOpenRouter) {

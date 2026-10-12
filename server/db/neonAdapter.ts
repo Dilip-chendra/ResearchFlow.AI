@@ -1,6 +1,20 @@
 import { neon } from '@neondatabase/serverless';
 import { logger } from '../utils/logger';
-import { User, Workspace, WorkspaceMember } from '../types';
+import {
+  User,
+  Workspace,
+  WorkspaceMember,
+  ResearchJob,
+  ResearchSource,
+  Evidence,
+  CampaignBrief,
+  CampaignAsset,
+  ExecutionTask,
+  UserSubscription,
+  BYOKKeyRecord,
+  WorkspaceAIConfig,
+  AIProviderType,
+} from '../types';
 import { UserAccount, UserSession } from './store';
 
 export class NeonDatabaseAdapter {
@@ -94,6 +108,108 @@ export class NeonDatabaseAdapter {
           user_id TEXT NOT NULL,
           created_at TIMESTAMPTZ DEFAULT NOW(),
           expires_at TIMESTAMPTZ NOT NULL
+        )
+      `;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_research_jobs (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          query TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws ON app_research_jobs(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_sources (
+          id TEXT PRIMARY KEY,
+          job_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          url TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_sources_ws ON app_sources(workspace_id)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_sources_job ON app_sources(job_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_evidence (
+          id TEXT PRIMARY KEY,
+          job_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          source_id TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_ws ON app_evidence(workspace_id)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_job ON app_evidence(job_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_campaign_briefs (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          job_id TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_campaign_briefs_ws ON app_campaign_briefs(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_campaign_assets (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          brief_id TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_campaign_assets_ws ON app_campaign_assets(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_execution_tasks (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_execution_tasks_ws ON app_execution_tasks(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_user_subscriptions (
+          user_id TEXT PRIMARY KEY,
+          plan TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_byok_keys (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_byok_keys_ws ON app_byok_keys(workspace_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_workspace_ai_configs (
+          workspace_id TEXT PRIMARY KEY,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
         )
       `;
       this.isInitialized = true;
@@ -441,6 +557,324 @@ export class NeonDatabaseAdapter {
     } catch (err: any) {
       logger.warn('[NEON] Failed to fetch workspaces for user from Postgres:', err.message);
       return { workspaces: [], members: [] };
+    }
+  }
+
+  /**
+   * Persists a research job to Neon Postgres.
+   */
+  public async saveResearchJob(job: ResearchJob): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
+        VALUES (
+          ${job.id},
+          ${job.workspaceId || 'ws_default_prod'},
+          ${job.status},
+          ${job.businessName || ''},
+          ${job.createdAt},
+          ${job.startedAt || job.createdAt},
+          ${JSON.stringify(job)}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          query = EXCLUDED.query,
+          updated_at = NOW(),
+          data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save research job to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a research source to Neon Postgres.
+   */
+  public async saveSource(source: ResearchSource): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_sources (id, job_id, workspace_id, url, created_at, data)
+        VALUES (
+          ${source.id},
+          ${source.jobId},
+          ${source.workspaceId || 'ws_default_prod'},
+          ${source.url},
+          ${source.retrievedAt || new Date().toISOString()},
+          ${JSON.stringify(source)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save source to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists evidence to Neon Postgres.
+   */
+  public async saveEvidence(evidence: Evidence): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_evidence (id, job_id, workspace_id, source_id, created_at, data)
+        VALUES (
+          ${evidence.id},
+          ${(evidence as any).researchJobId || (evidence as any).jobId || 'job_unknown'},
+          ${evidence.workspaceId || 'ws_default_prod'},
+          ${evidence.sourceId || null},
+          ${(evidence as any).capturedAt || (evidence as any).retrievedAt || (evidence as any).createdAt || new Date().toISOString()},
+          ${JSON.stringify(evidence)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save evidence to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a campaign brief to Neon Postgres.
+   */
+  public async saveCampaignBrief(brief: CampaignBrief): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_campaign_briefs (id, workspace_id, job_id, created_at, data)
+        VALUES (
+          ${brief.id},
+          ${brief.workspaceId || 'ws_default_prod'},
+          ${brief.jobId || null},
+          ${brief.generatedAt || new Date().toISOString()},
+          ${JSON.stringify(brief)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save campaign brief to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a campaign asset to Neon Postgres.
+   */
+  public async saveCampaignAsset(asset: CampaignAsset): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_campaign_assets (id, workspace_id, brief_id, created_at, data)
+        VALUES (
+          ${asset.id},
+          ${asset.workspaceId || 'ws_default_prod'},
+          ${asset.briefId || null},
+          ${asset.generatedAt || new Date().toISOString()},
+          ${JSON.stringify(asset)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save campaign asset to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists an execution task to Neon Postgres.
+   */
+  public async saveExecutionTask(task: ExecutionTask): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_execution_tasks (id, workspace_id, status, created_at, data)
+        VALUES (
+          ${task.id},
+          ${task.workspaceId || 'ws_default_prod'},
+          ${task.status},
+          ${task.createdAt || new Date().toISOString()},
+          ${JSON.stringify(task)}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save execution task to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a user subscription to Neon Postgres.
+   */
+  public async saveSubscription(sub: UserSubscription): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_user_subscriptions (user_id, plan, status, created_at, updated_at, data)
+        VALUES (
+          ${sub.userId || sub.workspaceId || 'usr_unknown'},
+          ${sub.planId || (sub as any).plan || sub.tier || 'free'},
+          ${sub.status || 'ACTIVE'},
+          ${sub.createdAt || new Date().toISOString()},
+          ${sub.updatedAt || sub.createdAt || new Date().toISOString()},
+          ${JSON.stringify(sub)}
+        )
+        ON CONFLICT (user_id) DO UPDATE SET
+          plan = EXCLUDED.plan,
+          status = EXCLUDED.status,
+          updated_at = NOW(),
+          data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save subscription to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists a BYOK key record to Neon Postgres.
+   */
+  public async saveBYOKKey(key: BYOKKeyRecord): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_byok_keys (id, workspace_id, provider, created_at, data)
+        VALUES (
+          ${key.id},
+          ${key.workspaceId},
+          ${key.provider},
+          ${key.createdAt},
+          ${JSON.stringify(key)}
+        )
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save BYOK key to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Deletes a BYOK key from Neon Postgres.
+   */
+  public async deleteBYOKKey(workspaceId: string, provider: AIProviderType): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        DELETE FROM app_byok_keys WHERE workspace_id = ${workspaceId} AND provider = ${provider}
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to delete BYOK key from Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists workspace AI config to Neon Postgres.
+   */
+  public async saveWorkspaceAIConfig(config: WorkspaceAIConfig): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_workspace_ai_configs (workspace_id, updated_at, data)
+        VALUES (
+          ${config.workspaceId},
+          ${config.updatedAt || new Date().toISOString()},
+          ${JSON.stringify(config)}
+        )
+        ON CONFLICT (workspace_id) DO UPDATE SET
+          updated_at = NOW(),
+          data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save workspace AI config to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Loads all domain entities from Neon Postgres into memory.
+   */
+  public async loadInitialDomainRecords(): Promise<{
+    jobs: ResearchJob[];
+    sources: ResearchSource[];
+    evidence: Evidence[];
+    campaignBriefs: CampaignBrief[];
+    campaignAssets: CampaignAsset[];
+    tasks: ExecutionTask[];
+    subscriptions: UserSubscription[];
+    byokKeys: BYOKKeyRecord[];
+    aiConfigs: WorkspaceAIConfig[];
+  }> {
+    if (!this.sql) {
+      return {
+        jobs: [],
+        sources: [],
+        evidence: [],
+        campaignBriefs: [],
+        campaignAssets: [],
+        tasks: [],
+        subscriptions: [],
+        byokKeys: [],
+        aiConfigs: [],
+      };
+    }
+
+    try {
+      await this.ensureSchema();
+      const [
+        jobRows,
+        sourceRows,
+        evidenceRows,
+        briefRows,
+        assetRows,
+        taskRows,
+        subRows,
+        byokRows,
+        aiConfigRows,
+      ] = (await Promise.all([
+        this.sql`SELECT data FROM app_research_jobs`,
+        this.sql`SELECT data FROM app_sources`,
+        this.sql`SELECT data FROM app_evidence`,
+        this.sql`SELECT data FROM app_campaign_briefs`,
+        this.sql`SELECT data FROM app_campaign_assets`,
+        this.sql`SELECT data FROM app_execution_tasks`,
+        this.sql`SELECT data FROM app_user_subscriptions`,
+        this.sql`SELECT data FROM app_byok_keys`,
+        this.sql`SELECT data FROM app_workspace_ai_configs`,
+      ])) as [any[], any[], any[], any[], any[], any[], any[], any[], any[]];
+
+      const parseJson = (r: any) => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data);
+
+      return {
+        jobs: jobRows.map(parseJson),
+        sources: sourceRows.map(parseJson),
+        evidence: evidenceRows.map(parseJson),
+        campaignBriefs: briefRows.map(parseJson),
+        campaignAssets: assetRows.map(parseJson),
+        tasks: taskRows.map(parseJson),
+        subscriptions: subRows.map(parseJson),
+        byokKeys: byokRows.map(parseJson),
+        aiConfigs: aiConfigRows.map(parseJson),
+      };
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to load domain records from Postgres:', err.message);
+      return {
+        jobs: [],
+        sources: [],
+        evidence: [],
+        campaignBriefs: [],
+        campaignAssets: [],
+        tasks: [],
+        subscriptions: [],
+        byokKeys: [],
+        aiConfigs: [],
+      };
     }
   }
 }
