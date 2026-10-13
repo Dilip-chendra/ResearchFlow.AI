@@ -87,7 +87,7 @@ export const researchService = {
   async runJob(jobId: string, workspaceId: string): Promise<ResearchJob> {
     const job = db.getResearchJob(jobId, workspaceId) || db.getResearchJob(jobId);
     if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    const resolvedWsId = workspaceId || job.workspaceId || 'ws_demo_sandbox';
 
     const startTime = Date.now();
     job.startedAt = new Date().toISOString();
@@ -431,7 +431,7 @@ export const researchService = {
   approveJob(jobId: string, workspaceId: string, reviewNotes?: string, approvedBy = 'Alex Chen'): ResearchJob {
     const job = db.getResearchJob(jobId, workspaceId) || db.getResearchJob(jobId);
     if (!job) throw new Error('Job not found');
-    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    const resolvedWsId = workspaceId || job.workspaceId || 'ws_demo_sandbox';
 
     const brief = db.getCampaignBriefByJobId(jobId);
     if (brief) {

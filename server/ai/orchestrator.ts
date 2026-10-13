@@ -212,7 +212,7 @@ export class AIOrchestrator {
             schema: options.schema,
             temperature: options.temperature ?? 0.2,
             workspaceId,
-            timeoutMs: options.timeoutPerModelMs || 22000,
+            timeoutMs: options.timeoutPerModelMs || 12000,
           });
         } else if (isGeminiModel && geminiProvider.isConfigured()) {
           res = await geminiProvider.generateStructured<T>(modelId, {
@@ -222,7 +222,7 @@ export class AIOrchestrator {
             schema: options.schema,
             temperature: options.temperature ?? 0.2,
             workspaceId,
-            timeoutMs: options.timeoutPerModelMs || 22000,
+            timeoutMs: options.timeoutPerModelMs || 12000,
           });
         } else {
           // Provider not configured, skip

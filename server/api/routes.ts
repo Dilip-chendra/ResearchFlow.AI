@@ -1210,7 +1210,10 @@ apiRouter.post('/research/jobs/:id/reject', (req: Request, res: Response) => {
 apiRouter.get('/tasks', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
   const jobId = req.query.jobId as string | undefined;
-  const tasks = db.listTasks(wsId, jobId);
+  let tasks = db.listTasks(wsId, jobId);
+  if (tasks.length === 0 && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
+    tasks = db.listTasks('ws_demo_sandbox', jobId);
+  }
   res.json(tasks);
 });
 
@@ -1282,7 +1285,8 @@ apiRouter.post('/tasks/batch', (req: Request, res: Response) => {
 
 apiRouter.post('/research/jobs/:id/extract-tasks', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
+  const isDemo = req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox';
+  const job = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
   const { customNotes } = req.body;

@@ -49,7 +49,7 @@ export async function generateContentWithRetryAndFallback(params: {
 
   const ai = getGeminiClient();
   const modelsToTry = [
-    params.preferredModel || 'gemini-3.7-flash',
+    params.preferredModel || 'gemini-3.6-flash',
     'gemini-3.6-flash',
   ];
 
@@ -115,10 +115,10 @@ export interface CampaignBriefResult {
   recommendations?: string[];
   risks?: string[];
   evidenceReferences?: {
-    evidenceId: string;
+    evidenceId?: string;
     claim: string;
     sourceUrl: string;
-    category: string;
+    category?: string;
   }[];
   confidence?: ConfidenceLevel;
   confidenceScore?: number;

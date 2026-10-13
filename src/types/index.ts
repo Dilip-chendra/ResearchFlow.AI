@@ -1,4 +1,4 @@
-export type EvidenceType = 'FACT' | 'INFERENCE' | 'RECOMMENDATION' | 'WARNING' | 'STATISTIC';
+export type EvidenceType = 'FACT' | 'INFERENCE' | 'RECOMMENDATION' | 'WARNING' | 'STATISTIC' | 'PRICING';
 export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 export type ConflictSeverity = 'HIGH' | 'MEDIUM' | 'LOW';
 export type ConflictStatus = 'UNRESOLVED' | 'HUMAN_VERIFIED' | 'DISMISSED';
@@ -53,7 +53,8 @@ export type ResearchCategory =
   | 'FEATURES'
   | 'POSITIONING'
   | 'AUDIENCE'
-  | 'MESSAGING';
+  | 'MESSAGING'
+  | 'MARKET_OFFERING';
 
 export type AvatarType = 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
 
@@ -282,6 +283,7 @@ export interface ValidationReport {
 export interface CampaignBrief {
   id: string;
   researchJobId: string;
+  jobId?: string;
   workspaceId: string;
   title?: string;
   businessName?: string;
@@ -313,10 +315,10 @@ export interface CampaignBrief {
   recommendations?: string[];
   risks?: string[];
   evidenceReferences?: {
-    evidenceId: string;
+    evidenceId?: string;
     claim: string;
     sourceUrl: string;
-    category: string;
+    category?: string;
   }[];
   confidence?: ConfidenceLevel;
   confidenceScore?: number;
@@ -391,6 +393,7 @@ export interface SEOAsset {
 export interface CampaignAsset {
   id: string;
   researchJobId: string;
+  briefId?: string;
   workspaceId: string;
   channel: 'LINKEDIN' | 'EMAIL' | 'SEO';
   title: string;
@@ -400,6 +403,8 @@ export interface CampaignAsset {
   reviewStatus: 'PENDING' | 'APPROVED' | 'EDITED' | 'REJECTED';
   qualityScore?: number;
   notes?: string;
+  generatedAt?: string;
+  createdAt?: string;
   updatedAt?: string;
 }
 
@@ -410,13 +415,18 @@ export interface ExecutionTask {
   campaignId?: string;
   channel?: string;
   assigneeName?: string;
+  assignedTo?: string;
   title: string;
-  description: string;
-  priority: 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
+  description?: string;
+  priority?: 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
   category?: 'POSITIONING' | 'CONTENT' | 'VERIFICATION' | 'DISTRIBUTION' | 'LANDING_PAGE' | string;
   status: 'PENDING' | 'TODO' | 'IN_PROGRESS' | 'COMPLETED';
   reason?: string;
   evidenceReference?: string;
+  evidenceGrounding?: string[];
+  evidenceCount?: number;
+  estimatedHours?: number;
+  sourceOrigin?: string;
   createdAt: string;
   updatedAt?: string;
   completedAt?: string;
@@ -543,6 +553,7 @@ export interface AuditEvent {
     | 'ai_validation_failed'
     | 'ai_repair'
     | 'ai_run_completed'
+    | 'competitor_change_detected'
     | 'SYSTEM_EVENT';
   timestamp: string;
   summary: string;
@@ -558,7 +569,7 @@ export interface ResearchJob {
   campaignObjective: string;
   targetAudience: string;
   competitorUrls: string[];
-  additionalUrls: string[];
+  additionalUrls?: string[];
   status: JobStatus;
   currentStepMessage?: string;
   progressPercent: number;
@@ -860,8 +871,11 @@ export interface CompetitiveChangeItem {
   confidence: ConfidenceLevel;
   detectedAt: string;
   previousJobId?: string;
-  currentJobId: string;
-  explanation: string;
+  currentJobId?: string;
+  explanation?: string;
+  suggestedAction?: string;
+  isActioned?: boolean;
+  actionedAt?: string;
 }
 
 export interface SourceHealthRecord {

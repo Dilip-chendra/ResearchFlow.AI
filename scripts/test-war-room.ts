@@ -20,6 +20,21 @@ async function runWarRoomTestSuite() {
   }
 
   const testWsId = `ws_test_warroom_${Date.now()}`;
+  db.setSubscription({
+    id: `sub_pro_${Date.now()}`,
+    workspaceId: testWsId,
+    userId: 'usr_test_warroom',
+    planId: 'pro_managed',
+    tier: 'PRO',
+    aiMode: 'MANAGED',
+    interval: 'MONTHLY',
+    status: 'ACTIVE',
+    currentPeriodStart: new Date().toISOString(),
+    currentPeriodEnd: new Date(Date.now() + 30 * 86400000).toISOString(),
+    cancelAtPeriodEnd: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
 
   // TEST 1: Empty state detection
   console.log('--- Test Case 1: Empty Market Model Detection ---');

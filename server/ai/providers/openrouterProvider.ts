@@ -107,7 +107,7 @@ export class OpenRouterProvider implements AIProvider {
     }
     messages.push({ role: 'user', content: options.prompt });
 
-    const timeoutMs = options.timeoutMs || 25000;
+    const timeoutMs = options.timeoutMs || 12000;
     const startTime = Date.now();
 
     const maxRetries = 2;
@@ -150,6 +150,12 @@ export class OpenRouterProvider implements AIProvider {
           if (!res.ok) {
             const errorText = await res.text().catch(() => '');
             const failureCategory = this.categorizeHttpError(res.status, errorText);
+
+            // Auto-recovery: If provider returns 400 because response_format is unsupported, strip and retry
+            if (res.status === 400 && (errorText.includes('response_format') || errorText.includes('does not support feature')) && body.response_format) {
+              delete body.response_format;
+              continue;
+            }
 
             // Retry on 5xx transient server errors with jitter (do not retry 429 quota exhaustion)
             if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {

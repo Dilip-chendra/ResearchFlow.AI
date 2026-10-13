@@ -5022,7 +5022,7 @@ IMPORTANT: You must respond ONLY with valid JSON. Do not include introductory te
           messages.push({ role: "system", content: systemText });
         }
         messages.push({ role: "user", content: options.prompt });
-        const timeoutMs = options.timeoutMs || 25e3;
+        const timeoutMs = options.timeoutMs || 12e3;
         const startTime = Date.now();
         const maxRetries = 2;
         let lastError = null;
@@ -5057,6 +5057,10 @@ IMPORTANT: You must respond ONLY with valid JSON. Do not include introductory te
               if (!res.ok) {
                 const errorText = await res.text().catch(() => "");
                 const failureCategory = this.categorizeHttpError(res.status, errorText);
+                if (res.status === 400 && (errorText.includes("response_format") || errorText.includes("does not support feature")) && body.response_format) {
+                  delete body.response_format;
+                  continue;
+                }
                 if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
                   const jitterMs = 300 + Math.random() * 500;
                   await new Promise((resolve) => setTimeout(resolve, jitterMs));
@@ -5689,7 +5693,7 @@ var init_orchestrator = __esm({
                 schema: options.schema,
                 temperature: options.temperature ?? 0.2,
                 workspaceId,
-                timeoutMs: options.timeoutPerModelMs || 22e3
+                timeoutMs: options.timeoutPerModelMs || 12e3
               });
             } else if (isGeminiModel && geminiProvider.isConfigured()) {
               res = await geminiProvider.generateStructured(modelId, {
@@ -5699,7 +5703,7 @@ var init_orchestrator = __esm({
                 schema: options.schema,
                 temperature: options.temperature ?? 0.2,
                 workspaceId,
-                timeoutMs: options.timeoutPerModelMs || 22e3
+                timeoutMs: options.timeoutPerModelMs || 12e3
               });
             } else {
               continue;
@@ -5878,7 +5882,7 @@ async function generateContentWithRetryAndFallback(params) {
   }
   const ai = getGeminiClient();
   const modelsToTry = [
-    params.preferredModel || "gemini-3.7-flash",
+    params.preferredModel || "gemini-3.6-flash",
     "gemini-3.6-flash"
   ];
   for (const model of modelsToTry) {
@@ -8258,7 +8262,7 @@ var init_researchService = __esm({
       async runJob(jobId, workspaceId) {
         const job = db.getResearchJob(jobId, workspaceId) || db.getResearchJob(jobId);
         if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-        const resolvedWsId = job.workspaceId || workspaceId || "ws_demo_sandbox";
+        const resolvedWsId = workspaceId || job.workspaceId || "ws_demo_sandbox";
         const startTime = Date.now();
         job.startedAt = (/* @__PURE__ */ new Date()).toISOString();
         job.status = "validating";
@@ -8544,7 +8548,7 @@ var init_researchService = __esm({
       approveJob(jobId, workspaceId, reviewNotes, approvedBy = "Alex Chen") {
         const job = db.getResearchJob(jobId, workspaceId) || db.getResearchJob(jobId);
         if (!job) throw new Error("Job not found");
-        const resolvedWsId = job.workspaceId || workspaceId || "ws_demo_sandbox";
+        const resolvedWsId = workspaceId || job.workspaceId || "ws_demo_sandbox";
         const brief = db.getCampaignBriefByJobId(jobId);
         if (brief) {
           brief.status = "APPROVED";
@@ -14784,7 +14788,10 @@ apiRouter.post("/research/jobs/:id/reject", (req, res) => {
 apiRouter.get("/tasks", (req, res) => {
   const wsId = getWorkspaceId(req);
   const jobId = req.query.jobId;
-  const tasks = db.listTasks(wsId, jobId);
+  let tasks = db.listTasks(wsId, jobId);
+  if (tasks.length === 0 && (req.headers["x-demo-mode"] === "true" || wsId === "ws_demo_sandbox")) {
+    tasks = db.listTasks("ws_demo_sandbox", jobId);
+  }
   res.json(tasks);
 });
 apiRouter.post("/tasks", (req, res) => {
@@ -14847,7 +14854,8 @@ apiRouter.post("/tasks/batch", (req, res) => {
 });
 apiRouter.post("/research/jobs/:id/extract-tasks", async (req, res) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
+  const isDemo = req.headers["x-demo-mode"] === "true" || wsId === "ws_demo_sandbox";
+  const job = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : void 0);
   if (!job) return res.status(404).json({ error: "Research job not found" });
   const { customNotes } = req.body;
   const intelligence = db.getIntelligenceByJobId(job.id);
