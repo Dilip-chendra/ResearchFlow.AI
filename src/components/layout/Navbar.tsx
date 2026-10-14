@@ -144,7 +144,7 @@ export const Navbar: React.FC = () => {
           }}
           className="cursor-pointer group select-none shrink-0"
         >
-          <BrandLogo size="xs" variant="gold" showBadge={true} />
+          <BrandLogo size="xs" variant="light" showBadge={true} />
         </div>
 
         {/* Workspace Switcher */}
