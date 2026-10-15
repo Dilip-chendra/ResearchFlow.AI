@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Evidence } from '../../types';
-import { ConfidenceBadge, EvidenceTypeBadge, CategoryBadge } from './Badge';
+import { ConfidenceBadge, EvidenceTypeBadge, CategoryBadge, ClaimTypeBadge, VerificationStatusBadge } from './Badge';
 import { ExternalLink, Quote, Copy, Check, Sparkles, Edit3, ShieldCheck, Clock } from 'lucide-react';
 import { EditEvidenceModal } from '../evidence/EditEvidenceModal';
 
@@ -44,6 +44,13 @@ export const EvidenceCard: React.FC<{
               <CategoryBadge category={currentEvidence.category} />
               <EvidenceTypeBadge type={currentEvidence.evidenceType} />
               <ConfidenceBadge level={currentEvidence.confidence} />
+              {currentEvidence.claimType && (
+                <ClaimTypeBadge claimType={currentEvidence.claimType} />
+              )}
+              <VerificationStatusBadge
+                isVerified={currentEvidence.isVerified}
+                reviewStatus={currentEvidence.reviewStatus}
+              />
               {currentEvidence.version && currentEvidence.version > 1 && (
                 <span className="text-[10px] font-bold px-1.5 py-0.5 bg-amber-50 text-amber-800 rounded border border-amber-200 font-mono" title="Revision Version">
                   v{currentEvidence.version}

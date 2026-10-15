@@ -475,6 +475,14 @@ export const api = {
       changeReason?: string;
     }
   ) => request<Evidence>(`/api/evidence/${id}/edit`, { method: 'POST', body: JSON.stringify(data) }),
+  reviewEvidence: (
+    id: string,
+    data: {
+      status: 'APPROVED' | 'REJECTED' | 'FLAGGED';
+      notes?: string;
+      claimType?: 'VERBATIM_FACT' | 'INFERRED_SYNTHESIS' | 'PRICING_QUOTE' | 'ANNOUNCEMENT';
+    }
+  ) => request<{ success: boolean; evidence: Evidence }>(`/api/evidence/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
 
   // ----------------------------------------------------
   // Workspace Members & Roles
@@ -587,6 +595,8 @@ export const api = {
   detectChangeRadar: (data: { sourceUrl: string; sourceTitle?: string; category?: string; previousSnippet?: string; currentSnippet: string }) =>
     request<any>('/api/change-radar/detect', { method: 'POST', body: JSON.stringify(data) }),
   getStrategicExperiments: () => request<{ success: boolean; experiments: StrategicExperiment[] }>('/api/war-room/experiments'),
+  launchOpportunityExperiment: (id: string) =>
+    request<{ success: boolean; experiment: StrategicExperiment; task: ExecutionTask }>(`/api/war-room/opportunities/${id}/launch-experiment`, { method: 'POST' }),
   searchWarRoom: (q: string) => request<any>(`/api/war-room/search?q=${encodeURIComponent(q)}`),
 
   // ----------------------------------------------------

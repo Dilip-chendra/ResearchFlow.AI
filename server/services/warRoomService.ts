@@ -258,6 +258,54 @@ export const warRoomService = {
       db.saveWarRoomRecommendation(rec);
     }
 
+    // Populate initial market opportunities if none exist
+    const existingOpps = db.getMarketOpportunities(workspaceId);
+    if (existingOpps.length === 0) {
+      const opp: MarketOpportunity = {
+        id: `opp_${workspaceId}_init_1`,
+        workspaceId,
+        title: `Whitespace Attack: Transparent Evidence Execution vs ${cleanCompetitors[0] || 'Incumbent'} Suites`,
+        category: 'WHITESPACE',
+        description: `Target customers (${cleanCustomers}) suffer from high friction and lack of closed-loop execution. Capitalize on "${cleanDiffs[0] || 'Verifiable Results'}" to establish initial category leadership.`,
+        expectedImpact: 'Rapid customer conversion among teams seeking autonomous CI and decision execution',
+        difficulty: 'LOW',
+        confidenceScore: 92,
+        evidenceIds: [],
+        createdAt: now,
+        targetSegment: cleanCustomers,
+        problemSeverity: 'ACUTE_CRITICAL',
+        currentWorkaround: 'Manual scraping, ad-hoc spreadsheets, and disconnected Notion battlecards',
+        competitorAlternatives: cleanCompetitors.length > 0 ? cleanCompetitors : ['Legacy CI suites', 'Manual search'],
+        unmetNeed: 'Direct translation of competitor signals into verified campaign and task backlogs with human-in-the-loop governance',
+        willingnessToPayEvidence: 'Buyers actively seek alternatives to opaque $30k–$80k enterprise contracts',
+        estimatedCostToDeliver: 'Low-to-Medium (1 sprint, minimal external API overhead)',
+        distributionChannel: 'Direct founder outreach and targeted comparison landing pages',
+        keyRisks: ['Competitor short-term price cuts', 'Initial signal noise on niche rivals'],
+        falsificationCriteria: 'Target buyers express clear preference for manual PMM maintenance and reject autonomous workflow',
+        cheapestValidationExperiment: 'Deploy a single interactive positioning comparison page and evaluate conversion across 50 qualified prospects',
+      };
+      db.saveMarketOpportunity(opp);
+    }
+
+    // Populate initial threats if none exist
+    const existingThreats = db.getMarketThreats(workspaceId);
+    if (existingThreats.length === 0 && cleanCompetitors.length > 0) {
+      const primaryComp = db.getWarRoomCompetitors(workspaceId)[0];
+      const threat: MarketThreat = {
+        id: `threat_${workspaceId}_init_1`,
+        workspaceId,
+        title: `${primaryComp?.name || cleanCompetitors[0]} leveraging established brand distribution to bundle features`,
+        competitorId: primaryComp?.id,
+        competitorName: primaryComp?.name || cleanCompetitors[0],
+        threatLevel: 'HIGH',
+        description: `Incumbent competitor may attempt to neutralize our differentiation by announcing AI feature add-ons.`,
+        defensiveCountermeasure: `Highlight architectural moats (deterministic verification, BYOK keys, closed-loop execution) that wrappers cannot match.`,
+        leadingIndicators: ['Competitor marketing announcements', 'Beta feature waitlist launches'],
+        createdAt: now,
+      };
+      db.saveMarketThreat(threat);
+    }
+
     // Generate Company Scorecard
     const existingScorecard = db.getCompanyScorecard(workspaceId);
     if (!existingScorecard) {
@@ -782,6 +830,69 @@ export const warRoomService = {
   },
 
   /**
+   * Part 3.6: Converts an opportunity's cheapest validation experiment into an active StrategicExperiment & ExecutionTask
+   */
+  launchOpportunityValidationExperiment(
+    workspaceId: string,
+    opportunityId: string,
+    userId: string,
+    userName: string
+  ): { experiment: StrategicExperiment; task: ExecutionTask } {
+    const opp = db.getMarketOpportunity(opportunityId);
+    if (!opp || opp.workspaceId !== workspaceId) {
+      throw new Error('Market opportunity not found in this workspace.');
+    }
+
+    const expId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const experiment: StrategicExperiment = {
+      id: expId,
+      workspaceId,
+      title: `Validation Sprint: ${opp.title}`,
+      hypothesis: `If we offer ${opp.targetSegment || 'target customers'} a solution for "${opp.title}", we will validate willingness-to-pay before full engineering investment.`,
+      metric: opp.willingnessToPayEvidence || 'Pre-order commitment rate / landing-page conversion',
+      baselineValue: '0%',
+      targetValue: '> 15% qualified intent',
+      durationWeeks: 2,
+      status: 'RUNNING',
+      createdAt: new Date().toISOString(),
+    };
+    db.saveStrategicExperiment(experiment);
+
+    const taskId = `task_exp_${Date.now()}`;
+    const task: ExecutionTask = {
+      id: taskId,
+      workspaceId,
+      campaignId: expId,
+      title: `Run validation test: ${opp.cheapestValidationExperiment || opp.title}`,
+      description: `Test hypothesis: "${experiment.hypothesis}" using ${opp.distributionChannel || 'targeted outreach'}. Falsification criteria: ${opp.falsificationCriteria || 'Less than 5% conversion proves lack of acute urgency.'}`,
+      status: 'PENDING',
+      priority: 'HIGH',
+      category: 'VERIFICATION',
+      assignedTo: userName,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      sourceOrigin: 'WAR_ROOM',
+    };
+    db.saveTask(task);
+
+    opp.experimentLaunched = true;
+    opp.experimentId = expId;
+    db.saveMarketOpportunity(opp);
+
+    db.logAuditEvent({
+      workspaceId,
+      actorId: userId,
+      actorName: userName,
+      action: 'CREATE',
+      resourceType: 'APPROVAL',
+      resourceId: expId,
+      details: { title: opp.title, opportunityId, experimentId: expId },
+    });
+
+    return { experiment, task };
+  },
+
+  /**
    * Converts a Threat or Product Gap into an Execution Task in the Kanban task manager
    */
   convertThreatOrGapToTask(
@@ -934,6 +1045,7 @@ export const warRoomService = {
       id: `dec_${workspaceId}_${Date.now()}`,
       workspaceId,
       recommendationId: rec.id,
+      recommendationTitle: rec.title,
       title: `${decisionType === 'APPROVE' ? 'Approved' : 'Rejected'}: ${rec.title}`,
       decisionType: decisionType === 'APPROVE' ? 'APPROVE' : 'REJECT',
       rationale: sanitizeStrategicInput(rationale) || rec.rationale,
@@ -942,6 +1054,9 @@ export const warRoomService = {
       decidedAt: new Date().toISOString(),
       targetOutcome: rec.metricToEvaluate || 'Measured Strategic Impact',
       status: 'PENDING_EVALUATION',
+      tasksTotal: 1,
+      tasksCompleted: 0,
+      executionProgress: 0,
     };
 
     db.saveStrategicDecision(decision);
@@ -973,6 +1088,30 @@ export const warRoomService = {
         db.saveCampaignBrief(campaign);
         rec.campaignId = campaignId;
         decision.campaignId = campaignId;
+
+        // Also create a linked GTM execution sprint task for the campaign
+        const taskId = `task_camp_${Date.now()}`;
+        const task: ExecutionTask = {
+          id: taskId,
+          workspaceId,
+          campaignId,
+          title: `Deploy Campaign Sprint: ${rec.title}`,
+          description: rec.rationale,
+          channel: 'MARKETING_GTM',
+          status: 'PENDING',
+          assignedTo: userName,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          evidenceGrounding: [rec.metricToEvaluate],
+          evidenceCount: rec.evidenceIds.length,
+          estimatedHours: 8,
+          sourceOrigin: 'WAR_ROOM',
+          decisionId: decision.id,
+          decisionTitle: decision.title,
+        };
+        db.saveTask(task);
+        rec.taskId = taskId;
+        decision.taskId = taskId;
         db.saveWarRoomRecommendation(rec);
         db.saveStrategicDecision(decision);
       } else if (rec.actionType === 'PRODUCT_FEATURE' || rec.actionType === 'DEFENSIVE_TASK' || rec.actionType === 'STRATEGIC_PIVOT') {
@@ -992,6 +1131,8 @@ export const warRoomService = {
           evidenceCount: rec.evidenceIds.length,
           estimatedHours: 12,
           sourceOrigin: 'WAR_ROOM',
+          decisionId: decision.id,
+          decisionTitle: decision.title,
         };
         db.saveTask(task);
         rec.taskId = taskId;

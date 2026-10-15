@@ -282,18 +282,31 @@ export const TasksView: React.FC = () => {
                       </span>
                     </div>
 
-                    {task.researchJobId && (
-                      <button
-                        onClick={() => {
-                          setSelectedJobId(task.researchJobId);
-                          setActiveView('research');
-                        }}
-                        className="text-[11px] font-semibold text-indigo-600 hover:underline flex items-center gap-0.5"
-                      >
-                        <span>View Origin Job</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {task.decisionId && (
+                        <button
+                          onClick={() => setActiveView('warroom')}
+                          className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1 transition-colors"
+                          title={task.decisionTitle || 'Linked Strategic Decision'}
+                        >
+                          <span>🛡️ Strategic Decision</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+
+                      {task.researchJobId && (
+                        <button
+                          onClick={() => {
+                            setSelectedJobId(task.researchJobId);
+                            setActiveView('research');
+                          }}
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline flex items-center gap-0.5"
+                        >
+                          <span>View Origin Job</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <p className="text-zinc-700 leading-relaxed">{task.description}</p>

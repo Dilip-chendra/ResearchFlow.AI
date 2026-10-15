@@ -216,6 +216,7 @@ Return a valid JSON array of objects with the exact schema:
     targetAudience: string;
     evidenceList: Evidence[];
     workspaceId?: string;
+    institutionalLearnings?: string[];
   }): Promise<IntelligenceResult> {
     const evidenceContext = params.evidenceList.map((e, idx) => ({
       id: e.id,
@@ -237,6 +238,10 @@ Campaign Objective: "${params.campaignObjective}"
 
 Verified Evidence Data:
 ${JSON.stringify(evidenceContext, null, 2)}
+${params.institutionalLearnings && params.institutionalLearnings.length > 0 ? `
+Historical Strategic Outcomes & Institutional Knowledge (Learn from past successes and avoid past failures):
+${params.institutionalLearnings.map(l => `- ${l}`).join('\n')}
+` : ''}
 
 Strict Requirements:
 1. Every finding and opportunity MUST reference real evidence ID(s) from the provided dataset.
@@ -1249,6 +1254,7 @@ Return a JSON array of actionable task objects.`;
     campaignObjective: string;
     targetAudience: string;
     evidenceList: Evidence[];
+    institutionalLearnings?: string[];
   }): IntelligenceResult {
     const evidenceIds = params.evidenceList.map(e => e.id);
     const bName = params.businessName || 'Your Business';

@@ -42,6 +42,7 @@ import { MapMyMarketModal } from './MapMyMarketModal';
 import { ScenarioSimulatorModal } from './ScenarioSimulatorModal';
 import { MarketGraphModal } from './MarketGraphModal';
 import { StrategicSearchModal } from './StrategicSearchModal';
+import { OpportunityDeepDiveModal } from './OpportunityDeepDiveModal';
 import { ChangeRadarSection } from './ChangeRadarSection';
 import { DecisionLedgerSection } from './DecisionLedgerSection';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
@@ -59,6 +60,8 @@ export const WarRoomView: React.FC = () => {
   const [isScenarioOpen, setIsScenarioOpen] = useState<boolean>(false);
   const [isGraphOpen, setIsGraphOpen] = useState<boolean>(false);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [selectedOppForDeepDive, setSelectedOppForDeepDive] = useState<MarketOpportunity | null>(null);
+  const [isLaunchingExperiment, setIsLaunchingExperiment] = useState<boolean>(false);
 
   // Discovery Drawer
   const [isDiscovering, setIsDiscovering] = useState<boolean>(false);
@@ -144,6 +147,22 @@ export const WarRoomView: React.FC = () => {
       setActiveView('campaigns');
     } catch (err: any) {
       addToast(err.message, 'error');
+    }
+  };
+
+  const handleLaunchOpportunityExperiment = async (oppId: string) => {
+    try {
+      setIsLaunchingExperiment(true);
+      const res = await api.launchOpportunityExperiment(oppId);
+      addToast(`Validation sprint experiment created with task #${res.task.id}!`, 'success');
+      loadOverview();
+      if (selectedOppForDeepDive && selectedOppForDeepDive.id === oppId) {
+        setSelectedOppForDeepDive(prev => prev ? { ...prev, experimentLaunched: true, experimentId: res.experiment.id } : null);
+      }
+    } catch (err: any) {
+      addToast(err.message || 'Failed to launch validation experiment', 'error');
+    } finally {
+      setIsLaunchingExperiment(false);
     }
   };
 
@@ -947,9 +966,17 @@ export const WarRoomView: React.FC = () => {
             {opportunities.map(opp => (
               <div key={opp.id} className="p-4 rounded-xl border border-emerald-200/80 bg-emerald-50/20 space-y-2.5 min-w-0 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-                  <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold truncate">
-                    {opp.category.replace('_', ' ')}
-                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold truncate">
+                      {opp.category.replace('_', ' ')}
+                    </span>
+                    {opp.experimentLaunched && (
+                      <span className="text-[9px] font-mono px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-bold flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5 text-indigo-600" />
+                        Sprint Active
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[10px] text-zinc-500 font-mono shrink-0">
                     Confidence: <strong>{opp.confidenceScore}%</strong>
                   </span>
@@ -960,12 +987,30 @@ export const WarRoomView: React.FC = () => {
 
                 <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                   <span className="text-[10px] text-zinc-500 break-words flex-1">Impact: {opp.expectedImpact}</span>
-                  <button
-                    onClick={() => handleConvertOpportunity(opp.id)}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-all shadow-2xs shrink-0 cursor-pointer w-full sm:w-auto text-center"
-                  >
-                    Convert to Campaign
-                  </button>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      onClick={() => setSelectedOppForDeepDive(opp)}
+                      className="px-2.5 py-1.5 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-200 rounded-lg text-xs font-semibold transition-all shadow-2xs cursor-pointer"
+                    >
+                      Deep Dive
+                    </button>
+                    {!opp.experimentLaunched && (
+                      <button
+                        onClick={() => handleLaunchOpportunityExperiment(opp.id)}
+                        disabled={isLaunchingExperiment}
+                        className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-all shadow-2xs cursor-pointer flex items-center gap-1"
+                        title="Launch validation sprint and task"
+                      >
+                        ⚡ Validate
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleConvertOpportunity(opp.id)}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-all shadow-2xs shrink-0 cursor-pointer text-center"
+                    >
+                      Convert to Campaign
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -1190,6 +1235,15 @@ export const WarRoomView: React.FC = () => {
       <StrategicSearchModal
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
+      />
+
+      <OpportunityDeepDiveModal
+        isOpen={!!selectedOppForDeepDive}
+        onClose={() => setSelectedOppForDeepDive(null)}
+        opportunity={selectedOppForDeepDive}
+        onLaunchExperiment={handleLaunchOpportunityExperiment}
+        onConvertToCampaign={handleConvertOpportunity}
+        isLaunchingExperiment={isLaunchingExperiment}
       />
     </div>
   );

@@ -3022,6 +3022,10 @@ export class PersistentDatabaseStore {
       .sort((a, b) => new Date(b.decidedAt).getTime() - new Date(a.decidedAt).getTime());
   }
 
+  getStrategicDecision(id: string): StrategicDecision | null {
+    return this.strategicDecisions.get(id) || null;
+  }
+
   saveStrategicDecision(decision: StrategicDecision): StrategicDecision {
     this.strategicDecisions.set(decision.id, decision);
     this.scheduleSave();
@@ -3038,6 +3042,10 @@ export class PersistentDatabaseStore {
     return Array.from(this.strategicExperiments.values())
       .filter(e => e.workspaceId === workspaceId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  getStrategicExperiment(id: string): StrategicExperiment | null {
+    return this.strategicExperiments.get(id) || null;
   }
 
   saveStrategicExperiment(exp: StrategicExperiment): StrategicExperiment {

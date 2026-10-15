@@ -131,6 +131,7 @@ export interface Evidence {
   version?: number;
   history?: EvidenceVersionEntry[];
   isVerified?: boolean;
+  claimType?: 'VERBATIM_FACT' | 'INFERRED_SYNTHESIS' | 'PRICING_QUOTE' | 'ANNOUNCEMENT';
   reviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'FLAGGED';
   reviewNotes?: string;
   reviewedBy?: string;
@@ -427,6 +428,8 @@ export interface ExecutionTask {
   evidenceCount?: number;
   estimatedHours?: number;
   sourceOrigin?: string;
+  decisionId?: string;
+  decisionTitle?: string;
   createdAt: string;
   updatedAt?: string;
   completedAt?: string;
@@ -1129,6 +1132,19 @@ export interface MarketOpportunity {
   expectedImpact: string;
   difficulty: 'LOW' | 'MEDIUM' | 'HIGH';
   confidenceScore: number; // 0-100
+  targetSegment?: string;
+  problemSeverity?: 'ACUTE_CRITICAL' | 'FREQUENT_PAIN' | 'MODERATE_FRICTION';
+  currentWorkaround?: string;
+  competitorAlternatives?: string[];
+  unmetNeed?: string;
+  willingnessToPayEvidence?: string;
+  estimatedCostToDeliver?: string;
+  distributionChannel?: string;
+  keyRisks?: string[];
+  falsificationCriteria?: string;
+  cheapestValidationExperiment?: string;
+  experimentLaunched?: boolean;
+  experimentId?: string;
   campaignCreated?: boolean;
   campaignId?: string;
   createdAt: string;
@@ -1163,6 +1179,12 @@ export interface WarRoomRecommendation {
   confidence: number; // 0-100
   status: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'IMPLEMENTED';
   evidenceIds: string[];
+  targetSegment?: string;
+  keyAssumptions?: string[];
+  estimatedEffort?: 'DAYS' | 'WEEKS' | 'MONTH';
+  dependencies?: string[];
+  reconsiderationConditions?: string;
+  suggestedExperiment?: string;
   taskId?: string;
   campaignId?: string;
   experimentId?: string;
@@ -1186,6 +1208,7 @@ export interface StrategicDecision {
   id: string;
   workspaceId: string;
   recommendationId?: string;
+  recommendationTitle?: string;
   title: string;
   decisionType: 'APPROVE' | 'REJECT' | 'MODIFIED' | 'EXPERIMENT_LAUNCH';
   rationale: string;
@@ -1201,6 +1224,9 @@ export interface StrategicDecision {
   campaignId?: string;
   experimentId?: string;
   changeItemId?: string;
+  tasksCompleted?: number;
+  tasksTotal?: number;
+  executionProgress?: number; // 0-100
 }
 
 export interface StrategicExperiment {

@@ -15,6 +15,8 @@ export const EvidenceExplorerView: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [selectedConfidence, setSelectedConfidence] = useState<string>('ALL');
+  const [selectedVerification, setSelectedVerification] = useState<string>('ALL');
+  const [selectedClaimType, setSelectedClaimType] = useState<string>('ALL');
 
   const loadEvidence = async () => {
     try {
@@ -65,7 +67,14 @@ export const EvidenceExplorerView: React.FC = () => {
     const matchesCategory = selectedCategory === 'ALL' || e.category === selectedCategory;
     const matchesType = selectedType === 'ALL' || e.evidenceType === selectedType;
     const matchesConfidence = selectedConfidence === 'ALL' || e.confidence === selectedConfidence;
-    return matchesSearch && matchesCategory && matchesType && matchesConfidence;
+    const matchesVerification =
+      selectedVerification === 'ALL' ||
+      (selectedVerification === 'VERIFIED' && (e.isVerified || e.reviewStatus === 'APPROVED')) ||
+      (selectedVerification === 'UNVERIFIED' && (!e.isVerified && e.reviewStatus !== 'APPROVED' && e.reviewStatus !== 'FLAGGED' && e.reviewStatus !== 'REJECTED')) ||
+      (selectedVerification === 'FLAGGED' && e.reviewStatus === 'FLAGGED') ||
+      (selectedVerification === 'REJECTED' && e.reviewStatus === 'REJECTED');
+    const matchesClaimType = selectedClaimType === 'ALL' || e.claimType === selectedClaimType;
+    return matchesSearch && matchesCategory && matchesType && matchesConfidence && matchesVerification && matchesClaimType;
   });
 
   const handleExportJson = () => {
@@ -179,6 +188,34 @@ export const EvidenceExplorerView: React.FC = () => {
             <option value="HIGH">HIGH Confidence</option>
             <option value="MEDIUM">MEDIUM Confidence</option>
             <option value="LOW">LOW Confidence</option>
+          </select>
+
+          {/* Verification Dropdown */}
+          <select
+            id="filter-evidence-verification"
+            value={selectedVerification}
+            onChange={(e) => setSelectedVerification(e.target.value)}
+            className="p-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-800 font-medium outline-none text-xs"
+          >
+            <option value="ALL">All Verification States</option>
+            <option value="VERIFIED">✓ Verified Claims</option>
+            <option value="UNVERIFIED">○ Unreviewed Claims</option>
+            <option value="FLAGGED">⚠ Flagged Claims</option>
+            <option value="REJECTED">✕ Rejected Claims</option>
+          </select>
+
+          {/* Claim Type Dropdown */}
+          <select
+            id="filter-evidence-claim-type"
+            value={selectedClaimType}
+            onChange={(e) => setSelectedClaimType(e.target.value)}
+            className="p-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-800 font-medium outline-none text-xs"
+          >
+            <option value="ALL">All Claim Types</option>
+            <option value="VERBATIM_FACT">Verbatim Fact</option>
+            <option value="INFERRED_SYNTHESIS">Inferred Synthesis</option>
+            <option value="PRICING_QUOTE">Pricing Quote</option>
+            <option value="ANNOUNCEMENT">Announcement</option>
           </select>
         </div>
       </div>

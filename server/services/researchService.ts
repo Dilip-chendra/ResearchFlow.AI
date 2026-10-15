@@ -261,12 +261,21 @@ export const researchService = {
       job.progressPercent = 70;
       db.saveResearchJob(job);
 
+      // Retrieve past strategic decision learnings (Institutional Knowledge Engine)
+      const pastDecisions = db.getStrategicDecisions(workspaceId);
+      const institutionalLearnings = pastDecisions
+        .filter(d => d.learningNotes || d.actualOutcome)
+        .map(d => `[Decision: ${d.title} | Outcome: ${d.status}]: ${d.learningNotes || d.actualOutcome}`)
+        .slice(0, 5);
+
       const intelData = await aiService.synthesizeIntelligence({
         businessName: job.businessName,
         businessDescription: job.businessDescription,
         campaignObjective: job.campaignObjective,
         targetAudience: job.targetAudience,
         evidenceList: extractedEvidenceList,
+        workspaceId,
+        institutionalLearnings,
       });
 
       const intelReport: IntelligenceReport = {

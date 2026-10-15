@@ -244,6 +244,35 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                   </p>
                 </div>
 
+                {/* Live Execution Progress Bar */}
+                {dec.tasksTotal !== undefined && dec.tasksTotal > 0 && (
+                  <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold font-mono uppercase text-zinc-500">
+                        Execution Sprint:
+                      </span>
+                      <span className="font-bold text-zinc-800">
+                        {dec.tasksCompleted || 0} / {dec.tasksTotal} Tasks Completed
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400">
+                        ({dec.executionProgress || 0}%)
+                      </span>
+                    </div>
+                    <div className="w-full sm:w-36 h-2 rounded-full bg-zinc-200 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          (dec.executionProgress || 0) === 100
+                            ? 'bg-emerald-500'
+                            : (dec.executionProgress || 0) > 0
+                            ? 'bg-indigo-500'
+                            : 'bg-zinc-300'
+                        }`}
+                        style={{ width: `${Math.min(100, Math.max(0, dec.executionProgress || 0))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {/* Target Outcome vs Actual Outcome Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
                   <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 space-y-1">

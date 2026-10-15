@@ -224,3 +224,77 @@ export const SeverityBadge: React.FC<{ severity: ConflictSeverity | string }> = 
     </span>
   );
 };
+
+export const ClaimTypeBadge: React.FC<{ claimType?: 'VERBATIM_FACT' | 'INFERRED_SYNTHESIS' | 'PRICING_QUOTE' | 'ANNOUNCEMENT' | string }> = ({ claimType }) => {
+  if (!claimType) return null;
+  const getStyles = () => {
+    switch (claimType) {
+      case 'VERBATIM_FACT':
+        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+      case 'INFERRED_SYNTHESIS':
+        return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+      case 'PRICING_QUOTE':
+        return 'bg-amber-50 text-amber-800 border-amber-200';
+      case 'ANNOUNCEMENT':
+        return 'bg-sky-50 text-sky-800 border-sky-200';
+      default:
+        return 'bg-zinc-50 text-zinc-700 border-zinc-200';
+    }
+  };
+  const formatText = () => {
+    switch (claimType) {
+      case 'VERBATIM_FACT':
+        return 'Verbatim Fact';
+      case 'INFERRED_SYNTHESIS':
+        return 'Inferred Synthesis';
+      case 'PRICING_QUOTE':
+        return 'Pricing Quote';
+      case 'ANNOUNCEMENT':
+        return 'Announcement';
+      default:
+        return claimType.replace(/_/g, ' ');
+    }
+  };
+  return (
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border shadow-2xs ${getStyles()}`}>
+      <span>{formatText()}</span>
+    </span>
+  );
+};
+
+export const VerificationStatusBadge: React.FC<{
+  isVerified?: boolean;
+  reviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'FLAGGED' | string;
+}> = ({ isVerified, reviewStatus }) => {
+  const verified = isVerified || reviewStatus === 'APPROVED';
+  if (verified) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
+        <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+        <span>Verified</span>
+      </span>
+    );
+  }
+  if (reviewStatus === 'FLAGGED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
+        <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+        <span>Flagged</span>
+      </span>
+    );
+  }
+  if (reviewStatus === 'REJECTED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs">
+        <XCircle className="w-3 h-3 text-rose-600 shrink-0" />
+        <span>Rejected</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-50 text-zinc-600 border border-zinc-200 shadow-2xs">
+      <Clock className="w-3 h-3 text-zinc-400 shrink-0" />
+      <span>Unreviewed</span>
+    </span>
+  );
+};

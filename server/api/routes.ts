@@ -1369,8 +1369,11 @@ apiRouter.post('/research/extract-tasks', async (req: Request, res: Response) =>
 });
 
 apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
-  const allTasks = db.listTasks(getWorkspaceId(req));
-  const target = allTasks.find(t => t.id === req.params.id);
+  const wsId = getWorkspaceId(req);
+  let target = db.getTask(req.params.id, wsId);
+  if (!target && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
+    target = db.getTask(req.params.id);
+  }
   if (!target) return res.status(404).json({ error: 'Task not found' });
 
   const updated = db.updateTask({
@@ -1378,6 +1381,21 @@ apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
     ...req.body,
     completedAt: req.body.status === 'COMPLETED' ? new Date().toISOString() : target.completedAt,
   });
+
+  // Automatically sync completion progress to linked Strategic Decision
+  const linkedDecisionId = updated.decisionId;
+  if (linkedDecisionId) {
+    const dec = db.getStrategicDecision(linkedDecisionId);
+    if (dec) {
+      const allTasks = db.listTasks(dec.workspaceId);
+      const relatedTasks = allTasks.filter(t => t.decisionId === linkedDecisionId || t.id === dec.taskId);
+      const completedCount = relatedTasks.filter(t => t.status === 'COMPLETED').length;
+      dec.tasksTotal = Math.max(relatedTasks.length, 1);
+      dec.tasksCompleted = completedCount;
+      dec.executionProgress = Math.round((completedCount / dec.tasksTotal) * 100);
+      db.saveStrategicDecision(dec);
+    }
+  }
 
   db.recordAudit({
     workspaceId: target.workspaceId,
@@ -1966,6 +1984,35 @@ apiRouter.post('/evidence/:id/edit', (req: Request, res: Response) => {
   });
 
   res.json(ev);
+});
+
+apiRouter.post('/evidence/:id/review', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  const user = getAuthUser(req) || { id: 'usr_anon', name: 'Analyst' };
+  const { status, notes, claimType } = req.body;
+
+  const ev = db.getEvidence(req.params.id);
+  if (!ev || ev.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Evidence item not found in this workspace' });
+  }
+
+  ev.reviewStatus = status || 'APPROVED';
+  ev.isVerified = status === 'APPROVED';
+  if (notes) ev.reviewNotes = notes;
+  ev.reviewedBy = user.name;
+  ev.reviewedAt = new Date().toISOString();
+  if (claimType) ev.claimType = claimType;
+
+  db.saveEvidence(ev);
+
+  db.recordAudit({
+    workspaceId: wsId,
+    researchJobId: ev.researchJobId,
+    eventType: 'evidence_created',
+    summary: `Analyst ${user.name} reviewed evidence claim as [${ev.reviewStatus}]: "${ev.claim.slice(0, 80)}"`,
+  });
+
+  res.json({ success: true, evidence: ev });
 });
 
 // ----------------------------------------------------
@@ -3077,6 +3124,22 @@ apiRouter.post('/war-room/opportunities/:id/campaign', (req: Request, res: Respo
       user?.name || 'Strategic Lead'
     );
     res.json({ success: true, campaign });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/war-room/opportunities/:id/launch-experiment', (req: Request, res: Response) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const user = getAuthUser(req);
+    const result = warRoomService.launchOpportunityValidationExperiment(
+      wsId,
+      req.params.id,
+      user?.id || 'usr_system',
+      user?.name || 'Strategic Lead'
+    );
+    res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }

@@ -3535,6 +3535,9 @@ var init_store = __esm({
       getStrategicDecisions(workspaceId) {
         return Array.from(this.strategicDecisions.values()).filter((d) => d.workspaceId === workspaceId).sort((a, b) => new Date(b.decidedAt).getTime() - new Date(a.decidedAt).getTime());
       }
+      getStrategicDecision(id) {
+        return this.strategicDecisions.get(id) || null;
+      }
       saveStrategicDecision(decision) {
         this.strategicDecisions.set(decision.id, decision);
         this.scheduleSave();
@@ -3548,6 +3551,9 @@ var init_store = __esm({
       // Experiments
       getStrategicExperiments(workspaceId) {
         return Array.from(this.strategicExperiments.values()).filter((e) => e.workspaceId === workspaceId).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
+      getStrategicExperiment(id) {
+        return this.strategicExperiments.get(id) || null;
       }
       saveStrategicExperiment(exp) {
         this.strategicExperiments.set(exp.id, exp);
@@ -5994,6 +6000,10 @@ Campaign Objective: "${params.campaignObjective}"
 
 Verified Evidence Data:
 ${JSON.stringify(evidenceContext, null, 2)}
+${params.institutionalLearnings && params.institutionalLearnings.length > 0 ? `
+Historical Strategic Outcomes & Institutional Knowledge (Learn from past successes and avoid past failures):
+${params.institutionalLearnings.map((l) => `- ${l}`).join("\n")}
+` : ""}
 
 Strict Requirements:
 1. Every finding and opportunity MUST reference real evidence ID(s) from the provided dataset.
@@ -8404,12 +8414,16 @@ var init_researchService = __esm({
           job.currentStepMessage = "Synthesizing competitive intelligence, positioning gaps, and opportunities...";
           job.progressPercent = 70;
           db.saveResearchJob(job);
+          const pastDecisions = db.getStrategicDecisions(workspaceId);
+          const institutionalLearnings = pastDecisions.filter((d) => d.learningNotes || d.actualOutcome).map((d) => `[Decision: ${d.title} | Outcome: ${d.status}]: ${d.learningNotes || d.actualOutcome}`).slice(0, 5);
           const intelData = await aiService.synthesizeIntelligence({
             businessName: job.businessName,
             businessDescription: job.businessDescription,
             campaignObjective: job.campaignObjective,
             targetAudience: job.targetAudience,
-            evidenceList: extractedEvidenceList
+            evidenceList: extractedEvidenceList,
+            workspaceId,
+            institutionalLearnings
           });
           const intelReport = {
             id: `intel_${jobId}`,
@@ -10574,6 +10588,50 @@ var warRoomService = {
       };
       db.saveWarRoomRecommendation(rec);
     }
+    const existingOpps = db.getMarketOpportunities(workspaceId);
+    if (existingOpps.length === 0) {
+      const opp = {
+        id: `opp_${workspaceId}_init_1`,
+        workspaceId,
+        title: `Whitespace Attack: Transparent Evidence Execution vs ${cleanCompetitors[0] || "Incumbent"} Suites`,
+        category: "WHITESPACE",
+        description: `Target customers (${cleanCustomers}) suffer from high friction and lack of closed-loop execution. Capitalize on "${cleanDiffs[0] || "Verifiable Results"}" to establish initial category leadership.`,
+        expectedImpact: "Rapid customer conversion among teams seeking autonomous CI and decision execution",
+        difficulty: "LOW",
+        confidenceScore: 92,
+        evidenceIds: [],
+        createdAt: now,
+        targetSegment: cleanCustomers,
+        problemSeverity: "ACUTE_CRITICAL",
+        currentWorkaround: "Manual scraping, ad-hoc spreadsheets, and disconnected Notion battlecards",
+        competitorAlternatives: cleanCompetitors.length > 0 ? cleanCompetitors : ["Legacy CI suites", "Manual search"],
+        unmetNeed: "Direct translation of competitor signals into verified campaign and task backlogs with human-in-the-loop governance",
+        willingnessToPayEvidence: "Buyers actively seek alternatives to opaque $30k\u2013$80k enterprise contracts",
+        estimatedCostToDeliver: "Low-to-Medium (1 sprint, minimal external API overhead)",
+        distributionChannel: "Direct founder outreach and targeted comparison landing pages",
+        keyRisks: ["Competitor short-term price cuts", "Initial signal noise on niche rivals"],
+        falsificationCriteria: "Target buyers express clear preference for manual PMM maintenance and reject autonomous workflow",
+        cheapestValidationExperiment: "Deploy a single interactive positioning comparison page and evaluate conversion across 50 qualified prospects"
+      };
+      db.saveMarketOpportunity(opp);
+    }
+    const existingThreats = db.getMarketThreats(workspaceId);
+    if (existingThreats.length === 0 && cleanCompetitors.length > 0) {
+      const primaryComp = db.getWarRoomCompetitors(workspaceId)[0];
+      const threat = {
+        id: `threat_${workspaceId}_init_1`,
+        workspaceId,
+        title: `${primaryComp?.name || cleanCompetitors[0]} leveraging established brand distribution to bundle features`,
+        competitorId: primaryComp?.id,
+        competitorName: primaryComp?.name || cleanCompetitors[0],
+        threatLevel: "HIGH",
+        description: `Incumbent competitor may attempt to neutralize our differentiation by announcing AI feature add-ons.`,
+        defensiveCountermeasure: `Highlight architectural moats (deterministic verification, BYOK keys, closed-loop execution) that wrappers cannot match.`,
+        leadingIndicators: ["Competitor marketing announcements", "Beta feature waitlist launches"],
+        createdAt: now
+      };
+      db.saveMarketThreat(threat);
+    }
     const existingScorecard = db.getCompanyScorecard(workspaceId);
     if (!existingScorecard) {
       const scorecard = {
@@ -11009,6 +11067,58 @@ var warRoomService = {
     return newBrief;
   },
   /**
+   * Part 3.6: Converts an opportunity's cheapest validation experiment into an active StrategicExperiment & ExecutionTask
+   */
+  launchOpportunityValidationExperiment(workspaceId, opportunityId, userId, userName) {
+    const opp = db.getMarketOpportunity(opportunityId);
+    if (!opp || opp.workspaceId !== workspaceId) {
+      throw new Error("Market opportunity not found in this workspace.");
+    }
+    const expId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const experiment = {
+      id: expId,
+      workspaceId,
+      title: `Validation Sprint: ${opp.title}`,
+      hypothesis: `If we offer ${opp.targetSegment || "target customers"} a solution for "${opp.title}", we will validate willingness-to-pay before full engineering investment.`,
+      metric: opp.willingnessToPayEvidence || "Pre-order commitment rate / landing-page conversion",
+      baselineValue: "0%",
+      targetValue: "> 15% qualified intent",
+      durationWeeks: 2,
+      status: "RUNNING",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.saveStrategicExperiment(experiment);
+    const taskId = `task_exp_${Date.now()}`;
+    const task = {
+      id: taskId,
+      workspaceId,
+      campaignId: expId,
+      title: `Run validation test: ${opp.cheapestValidationExperiment || opp.title}`,
+      description: `Test hypothesis: "${experiment.hypothesis}" using ${opp.distributionChannel || "targeted outreach"}. Falsification criteria: ${opp.falsificationCriteria || "Less than 5% conversion proves lack of acute urgency."}`,
+      status: "PENDING",
+      priority: "HIGH",
+      category: "VERIFICATION",
+      assignedTo: userName,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      sourceOrigin: "WAR_ROOM"
+    };
+    db.saveTask(task);
+    opp.experimentLaunched = true;
+    opp.experimentId = expId;
+    db.saveMarketOpportunity(opp);
+    db.logAuditEvent({
+      workspaceId,
+      actorId: userId,
+      actorName: userName,
+      action: "CREATE",
+      resourceType: "APPROVAL",
+      resourceId: expId,
+      details: { title: opp.title, opportunityId, experimentId: expId }
+    });
+    return { experiment, task };
+  },
+  /**
    * Converts a Threat or Product Gap into an Execution Task in the Kanban task manager
    */
   convertThreatOrGapToTask(workspaceId, type, entityId, userId, userName) {
@@ -11132,6 +11242,7 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       id: `dec_${workspaceId}_${Date.now()}`,
       workspaceId,
       recommendationId: rec.id,
+      recommendationTitle: rec.title,
       title: `${decisionType === "APPROVE" ? "Approved" : "Rejected"}: ${rec.title}`,
       decisionType: decisionType === "APPROVE" ? "APPROVE" : "REJECT",
       rationale: sanitizeStrategicInput(rationale) || rec.rationale,
@@ -11139,7 +11250,10 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       decidedByName: userName,
       decidedAt: (/* @__PURE__ */ new Date()).toISOString(),
       targetOutcome: rec.metricToEvaluate || "Measured Strategic Impact",
-      status: "PENDING_EVALUATION"
+      status: "PENDING_EVALUATION",
+      tasksTotal: 1,
+      tasksCompleted: 0,
+      executionProgress: 0
     };
     db.saveStrategicDecision(decision);
     if (decisionType === "APPROVE") {
@@ -11168,6 +11282,28 @@ Do nothing scenario: ${gap.doNothingScenario}`;
         db.saveCampaignBrief(campaign);
         rec.campaignId = campaignId;
         decision.campaignId = campaignId;
+        const taskId = `task_camp_${Date.now()}`;
+        const task = {
+          id: taskId,
+          workspaceId,
+          campaignId,
+          title: `Deploy Campaign Sprint: ${rec.title}`,
+          description: rec.rationale,
+          channel: "MARKETING_GTM",
+          status: "PENDING",
+          assignedTo: userName,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          evidenceGrounding: [rec.metricToEvaluate],
+          evidenceCount: rec.evidenceIds.length,
+          estimatedHours: 8,
+          sourceOrigin: "WAR_ROOM",
+          decisionId: decision.id,
+          decisionTitle: decision.title
+        };
+        db.saveTask(task);
+        rec.taskId = taskId;
+        decision.taskId = taskId;
         db.saveWarRoomRecommendation(rec);
         db.saveStrategicDecision(decision);
       } else if (rec.actionType === "PRODUCT_FEATURE" || rec.actionType === "DEFENSIVE_TASK" || rec.actionType === "STRATEGIC_PIVOT") {
@@ -11186,7 +11322,9 @@ Do nothing scenario: ${gap.doNothingScenario}`;
           evidenceGrounding: [rec.metricToEvaluate],
           evidenceCount: rec.evidenceIds.length,
           estimatedHours: 12,
-          sourceOrigin: "WAR_ROOM"
+          sourceOrigin: "WAR_ROOM",
+          decisionId: decision.id,
+          decisionTitle: decision.title
         };
         db.saveTask(task);
         rec.taskId = taskId;
@@ -14928,14 +15066,30 @@ apiRouter.post("/research/extract-tasks", async (req, res) => {
   }
 });
 apiRouter.patch("/tasks/:id", (req, res) => {
-  const allTasks = db.listTasks(getWorkspaceId(req));
-  const target = allTasks.find((t) => t.id === req.params.id);
+  const wsId = getWorkspaceId(req);
+  let target = db.getTask(req.params.id, wsId);
+  if (!target && (req.headers["x-demo-mode"] === "true" || wsId === "ws_demo_sandbox")) {
+    target = db.getTask(req.params.id);
+  }
   if (!target) return res.status(404).json({ error: "Task not found" });
   const updated = db.updateTask({
     ...target,
     ...req.body,
     completedAt: req.body.status === "COMPLETED" ? (/* @__PURE__ */ new Date()).toISOString() : target.completedAt
   });
+  const linkedDecisionId = updated.decisionId;
+  if (linkedDecisionId) {
+    const dec = db.getStrategicDecision(linkedDecisionId);
+    if (dec) {
+      const allTasks = db.listTasks(dec.workspaceId);
+      const relatedTasks = allTasks.filter((t) => t.decisionId === linkedDecisionId || t.id === dec.taskId);
+      const completedCount = relatedTasks.filter((t) => t.status === "COMPLETED").length;
+      dec.tasksTotal = Math.max(relatedTasks.length, 1);
+      dec.tasksCompleted = completedCount;
+      dec.executionProgress = Math.round(completedCount / dec.tasksTotal * 100);
+      db.saveStrategicDecision(dec);
+    }
+  }
   db.recordAudit({
     workspaceId: target.workspaceId,
     researchJobId: target.researchJobId,
@@ -15418,6 +15572,29 @@ apiRouter.post("/evidence/:id/edit", (req, res) => {
     summary: `Updated evidence claim (v${ev.version}): "${ev.claim}"`
   });
   res.json(ev);
+});
+apiRouter.post("/evidence/:id/review", (req, res) => {
+  const wsId = getWorkspaceId(req);
+  const user = getAuthUser(req) || { id: "usr_anon", name: "Analyst" };
+  const { status, notes, claimType } = req.body;
+  const ev = db.getEvidence(req.params.id);
+  if (!ev || ev.workspaceId !== wsId) {
+    return res.status(404).json({ error: "Evidence item not found in this workspace" });
+  }
+  ev.reviewStatus = status || "APPROVED";
+  ev.isVerified = status === "APPROVED";
+  if (notes) ev.reviewNotes = notes;
+  ev.reviewedBy = user.name;
+  ev.reviewedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (claimType) ev.claimType = claimType;
+  db.saveEvidence(ev);
+  db.recordAudit({
+    workspaceId: wsId,
+    researchJobId: ev.researchJobId,
+    eventType: "evidence_created",
+    summary: `Analyst ${user.name} reviewed evidence claim as [${ev.reviewStatus}]: "${ev.claim.slice(0, 80)}"`
+  });
+  res.json({ success: true, evidence: ev });
 });
 apiRouter.put("/workspace/members/:id/role", (req, res) => {
   const wsId = getWorkspaceId(req);
@@ -16379,6 +16556,21 @@ apiRouter.post("/war-room/opportunities/:id/campaign", (req, res) => {
       user?.name || "Strategic Lead"
     );
     res.json({ success: true, campaign });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+apiRouter.post("/war-room/opportunities/:id/launch-experiment", (req, res) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const user = getAuthUser(req);
+    const result = warRoomService.launchOpportunityValidationExperiment(
+      wsId,
+      req.params.id,
+      user?.id || "usr_system",
+      user?.name || "Strategic Lead"
+    );
+    res.json({ success: true, ...result });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
