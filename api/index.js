@@ -73,6 +73,7 @@ var init_neonAdapter = __esm({
       constructor() {
         this.sql = null;
         this.isInitialized = false;
+        this.schemaPromise = null;
         const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
         if (dbUrl) {
           try {
@@ -93,8 +94,10 @@ var init_neonAdapter = __esm({
        */
       async ensureSchema() {
         if (!this.sql || this.isInitialized) return;
-        try {
-          await this.sql`
+        if (this.schemaPromise) return this.schemaPromise;
+        this.schemaPromise = (async () => {
+          try {
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_users (
           id TEXT PRIMARY KEY,
           email TEXT NOT NULL,
@@ -108,7 +111,7 @@ var init_neonAdapter = __esm({
           updated_at TIMESTAMPTZ DEFAULT NOW()
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_user_accounts (
           email TEXT PRIMARY KEY,
           id TEXT NOT NULL,
@@ -121,7 +124,7 @@ var init_neonAdapter = __esm({
           updated_at TIMESTAMPTZ DEFAULT NOW()
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_workspaces (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
@@ -134,7 +137,7 @@ var init_neonAdapter = __esm({
           updated_at TIMESTAMPTZ DEFAULT NOW()
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_workspace_members (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -146,7 +149,7 @@ var init_neonAdapter = __esm({
           joined_at TIMESTAMPTZ DEFAULT NOW()
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_sessions (
           token TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -154,7 +157,7 @@ var init_neonAdapter = __esm({
           expires_at TIMESTAMPTZ NOT NULL
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_research_jobs (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -165,8 +168,8 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws ON app_research_jobs(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws ON app_research_jobs(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_sources (
           id TEXT PRIMARY KEY,
           job_id TEXT NOT NULL,
@@ -176,9 +179,9 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_sources_ws ON app_sources(workspace_id)`;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_sources_job ON app_sources(job_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_sources_ws ON app_sources(workspace_id)`;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_sources_job ON app_sources(job_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_evidence (
           id TEXT PRIMARY KEY,
           job_id TEXT NOT NULL,
@@ -188,9 +191,9 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_ws ON app_evidence(workspace_id)`;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_job ON app_evidence(job_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_ws ON app_evidence(workspace_id)`;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_job ON app_evidence(job_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_campaign_briefs (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -199,8 +202,8 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_campaign_briefs_ws ON app_campaign_briefs(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_campaign_briefs_ws ON app_campaign_briefs(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_campaign_assets (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -209,8 +212,8 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_campaign_assets_ws ON app_campaign_assets(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_campaign_assets_ws ON app_campaign_assets(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_execution_tasks (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -219,8 +222,8 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_execution_tasks_ws ON app_execution_tasks(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_execution_tasks_ws ON app_execution_tasks(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_user_subscriptions (
           user_id TEXT PRIMARY KEY,
           plan TEXT NOT NULL,
@@ -230,7 +233,7 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_byok_keys (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -239,15 +242,15 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_byok_keys_ws ON app_byok_keys(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_byok_keys_ws ON app_byok_keys(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_workspace_ai_configs (
           workspace_id TEXT PRIMARY KEY,
           updated_at TIMESTAMPTZ DEFAULT NOW(),
           data JSONB NOT NULL
         )
       `;
-          await this.sql`
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_change_radar (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -256,8 +259,8 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_change_radar_ws ON app_change_radar(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_change_radar_ws ON app_change_radar(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_strategic_decisions (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -266,8 +269,8 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_strategic_decisions_ws ON app_strategic_decisions(workspace_id)`;
-          await this.sql`
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_strategic_decisions_ws ON app_strategic_decisions(workspace_id)`;
+            await this.sql`
         CREATE TABLE IF NOT EXISTS app_schedules (
           id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -275,12 +278,28 @@ var init_neonAdapter = __esm({
           data JSONB NOT NULL
         )
       `;
-          await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
-          this.isInitialized = true;
-          logger.info("[NEON] PostgreSQL schema initialized successfully.");
-        } catch (err) {
-          logger.warn("[NEON] Error initializing PostgreSQL schema:", err.message);
-        }
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS display_name TEXT`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS display_name TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+            await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
+            await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
+            await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+            this.isInitialized = true;
+            logger.info("[NEON] PostgreSQL schema initialized successfully.");
+          } catch (err) {
+            logger.warn("[NEON] Error initializing PostgreSQL schema:", err.message);
+            this.schemaPromise = null;
+          }
+        })();
+        return this.schemaPromise;
       }
       /**
        * Loads all persistent user and account records from Neon Postgres into memory.
@@ -311,6 +330,11 @@ var init_neonAdapter = __esm({
             id: r.id,
             email: r.email,
             name: r.name,
+            displayName: r.display_name || r.name,
+            avatarType: r.avatar_type || "INITIALS",
+            avatarValue: r.avatar_value || "",
+            avatarUrl: r.avatar_url || "",
+            profileImageUrl: r.profile_image_url || "",
             passwordHash: r.password_hash,
             salt: r.salt,
             resetToken: r.reset_token || void 0,
@@ -357,6 +381,7 @@ var init_neonAdapter = __esm({
         INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
         VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
+          email = EXCLUDED.email,
           name = EXCLUDED.name,
           display_name = EXCLUDED.display_name,
           avatar_type = EXCLUDED.avatar_type,
@@ -366,18 +391,58 @@ var init_neonAdapter = __esm({
           updated_at = NOW()
       `;
           await this.sql`
-        INSERT INTO app_user_accounts (email, id, name, password_hash, salt, reset_token, reset_token_expires, created_at, updated_at)
-        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
+        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, created_at, updated_at)
+        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || "INITIALS"}, ${account.avatarValue || user.avatarValue || ""}, ${account.avatarUrl || user.avatarUrl || ""}, ${account.profileImageUrl || user.profileImageUrl || ""}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
         ON CONFLICT (email) DO UPDATE SET
           password_hash = EXCLUDED.password_hash,
           salt = EXCLUDED.salt,
           reset_token = EXCLUDED.reset_token,
           reset_token_expires = EXCLUDED.reset_token_expires,
           name = EXCLUDED.name,
+          display_name = EXCLUDED.display_name,
+          avatar_type = EXCLUDED.avatar_type,
+          avatar_value = EXCLUDED.avatar_value,
+          avatar_url = EXCLUDED.avatar_url,
+          profile_image_url = EXCLUDED.profile_image_url,
           updated_at = NOW()
       `;
         } catch (err) {
           logger.warn("[NEON] Failed to save user and account to Postgres:", err.message);
+        }
+      }
+      /**
+       * Persists user updates directly to Neon Postgres.
+       */
+      async saveUser(user) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        ON CONFLICT (id) DO UPDATE SET
+          email = EXCLUDED.email,
+          name = EXCLUDED.name,
+          display_name = EXCLUDED.display_name,
+          avatar_type = EXCLUDED.avatar_type,
+          avatar_value = EXCLUDED.avatar_value,
+          avatar_url = EXCLUDED.avatar_url,
+          profile_image_url = EXCLUDED.profile_image_url,
+          updated_at = NOW()
+      `;
+          await this.sql`
+        UPDATE app_user_accounts
+        SET name = ${user.name},
+            display_name = ${user.displayName || user.name},
+            avatar_type = ${user.avatarType || "INITIALS"},
+            avatar_value = ${user.avatarValue || ""},
+            avatar_url = ${user.avatarUrl || ""},
+            profile_image_url = ${user.profileImageUrl || ""},
+            updated_at = NOW()
+        WHERE LOWER(TRIM(email)) = ${user.email.toLowerCase().trim()} OR id = ${user.id}
+      `;
+        } catch (err) {
+          logger.warn("[NEON] Failed to save user to Postgres:", err.message);
         }
       }
       /**
@@ -473,6 +538,11 @@ var init_neonAdapter = __esm({
             id: accRow.id,
             email: accRow.email,
             name: accRow.name,
+            displayName: accRow.display_name || accRow.name,
+            avatarType: accRow.avatar_type || "INITIALS",
+            avatarValue: accRow.avatar_value || "",
+            avatarUrl: accRow.avatar_url || "",
+            profileImageUrl: accRow.profile_image_url || "",
             passwordHash: accRow.password_hash,
             salt: accRow.salt,
             resetToken: accRow.reset_token || void 0,
@@ -490,11 +560,11 @@ var init_neonAdapter = __esm({
               id: uRow.id,
               email: uRow.email,
               name: uRow.name,
-              displayName: uRow.display_name,
-              avatarType: uRow.avatar_type || "INITIALS",
-              avatarValue: uRow.avatar_value,
-              avatarUrl: uRow.avatar_url || "",
-              profileImageUrl: uRow.profile_image_url || "",
+              displayName: uRow.display_name || account.displayName || uRow.name,
+              avatarType: uRow.avatar_type || account.avatarType || "INITIALS",
+              avatarValue: uRow.avatar_value || account.avatarValue || "",
+              avatarUrl: uRow.avatar_url || account.avatarUrl || "",
+              profileImageUrl: uRow.profile_image_url || account.profileImageUrl || "",
               createdAt: new Date(uRow.created_at).toISOString(),
               updatedAt: new Date(uRow.updated_at).toISOString()
             };
@@ -521,6 +591,11 @@ var init_neonAdapter = __esm({
             id: accRow.id,
             email: accRow.email,
             name: accRow.name,
+            displayName: accRow.display_name || accRow.name,
+            avatarType: accRow.avatar_type || "INITIALS",
+            avatarValue: accRow.avatar_value || "",
+            avatarUrl: accRow.avatar_url || "",
+            profileImageUrl: accRow.profile_image_url || "",
             passwordHash: accRow.password_hash,
             salt: accRow.salt,
             resetToken: accRow.reset_token || void 0,
@@ -538,11 +613,11 @@ var init_neonAdapter = __esm({
               id: uRow.id,
               email: uRow.email,
               name: uRow.name,
-              displayName: uRow.display_name,
-              avatarType: uRow.avatar_type || "INITIALS",
-              avatarValue: uRow.avatar_value,
-              avatarUrl: uRow.avatar_url || "",
-              profileImageUrl: uRow.profile_image_url || "",
+              displayName: uRow.display_name || account.displayName || uRow.name,
+              avatarType: uRow.avatar_type || account.avatarType || "INITIALS",
+              avatarValue: uRow.avatar_value || account.avatarValue || "",
+              avatarUrl: uRow.avatar_url || account.avatarUrl || "",
+              profileImageUrl: uRow.profile_image_url || account.profileImageUrl || "",
               createdAt: new Date(uRow.created_at).toISOString(),
               updatedAt: new Date(uRow.updated_at).toISOString()
             };
@@ -1149,6 +1224,8 @@ var init_store = __esm({
         this.byokKeys = /* @__PURE__ */ new Map();
         this.workspaceAIConfigs = /* @__PURE__ */ new Map();
         this.revokedTokens = /* @__PURE__ */ new Set();
+        this.isHydrated = false;
+        this.hydrationPromise = null;
         const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
         const defaultDataDir = path.join(process.cwd(), "data");
         const writableDir = isServerless ? path.join("/tmp", "data") : defaultDataDir;
@@ -1198,6 +1275,22 @@ var init_store = __esm({
             logger.warn("[store] Background hydration from Neon caught error:", err?.message || err);
           });
         }
+      }
+      async ensureHydrated() {
+        if (this.isHydrated) return;
+        if (!neonAdapter.isAvailable()) {
+          this.isHydrated = true;
+          return;
+        }
+        if (!this.hydrationPromise) {
+          this.hydrationPromise = this.hydrateFromNeon().then(() => {
+            this.isHydrated = true;
+          }).catch((err) => {
+            logger.warn("[store] ensureHydrated error:", err?.message || err);
+            this.isHydrated = true;
+          });
+        }
+        await this.hydrationPromise;
       }
       async hydrateFromNeon() {
         if (!neonAdapter.isAvailable()) return;
@@ -1252,11 +1345,25 @@ var init_store = __esm({
           for (const sched of domain.schedules || []) {
             this.schedules.set(sched.id, sched);
           }
+          for (const [email, account] of this.userAccounts.entries()) {
+            if (email.includes("@isolation.test") || email.includes("@search.test") || email.includes("@review.test") || email.includes(".test")) continue;
+            const inNeon = records.accounts.some((a) => a.email.toLowerCase().trim() === email.toLowerCase().trim());
+            if (!inNeon) {
+              const user = this.users.get(account.id) || this.getUser(account.id);
+              if (user) {
+                await neonAdapter.saveUserAndAccount(user, account).catch((err) => {
+                  logger.warn(`[store] Initial sync of account ${email} to Neon:`, err?.message || err);
+                });
+              }
+            }
+          }
+          this.isHydrated = true;
           logger.info(
             `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks, ${(domain.changeItems || []).length} changes, ${(domain.strategicDecisions || []).length} decisions.`
           );
         } catch (err) {
           logger.warn("[store] Error hydrating from Neon:", err?.message || err);
+          this.isHydrated = true;
         }
       }
       hashPassword(password, salt) {
@@ -1682,11 +1789,14 @@ var init_store = __esm({
           user.avatarValue = updates.avatarValue.trim();
         } else if (user.avatarType === "INITIALS") {
           user.avatarValue = this.computeInitials(user.name || user.displayName);
+        } else if (user.avatarType === "DEFAULT") {
+          user.avatarValue = "";
         }
         if (updates.profileImageUrl !== void 0) {
           user.profileImageUrl = updates.profileImageUrl;
           user.avatarUrl = updates.profileImageUrl;
         }
+        user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.users.set(user.id, user);
         if (user.id === "usr_demo_founder" || user.id === "usr_default_founder") {
           this.users.set("usr_demo_founder", { ...user, id: "usr_demo_founder" });
@@ -1712,7 +1822,35 @@ var init_store = __esm({
             this.members.set(memId, member);
           }
         }
+        if (neonAdapter.isAvailable()) {
+          if (account) {
+            neonAdapter.saveUserAndAccount(user, account).catch((err) => {
+              logger.warn("[store] Background saveUserAndAccount to Neon caught error:", err?.message || err);
+            });
+          } else {
+            neonAdapter.saveUser(user).catch((err) => {
+              logger.warn("[store] Background saveUser to Neon caught error:", err?.message || err);
+            });
+          }
+        }
         this.saveToDiskSync();
+        return user;
+      }
+      async updateUserProfileAsync(userId, updates) {
+        const user = this.updateUserProfile(userId, updates);
+        if (!user) return null;
+        if (neonAdapter.isAvailable()) {
+          const account = this.userAccounts.get(user.email.toLowerCase());
+          if (account) {
+            await neonAdapter.saveUserAndAccount(user, account).catch((err) => {
+              logger.warn("[store] Failed to save user and account to Neon in updateUserProfileAsync:", err?.message || err);
+            });
+          } else {
+            await neonAdapter.saveUser(user).catch((err) => {
+              logger.warn("[store] Failed to save user to Neon in updateUserProfileAsync:", err?.message || err);
+            });
+          }
+        }
         return user;
       }
       authenticateUser(email, password) {
@@ -1800,7 +1938,7 @@ var init_store = __esm({
             name: account.name,
             displayName: account.displayName || account.name,
             avatarType: account.avatarType || "INITIALS",
-            avatarValue: account.avatarValue || this.computeInitials(account.name),
+            avatarValue: account.avatarValue !== void 0 ? account.avatarValue : this.computeInitials(account.name),
             avatarUrl: account.avatarUrl || "",
             profileImageUrl: account.profileImageUrl || "",
             createdAt: account.createdAt,
@@ -1816,12 +1954,22 @@ var init_store = __esm({
         const user = this.getUser(userId);
         const email = user?.email || "";
         const name = user?.name || "";
+        const displayName = user?.displayName || name;
+        const avatarType = user?.avatarType || "INITIALS";
+        const avatarValue = user?.avatarValue || "";
+        const avatarUrl = user?.avatarUrl || "";
+        const profileImageUrl = user?.profileImageUrl || "";
         const secret = process.env.JWT_SECRET || "researchflow_development_secret_key_2026";
         const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1e3;
         const payload = JSON.stringify({
           uid: userId,
           email,
           name,
+          displayName,
+          avatarType,
+          avatarValue,
+          avatarUrl,
+          profileImageUrl,
           iat: Date.now(),
           exp: expiresAtMs
         });
@@ -1871,16 +2019,27 @@ var init_store = __esm({
               return null;
             }
             let user = this.getUser(payload.uid);
+            if (user && payload.avatarType && user.avatarType === "INITIALS" && payload.avatarType !== "INITIALS") {
+              user.avatarType = payload.avatarType;
+              user.avatarValue = payload.avatarValue !== void 0 ? payload.avatarValue : user.avatarValue;
+              user.displayName = payload.displayName || user.displayName;
+              user.profileImageUrl = payload.profileImageUrl || user.profileImageUrl;
+              user.avatarUrl = payload.avatarUrl || user.avatarUrl;
+              this.users.set(user.id, user);
+            }
             if (!user) {
-              const displayName = payload.name || (payload.email ? payload.email.split("@")[0] : "User");
+              const displayName = payload.displayName || payload.name || (payload.email ? payload.email.split("@")[0] : "User");
+              const avatarType = payload.avatarType || "INITIALS";
+              const avatarValue = payload.avatarValue !== void 0 ? payload.avatarValue : avatarType === "INITIALS" ? this.computeInitials(payload.name || displayName) : "";
               user = {
                 id: payload.uid,
                 email: payload.email,
                 name: payload.name || displayName,
                 displayName,
-                avatarType: "INITIALS",
-                avatarValue: this.computeInitials(payload.name || displayName),
-                avatarUrl: "",
+                avatarType,
+                avatarValue,
+                avatarUrl: payload.avatarUrl || "",
+                profileImageUrl: payload.profileImageUrl || "",
                 createdAt: new Date(payload.iat || Date.now()).toISOString(),
                 updatedAt: new Date(payload.iat || Date.now()).toISOString()
               };
@@ -2126,7 +2285,7 @@ var init_store = __esm({
             name: account.name,
             displayName: account.displayName || account.name,
             avatarType: account.avatarType || "INITIALS",
-            avatarValue: account.avatarValue || this.computeInitials(account.name),
+            avatarValue: account.avatarValue !== void 0 ? account.avatarValue : account.avatarType === "DEFAULT" ? "" : this.computeInitials(account.name),
             avatarUrl: account.avatarUrl || "",
             profileImageUrl: account.profileImageUrl || "",
             createdAt: account.createdAt,
@@ -13996,7 +14155,8 @@ function getWorkspaceId(req, res) {
   }
   return targetWsId;
 }
-var handleGetProfile = (req, res) => {
+var handleGetProfile = async (req, res) => {
+  await db.ensureHydrated();
   const user = getAuthUser(req);
   if (!user) {
     return res.status(401).json({ error: "Unauthenticated" });
@@ -14011,7 +14171,8 @@ var handleGetProfile = (req, res) => {
     activeWorkspaceId: activeWsId
   });
 };
-var handleUpdateProfile = (req, res) => {
+var handleUpdateProfile = async (req, res) => {
+  await db.ensureHydrated();
   const authUser = getAuthUser(req);
   if (!authUser) {
     return res.status(401).json({ error: "Unauthenticated" });
@@ -14029,7 +14190,7 @@ var handleUpdateProfile = (req, res) => {
     return res.status(400).json({ error: "Invalid avatarType. Must be IMAGE, EMOJI, INITIALS, or DEFAULT." });
   }
   try {
-    const updated = db.updateUserProfile(authUser.id, {
+    const updated = await db.updateUserProfileAsync(authUser.id, {
       name: resolvedName,
       displayName: displayName !== void 0 ? displayName.trim() : void 0,
       avatarType,
@@ -14039,13 +14200,15 @@ var handleUpdateProfile = (req, res) => {
     if (!updated) {
       return res.status(404).json({ error: "User profile not found." });
     }
-    res.json({ success: true, user: updated });
+    const token = db.createSession(updated.id);
+    res.json({ success: true, user: updated, token });
   } catch (err) {
     logger.error("Failed to update profile:", err);
     res.status(500).json({ error: "Internal server error updating profile." });
   }
 };
-var handleUploadAvatar = (req, res) => {
+var handleUploadAvatar = async (req, res) => {
+  await db.ensureHydrated();
   const authUser = getAuthUser(req);
   if (!authUser) {
     return res.status(401).json({ error: "Unauthenticated" });
@@ -14061,7 +14224,7 @@ var handleUploadAvatar = (req, res) => {
   }
   const dataUri = imageBase64.startsWith("data:") ? imageBase64 : `data:${resolvedMime};base64,${imageBase64}`;
   try {
-    const updated = db.updateUserProfile(authUser.id, {
+    const updated = await db.updateUserProfileAsync(authUser.id, {
       avatarType: "IMAGE",
       avatarValue: dataUri,
       profileImageUrl: dataUri
@@ -14069,24 +14232,30 @@ var handleUploadAvatar = (req, res) => {
     if (!updated) {
       return res.status(404).json({ error: "User not found." });
     }
-    res.json({ success: true, user: updated, profileImageUrl: dataUri });
+    const token = db.createSession(updated.id);
+    res.json({ success: true, user: updated, profileImageUrl: dataUri, token });
   } catch (err) {
     logger.error("Failed to upload avatar:", err);
     res.status(500).json({ error: "Internal server error saving avatar." });
   }
 };
-var handleRemoveAvatar = (req, res) => {
+var handleRemoveAvatar = async (req, res) => {
+  await db.ensureHydrated();
   const authUser = getAuthUser(req);
   if (!authUser) {
     return res.status(401).json({ error: "Unauthenticated" });
   }
   try {
-    const updated = db.updateUserProfile(authUser.id, {
+    const updated = await db.updateUserProfileAsync(authUser.id, {
       avatarType: "INITIALS",
       avatarValue: "",
       profileImageUrl: ""
     });
-    res.json({ success: true, user: updated });
+    if (!updated) {
+      return res.status(404).json({ error: "User not found." });
+    }
+    const token = db.createSession(updated.id);
+    res.json({ success: true, user: updated, token });
   } catch (err) {
     logger.error("Failed to remove avatar:", err);
     res.status(500).json({ error: "Internal server error removing avatar." });
@@ -17228,10 +17397,20 @@ app.use((req, res, next) => {
   next();
 });
 if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
-  db.hydrateFromNeon().catch((err) => {
+  db.ensureHydrated().catch((err) => {
     logger.warn("[VERCEL] Cold boot hydration caught error:", err?.message || err);
   });
 }
+app.use(async (req, _res, next) => {
+  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+    try {
+      await db.ensureHydrated();
+    } catch (err) {
+      logger.warn("[VERCEL] ensureHydrated middleware warning:", err?.message || err);
+    }
+  }
+  next();
+});
 try {
   demoService.seedDemoJob("ws_demo_sandbox");
   demoService.seedDemoJob("ws_default_prod");

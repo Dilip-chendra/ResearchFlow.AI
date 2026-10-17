@@ -257,6 +257,25 @@ export class PersistentDatabaseStore {
   private byokKeys: Map<string, BYOKKeyRecord> = new Map();
   private workspaceAIConfigs: Map<string, WorkspaceAIConfig> = new Map();
   private revokedTokens: Set<string> = new Set();
+  public isHydrated = false;
+  private hydrationPromise: Promise<void> | null = null;
+
+  public async ensureHydrated(): Promise<void> {
+    if (this.isHydrated) return;
+    if (!neonAdapter.isAvailable()) {
+      this.isHydrated = true;
+      return;
+    }
+    if (!this.hydrationPromise) {
+      this.hydrationPromise = this.hydrateFromNeon().then(() => {
+        this.isHydrated = true;
+      }).catch(err => {
+        logger.warn('[store] ensureHydrated error:', err?.message || err);
+        this.isHydrated = true;
+      });
+    }
+    await this.hydrationPromise;
+  }
 
   constructor() {
     const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
@@ -377,11 +396,27 @@ export class PersistentDatabaseStore {
         this.schedules.set(sched.id, sched);
       }
 
+      // Sync any existing local persistent accounts into Neon if not present
+      for (const [email, account] of this.userAccounts.entries()) {
+        if (email.includes('@isolation.test') || email.includes('@search.test') || email.includes('@review.test') || email.includes('.test')) continue;
+        const inNeon = records.accounts.some(a => a.email.toLowerCase().trim() === email.toLowerCase().trim());
+        if (!inNeon) {
+          const user = this.users.get(account.id) || this.getUser(account.id);
+          if (user) {
+            await neonAdapter.saveUserAndAccount(user, account).catch(err => {
+              logger.warn(`[store] Initial sync of account ${email} to Neon:`, err?.message || err);
+            });
+          }
+        }
+      }
+
+      this.isHydrated = true;
       logger.info(
         `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks, ${(domain.changeItems || []).length} changes, ${(domain.strategicDecisions || []).length} decisions.`
       );
     } catch (err: any) {
       logger.warn('[store] Error hydrating from Neon:', err?.message || err);
+      this.isHydrated = true;
     }
   }
 
@@ -869,11 +904,14 @@ export class PersistentDatabaseStore {
       user.avatarValue = updates.avatarValue.trim();
     } else if (user.avatarType === 'INITIALS') {
       user.avatarValue = this.computeInitials(user.name || user.displayName);
+    } else if (user.avatarType === 'DEFAULT') {
+      user.avatarValue = '';
     }
     if (updates.profileImageUrl !== undefined) {
       user.profileImageUrl = updates.profileImageUrl;
       user.avatarUrl = updates.profileImageUrl;
     }
+    user.updatedAt = new Date().toISOString();
     this.users.set(user.id, user);
     if (user.id === 'usr_demo_founder' || user.id === 'usr_default_founder') {
       this.users.set('usr_demo_founder', { ...user, id: 'usr_demo_founder' });
@@ -904,7 +942,48 @@ export class PersistentDatabaseStore {
       }
     }
 
+    // Persist changes to Neon Postgres
+    if (neonAdapter.isAvailable()) {
+      if (account) {
+        neonAdapter.saveUserAndAccount(user, account).catch(err => {
+          logger.warn('[store] Background saveUserAndAccount to Neon caught error:', err?.message || err);
+        });
+      } else {
+        neonAdapter.saveUser(user).catch(err => {
+          logger.warn('[store] Background saveUser to Neon caught error:', err?.message || err);
+        });
+      }
+    }
+
     this.saveToDiskSync();
+    return user;
+  }
+
+  async updateUserProfileAsync(
+    userId: string,
+    updates: {
+      name?: string;
+      fullName?: string;
+      displayName?: string;
+      profileImageUrl?: string;
+      avatarType?: 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
+      avatarValue?: string;
+    }
+  ): Promise<User | null> {
+    const user = this.updateUserProfile(userId, updates);
+    if (!user) return null;
+    if (neonAdapter.isAvailable()) {
+      const account = this.userAccounts.get(user.email.toLowerCase());
+      if (account) {
+        await neonAdapter.saveUserAndAccount(user, account).catch(err => {
+          logger.warn('[store] Failed to save user and account to Neon in updateUserProfileAsync:', err?.message || err);
+        });
+      } else {
+        await neonAdapter.saveUser(user).catch(err => {
+          logger.warn('[store] Failed to save user to Neon in updateUserProfileAsync:', err?.message || err);
+        });
+      }
+    }
     return user;
   }
 
@@ -1002,7 +1081,7 @@ export class PersistentDatabaseStore {
         name: account.name,
         displayName: account.displayName || account.name,
         avatarType: account.avatarType || 'INITIALS',
-        avatarValue: account.avatarValue || this.computeInitials(account.name),
+        avatarValue: account.avatarValue !== undefined ? account.avatarValue : this.computeInitials(account.name),
         avatarUrl: account.avatarUrl || '',
         profileImageUrl: account.profileImageUrl || '',
         createdAt: account.createdAt,
@@ -1020,12 +1099,22 @@ export class PersistentDatabaseStore {
     const user = this.getUser(userId);
     const email = user?.email || '';
     const name = user?.name || '';
+    const displayName = user?.displayName || name;
+    const avatarType = user?.avatarType || 'INITIALS';
+    const avatarValue = user?.avatarValue || '';
+    const avatarUrl = user?.avatarUrl || '';
+    const profileImageUrl = user?.profileImageUrl || '';
     const secret = process.env.JWT_SECRET || 'researchflow_development_secret_key_2026';
     const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
     const payload = JSON.stringify({
       uid: userId,
       email,
       name,
+      displayName,
+      avatarType,
+      avatarValue,
+      avatarUrl,
+      profileImageUrl,
       iat: Date.now(),
       exp: expiresAtMs,
     });
@@ -1084,16 +1173,30 @@ export class PersistentDatabaseStore {
         }
 
         let user = this.getUser(payload.uid);
+        if (user && payload.avatarType && user.avatarType === 'INITIALS' && payload.avatarType !== 'INITIALS') {
+          user.avatarType = payload.avatarType;
+          user.avatarValue = payload.avatarValue !== undefined ? payload.avatarValue : user.avatarValue;
+          user.displayName = payload.displayName || user.displayName;
+          user.profileImageUrl = payload.profileImageUrl || user.profileImageUrl;
+          user.avatarUrl = payload.avatarUrl || user.avatarUrl;
+          this.users.set(user.id, user);
+        }
+
         if (!user) {
-          const displayName = payload.name || (payload.email ? payload.email.split('@')[0] : 'User');
+          const displayName = payload.displayName || payload.name || (payload.email ? payload.email.split('@')[0] : 'User');
+          const avatarType = payload.avatarType || 'INITIALS';
+          const avatarValue = payload.avatarValue !== undefined
+            ? payload.avatarValue
+            : (avatarType === 'INITIALS' ? this.computeInitials(payload.name || displayName) : '');
           user = {
             id: payload.uid,
             email: payload.email,
             name: payload.name || displayName,
             displayName,
-            avatarType: 'INITIALS',
-            avatarValue: this.computeInitials(payload.name || displayName),
-            avatarUrl: '',
+            avatarType,
+            avatarValue,
+            avatarUrl: payload.avatarUrl || '',
+            profileImageUrl: payload.profileImageUrl || '',
             createdAt: new Date(payload.iat || Date.now()).toISOString(),
             updatedAt: new Date(payload.iat || Date.now()).toISOString(),
           };
@@ -1365,7 +1468,7 @@ export class PersistentDatabaseStore {
         name: account.name,
         displayName: account.displayName || account.name,
         avatarType: account.avatarType || 'INITIALS',
-        avatarValue: account.avatarValue || this.computeInitials(account.name),
+        avatarValue: account.avatarValue !== undefined ? account.avatarValue : (account.avatarType === 'DEFAULT' ? '' : this.computeInitials(account.name)),
         avatarUrl: account.avatarUrl || '',
         profileImageUrl: account.profileImageUrl || '',
         createdAt: account.createdAt,

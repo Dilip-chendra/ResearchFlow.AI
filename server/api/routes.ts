@@ -89,7 +89,8 @@ export function getWorkspaceId(req: Request, res?: Response): string {
 // ----------------------------------------------------
 // Authentication & User Profile Management
 // ----------------------------------------------------
-const handleGetProfile = (req: Request, res: Response) => {
+const handleGetProfile = async (req: Request, res: Response) => {
+  await db.ensureHydrated();
   const user = getAuthUser(req);
   if (!user) {
     return res.status(401).json({ error: 'Unauthenticated' });
@@ -109,7 +110,8 @@ const handleGetProfile = (req: Request, res: Response) => {
   });
 };
 
-const handleUpdateProfile = (req: Request, res: Response) => {
+const handleUpdateProfile = async (req: Request, res: Response) => {
+  await db.ensureHydrated();
   const authUser = getAuthUser(req);
   if (!authUser) {
     return res.status(401).json({ error: 'Unauthenticated' });
@@ -133,7 +135,7 @@ const handleUpdateProfile = (req: Request, res: Response) => {
   }
 
   try {
-    const updated = db.updateUserProfile(authUser.id, {
+    const updated = await db.updateUserProfileAsync(authUser.id, {
       name: resolvedName,
       displayName: displayName !== undefined ? displayName.trim() : undefined,
       avatarType,
@@ -145,14 +147,16 @@ const handleUpdateProfile = (req: Request, res: Response) => {
       return res.status(404).json({ error: 'User profile not found.' });
     }
 
-    res.json({ success: true, user: updated });
+    const token = db.createSession(updated.id);
+    res.json({ success: true, user: updated, token });
   } catch (err: any) {
     logger.error('Failed to update profile:', err);
     res.status(500).json({ error: 'Internal server error updating profile.' });
   }
 };
 
-const handleUploadAvatar = (req: Request, res: Response) => {
+const handleUploadAvatar = async (req: Request, res: Response) => {
+  await db.ensureHydrated();
   const authUser = getAuthUser(req);
   if (!authUser) {
     return res.status(401).json({ error: 'Unauthenticated' });
@@ -177,7 +181,7 @@ const handleUploadAvatar = (req: Request, res: Response) => {
     : `data:${resolvedMime};base64,${imageBase64}`;
 
   try {
-    const updated = db.updateUserProfile(authUser.id, {
+    const updated = await db.updateUserProfileAsync(authUser.id, {
       avatarType: 'IMAGE',
       avatarValue: dataUri,
       profileImageUrl: dataUri,
@@ -187,27 +191,34 @@ const handleUploadAvatar = (req: Request, res: Response) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    res.json({ success: true, user: updated, profileImageUrl: dataUri });
+    const token = db.createSession(updated.id);
+    res.json({ success: true, user: updated, profileImageUrl: dataUri, token });
   } catch (err: any) {
     logger.error('Failed to upload avatar:', err);
     res.status(500).json({ error: 'Internal server error saving avatar.' });
   }
 };
 
-const handleRemoveAvatar = (req: Request, res: Response) => {
+const handleRemoveAvatar = async (req: Request, res: Response) => {
+  await db.ensureHydrated();
   const authUser = getAuthUser(req);
   if (!authUser) {
     return res.status(401).json({ error: 'Unauthenticated' });
   }
 
   try {
-    const updated = db.updateUserProfile(authUser.id, {
+    const updated = await db.updateUserProfileAsync(authUser.id, {
       avatarType: 'INITIALS',
       avatarValue: '',
       profileImageUrl: '',
     });
 
-    res.json({ success: true, user: updated });
+    if (!updated) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const token = db.createSession(updated.id);
+    res.json({ success: true, user: updated, token });
   } catch (err: any) {
     logger.error('Failed to remove avatar:', err);
     res.status(500).json({ error: 'Internal server error removing avatar.' });

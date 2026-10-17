@@ -184,17 +184,17 @@ export const api = {
     avatarValue?: string;
     profileImageUrl?: string;
   }) =>
-    request<{ success: boolean; user: any }>('/api/auth/profile', {
+    request<{ success: boolean; user: any; token?: string }>('/api/auth/profile', {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
   uploadAvatar: (imageBase64: string, mimeType?: string) =>
-    request<{ success: boolean; user: any; profileImageUrl: string }>('/api/auth/profile/avatar', {
+    request<{ success: boolean; user: any; profileImageUrl: string; token?: string }>('/api/auth/profile/avatar', {
       method: 'POST',
       body: JSON.stringify({ imageBase64, mimeType }),
     }),
   removeAvatar: () =>
-    request<{ success: boolean; user: any }>('/api/auth/profile/avatar', {
+    request<{ success: boolean; user: any; token?: string }>('/api/auth/profile/avatar', {
       method: 'DELETE',
     }),
   getAiDiagnostics: () =>

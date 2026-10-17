@@ -27,12 +27,24 @@ app.use((req, res, next) => {
   next();
 });
 
-// Hydrate persistent data from Neon Postgres on serverless container start
+// Ensure persistent data from Neon Postgres is hydrated on serverless container start
 if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
-  db.hydrateFromNeon().catch(err => {
+  db.ensureHydrated().catch(err => {
     logger.warn('[VERCEL] Cold boot hydration caught error:', err?.message || err);
   });
 }
+
+// Hydration guard middleware for all serverless API requests
+app.use(async (req, _res, next) => {
+  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+    try {
+      await db.ensureHydrated();
+    } catch (err: any) {
+      logger.warn('[VERCEL] ensureHydrated middleware warning:', err?.message || err);
+    }
+  }
+  next();
+});
 
 // Seed demo data on initial cold boot safely
 try {

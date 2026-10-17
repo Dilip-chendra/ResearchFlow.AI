@@ -85,6 +85,11 @@ const CLIENT_VAULT_KEY = 'rf_client_vault';
 export interface ClientAccountBackup {
   email: string;
   name: string;
+  displayName?: string;
+  avatarType?: 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
+  avatarValue?: string;
+  avatarUrl?: string;
+  profileImageUrl?: string;
   password?: string;
   workspaceName?: string;
   businessName?: string;
@@ -245,9 +250,40 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const data = await api.getMe();
       if (data.user) {
-        setUser(data.user);
+        let resolvedUser = data.user;
         try {
-          localStorage.setItem('rf_user', JSON.stringify(data.user));
+          const cachedRaw = localStorage.getItem('rf_user');
+          if (cachedRaw) {
+            const cachedUser: User = JSON.parse(cachedRaw);
+            if (
+              cachedUser &&
+              cachedUser.id === data.user.id &&
+              cachedUser.avatarType &&
+              cachedUser.avatarType !== 'INITIALS' &&
+              data.user.avatarType === 'INITIALS'
+            ) {
+              resolvedUser = {
+                ...data.user,
+                avatarType: cachedUser.avatarType,
+                avatarValue: cachedUser.avatarValue,
+                avatarUrl: cachedUser.avatarUrl || data.user.avatarUrl,
+                profileImageUrl: cachedUser.profileImageUrl || data.user.profileImageUrl,
+                displayName: cachedUser.displayName || data.user.displayName,
+              };
+              // Heal server in background
+              api.updateProfile({
+                avatarType: cachedUser.avatarType,
+                avatarValue: cachedUser.avatarValue,
+                displayName: cachedUser.displayName,
+                profileImageUrl: cachedUser.profileImageUrl,
+              }).catch(() => {});
+            }
+          }
+        } catch {}
+
+        setUser(resolvedUser);
+        try {
+          localStorage.setItem('rf_user', JSON.stringify(resolvedUser));
         } catch {}
         setIsAuthenticated(true);
         setWorkspaces(data.workspaces || []);
@@ -460,11 +496,29 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setUser(updatedUser);
     try {
       localStorage.setItem('rf_user', JSON.stringify(updatedUser));
+      if (updatedUser.email) {
+        const existing = getClientAccountBackup(updatedUser.email);
+        if (existing) {
+          saveClientAccountBackup({
+            ...existing,
+            name: updatedUser.name,
+            displayName: updatedUser.displayName,
+            avatarType: updatedUser.avatarType,
+            avatarValue: updatedUser.avatarValue,
+            avatarUrl: updatedUser.avatarUrl,
+            profileImageUrl: updatedUser.profileImageUrl,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
     } catch {}
 
     // 2. Persist to server in background
     try {
       const res = await api.updateProfile(data);
+      if (res.token) {
+        setAuthToken(res.token);
+      }
       if (res.user) {
         setUser(res.user);
         try {
@@ -481,6 +535,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const uploadUserAvatar = async (imageBase64: string, mimeType?: string) => {
     try {
       const res = await api.uploadAvatar(imageBase64, mimeType);
+      if (res.token) {
+        setAuthToken(res.token);
+      }
       if (res.user) {
         setUser(res.user);
         try {
@@ -497,6 +554,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const removeUserAvatar = async () => {
     try {
       const res = await api.removeAvatar();
+      if (res.token) {
+        setAuthToken(res.token);
+      }
       if (res.user) {
         setUser(res.user);
         try {

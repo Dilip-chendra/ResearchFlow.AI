@@ -1971,6 +1971,7 @@
         "avatarType": "INITIALS",
         "avatarValue": "FF",
         "avatarUrl": "",
+        "profileImageUrl": "",
         "createdAt": "2026-10-14T17:20:52.833Z",
         "updatedAt": "2026-10-14T17:20:52.833Z"
       }
@@ -2015,6 +2016,7 @@
         "avatarType": "INITIALS",
         "avatarValue": "SA",
         "avatarUrl": "",
+        "profileImageUrl": "",
         "createdAt": "2026-10-14T17:20:53.283Z",
         "updatedAt": "2026-10-14T17:20:53.283Z"
       }
@@ -2029,6 +2031,7 @@
         "avatarType": "INITIALS",
         "avatarValue": "SB",
         "avatarUrl": "",
+        "profileImageUrl": "",
         "createdAt": "2026-10-14T17:20:53.429Z",
         "updatedAt": "2026-10-14T17:20:53.429Z"
       }
@@ -2046,6 +2049,34 @@
         "profileImageUrl": "",
         "createdAt": "2026-10-14T17:20:53.671Z",
         "updatedAt": "2026-10-14T17:20:53.671Z"
+      }
+    ],
+    [
+      "usr_1792215181602_694f560b",
+      {
+        "id": "usr_1792215181602_694f560b",
+        "email": "avatar_test_1792215181118@researchflow.test",
+        "name": "Avatar Tester",
+        "displayName": "Avatar Tester",
+        "avatarType": "EMOJI",
+        "avatarValue": "🎯",
+        "avatarUrl": "",
+        "createdAt": "2026-10-17T05:33:01.651Z",
+        "updatedAt": "2026-10-17T05:33:01.762Z"
+      }
+    ],
+    [
+      "usr_1792215296336_925f6602",
+      {
+        "id": "usr_1792215296336_925f6602",
+        "email": "avatar_test_1792215296112@researchflow.test",
+        "name": "Avatar Tester",
+        "displayName": "Avatar Tester",
+        "avatarType": "DEFAULT",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "createdAt": "2026-10-17T05:34:56.381Z",
+        "updatedAt": "2026-10-17T05:35:04.477Z"
       }
     ]
   ],
@@ -3028,6 +3059,11 @@
         "id": "usr_1791824361350_b0bebeef",
         "email": "audit_user_a_1791824361349@flow.ai",
         "name": "Alice Operator",
+        "displayName": "Alice Operator",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "7595cf25f03fd48e8ae27efd7234ca921651f662aa68cb2f3f783a80c0836fc5dce6c5e9520bce8e48240255eeb7d2dfa839f378237aa4515f0c2136b8991bfd",
         "salt": "1d59105b7e59874427d54d289210a339",
         "createdAt": "2026-10-12T16:59:21.435Z",
@@ -3040,6 +3076,11 @@
         "id": "usr_1791824361515_12096c31",
         "email": "audit_user_b_1791824361349@flow.ai",
         "name": "Bob Analyst",
+        "displayName": "Bob Analyst",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "90840efa74c42e0d0510d99affa201bc22611baab2844302038b27355f8a08bddaf6d1f42388ab37348a130ba6c196cc62aeb356103f5fa47188ebaff8c72fc0",
         "salt": "2e6b094a160f04c567b92774f4e0ff23",
         "createdAt": "2026-10-12T16:59:21.593Z",
@@ -3052,6 +3093,11 @@
         "id": "usr_1791639722572_b3c88199",
         "email": "test_founder_1791639722572@testresearchflow.ai",
         "name": "Dr. Jane Founder",
+        "displayName": "Dr. Jane Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "73563b6ae5ab49e281e7979619b3dad4f3db87afc188e28479925c91df6f0cc789edd92092c8aca47cc9a9135eabe7d5912e92f724fd3209952f0c55e595cd5b",
         "salt": "6100530d35577d38a782306af75ead28",
         "createdAt": "2026-10-10T13:42:02.619Z",
@@ -3064,6 +3110,11 @@
         "id": "usr_1791824717528_3b37bc1f",
         "email": "test_founder_1791824717527@testresearchflow.ai",
         "name": "Dr. Jane Founder",
+        "displayName": "Dr. Jane Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "e988b394e60ed4fcec28da5d582fa1cc4d1c97580cf2aef13c6ee7054ae91adc4e83e76471af7cef51c209892a0662ee628cbe36aac4aa3611646b290d145bc5",
         "salt": "844760ee6561cdaaed0a66cec1d0150d",
         "createdAt": "2026-10-12T17:05:17.622Z",
@@ -3172,6 +3223,11 @@
         "id": "usr_1791825133269_9360f5ca",
         "email": "tenant_fresh_1791825133269@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "193e8659e50b879aaa01aa48435195460130c3473aa4279f65e7f680b8e7babf62549baa0ed8f83d23b3b1f40c0f0af8d97f8fc326abd263b711318eb4d6135d",
         "salt": "163909e4c6f679cfd044e7722bf72e11",
         "createdAt": "2026-10-12T17:12:13.334Z",
@@ -3184,6 +3240,11 @@
         "id": "usr_1791825133396_571f594c",
         "email": "tenant_a_1791825133396@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "a3c983345acc2ae41f24befe25bfca0855127a25f7161e58dca0c21ea3a588311c3b0166f8f95d45410883cd64a448f8184df1a84004cd9d2398bf22693399e9",
         "salt": "25c48025c7d9ab1058260426f8248c67",
         "createdAt": "2026-10-12T17:12:13.460Z",
@@ -3196,6 +3257,11 @@
         "id": "usr_1791825133519_7f7c4231",
         "email": "tenant_b_1791825133396@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "87320e90af5d140b1576db715da0c0d5d10833ae3b0cf916db143251217b847cb5f1dfce004fc984af0d6c53cf241d3a299d9b50ca724a6a2de86947eccca95a",
         "salt": "87decf3103236a85a4b307b5bdd9997a",
         "createdAt": "2026-10-12T17:12:13.583Z",
@@ -3208,6 +3274,11 @@
         "id": "usr_1791825133648_a816313b",
         "email": "search_a_1791825133648@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "959853060cfbe34cf4c212c348e6b4cff1960fc3577de0541cbfae295806b39061bed960d0468a0b493cf1abbff98544260845b8212487d50846864aa33f6b97",
         "salt": "b238489f51e2f1b09cada76205c59c91",
         "createdAt": "2026-10-12T17:12:13.716Z",
@@ -3220,6 +3291,11 @@
         "id": "usr_1791825133778_171ffd57",
         "email": "search_b_1791825133648@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "29158d2d43dc9ea9dba30fe4793277cb004d45241aac8974475770c4d0faaf86cdb703d9eee7b92048d0fa8cfdd2d5ce905350f616fc77d6413e60f174182a34",
         "salt": "34a070d1417e302e6a75029fb5c076b9",
         "createdAt": "2026-10-12T17:12:13.855Z",
@@ -3232,6 +3308,11 @@
         "id": "usr_1791825133981_16d8fcd6",
         "email": "lead_1791825133981@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "cde6289f034526605873f20944105f165683bc35e1fd3fc041a48ab95becfb1f2ec9b955859ee0bd4da6026eb871bfa0f27c6037bf7fd8c6482db8d096b6466f",
         "salt": "e20112fb20c93b2288ce1067e306bcf6",
         "createdAt": "2026-10-12T17:12:14.045Z",
@@ -3244,6 +3325,11 @@
         "id": "usr_1791826515721_b1a56a38",
         "email": "test_founder_1791826515720@testresearchflow.ai",
         "name": "Dr. Jane Founder",
+        "displayName": "Dr. Jane Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "e833c08946dcdade394ba9db62d1d25d60626ce48d375ec1f0a314f722d5dee0230132610630fc52ecfc359e9ed144551a398d1d075821443f879b7682d31faf",
         "salt": "97c75c2d80ed2a685b8050838393c61a",
         "createdAt": "2026-10-12T17:35:15.765Z",
@@ -3256,6 +3342,11 @@
         "id": "usr_1791826573894_ca8aeb30",
         "email": "tenant_fresh_1791826573894@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "29b66dd873f7e4a31c2dc75eca9dc87201515256593543625c67591120c0ef9a00752f2311a60c37619a7458a822be7037acc4ac9f9704ec57fce5130f652965",
         "salt": "116e4cd4dd3d513f76af4fc55683df00",
         "createdAt": "2026-10-12T17:36:13.940Z",
@@ -3268,6 +3359,11 @@
         "id": "usr_1791826573990_4a35f6ac",
         "email": "tenant_a_1791826573990@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "68ee2edf4b3db67e67721d2613280d089dbd24d48d10cde9b8e850a09933b11ca38666ed2b62e3995151f38f8185c7ebc0273f4236f68994931e0d2b12cc0ec1",
         "salt": "78328ac026a9a57759d9f4528350e9b4",
         "createdAt": "2026-10-12T17:36:14.037Z",
@@ -3280,6 +3376,11 @@
         "id": "usr_1791826574093_27650e12",
         "email": "tenant_b_1791826573990@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "645c2a26b6aca6f495b424e563ea788ea180ff69e67396ef3e9a78c67d75a5f05816e0b5f4ec3e1b92cada30bbe599c0c8b5780ca1eb148ad7c425d55bbd5b7a",
         "salt": "e65931fadcb30151051d680de9eeff05",
         "createdAt": "2026-10-12T17:36:14.140Z",
@@ -3292,6 +3393,11 @@
         "id": "usr_1791826574187_6e2f3d00",
         "email": "search_a_1791826574187@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "919fc3c054d640b3af4a55fa488801e557dea68de3df4317aaf8c2d6bb0f066e7cd3137ea194d36a084b824124e2430e6f611f11d1e16c72880835eaf212e4c2",
         "salt": "ee3818d85af636d6292a74f3478a1cb7",
         "createdAt": "2026-10-12T17:36:14.233Z",
@@ -3304,6 +3410,11 @@
         "id": "usr_1791826574276_3bb79448",
         "email": "search_b_1791826574187@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "6a0b9f898943ad46b211b69246680e3e12bfb6b7d520d7e42be27ed11c7de58b466cfc2edcfeb5d7b193985f6c2aa756ca6c235f1184e4e9c2420d8ebfa46aef",
         "salt": "f00d091809eb345316c2630146b7dc35",
         "createdAt": "2026-10-12T17:36:14.322Z",
@@ -3316,6 +3427,11 @@
         "id": "usr_1791826574417_309c4836",
         "email": "lead_1791826574417@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "d021cde3684788b09c3fc77af6dc85f70a7eaf03e672952c650657d4173dced991900389547c032a0f686ca790ba3c64b6c00c0bd94af5c3ffd9d7dfcd8864f9",
         "salt": "c2fcf1df76395d54473f92566536e877",
         "createdAt": "2026-10-12T17:36:14.464Z",
@@ -3328,6 +3444,11 @@
         "id": "usr_1791827887739_0e193b1c",
         "email": "tenant_fresh_1791827887739@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "6859d31fccb87870c9a5ba10fc94d0f3fa0109b45f0aa2a3e20f27cd02c3d4db1d07e281e06ddd19771cb1397417c785eaf886d7e86087b031efbbfa22e8c039",
         "salt": "2cc6a5b26eb9d32cd9f3a3de05f970c5",
         "createdAt": "2026-10-12T17:58:07.808Z",
@@ -3340,6 +3461,11 @@
         "id": "usr_1791827887881_b4ad5c44",
         "email": "tenant_a_1791827887881@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "247f56df100cced382f8fafb3a3c39cf603524cf0c848d6a3a63236f8770796c951df1e73c432c1ccc0b558c5cb6e95239e3b8ffced07a83db679fe1a5f11af2",
         "salt": "9f3d2c82c2d7f65d508d9d2aaa575bbe",
         "createdAt": "2026-10-12T17:58:07.959Z",
@@ -3352,6 +3478,11 @@
         "id": "usr_1791827888026_813feba8",
         "email": "tenant_b_1791827887881@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "ea6e94b5fc108893252fdc99d171518222e6d986a00560085ca28a4d60dbee631c4062eeb9afa264a59d3d3ad3a0b1c3bf91cbf8995f531544ec975104b7985a",
         "salt": "0eaccfa55255157625223c26abbd8cd9",
         "createdAt": "2026-10-12T17:58:08.093Z",
@@ -3364,6 +3495,11 @@
         "id": "usr_1791827888160_dadb21da",
         "email": "search_a_1791827888160@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "73878c0dfadadba72df6fcb59b0d99c95b4a5c6b50f95d31c5c42a8719165f740edeac9ac4497031faabe510b82c891ff4bf36ea20214f94c09f7ade7974e743",
         "salt": "6e186c4d48f7df9b33bf479f91547ee3",
         "createdAt": "2026-10-12T17:58:08.229Z",
@@ -3376,6 +3512,11 @@
         "id": "usr_1791827888294_64a1f093",
         "email": "search_b_1791827888160@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "4bbd3ec89d72eb75dd025146af9e501c364ea4837e75314dac47d8d704a5bd927b0866446b872501f2ae09320eb23ed610e79d3d4855b7e27a46cbacb9f75e3c",
         "salt": "16c2e8d8826f3f1353db5564a790cf43",
         "createdAt": "2026-10-12T17:58:08.362Z",
@@ -3388,6 +3529,11 @@
         "id": "usr_1791827888515_6f28f399",
         "email": "lead_1791827888515@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "b321eacbaccfaafd607ad215573282651c5ebf571aa61a2048cce0f89fbbf74c42add9ce79341bb0be4d7fc2c68feb65e3ecd04d2f15e11eccae77a126d2beb9",
         "salt": "916c6769d8a4849c3beffc8dee678f52",
         "createdAt": "2026-10-12T17:58:08.582Z",
@@ -3400,6 +3546,11 @@
         "id": "usr_1791939041875_f0b250cc",
         "email": "tenant_fresh_1791939041875@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "8b4ab7878e696be58d3e405752a56f7834708c32092168bd1afaed1c57eba7c5c2c1ab2cde8c6317540667a0f747b1796559d862183668e52f4999b72ed19a97",
         "salt": "0c040dcb58df28b7fc1110029fee9d75",
         "createdAt": "2026-10-14T00:50:41.917Z",
@@ -3412,6 +3563,11 @@
         "id": "usr_1791939041963_f1fea29d",
         "email": "tenant_a_1791939041963@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "6b41e0527d1ee5a6d73fd4c921044033256fcc80edf860a0b90ef70998207bc743ec035789f33e2c671fa5af64a99242cac8eb1086d099ab27cbe07d798ffb5a",
         "salt": "27e47b7a1949782f9614cfef51f7d8e8",
         "createdAt": "2026-10-14T00:50:42.003Z",
@@ -3424,6 +3580,11 @@
         "id": "usr_1791939042047_79924526",
         "email": "tenant_b_1791939041963@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "69303bb30a3c149f0aeaf54b2cd08f238e1ebeaabb7aca4d71a24117ed8f6bb321deaece6188e1b14327274aa07a6db673aea5e70295823554d801a99125d048",
         "salt": "6a92da3f622de4cc10091ee7c2cd4a66",
         "createdAt": "2026-10-14T00:50:42.088Z",
@@ -3436,6 +3597,11 @@
         "id": "usr_1791939042134_4ee49130",
         "email": "search_a_1791939042134@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "d30057036b551268db888a990ddf4efcdef4f91b7bb2b1feaba3f0b2fb4d4b8c1e25afe804beb454c1e00755502710f341349b6f17f0b835c045259c4025babf",
         "salt": "9ac8d01bfd4eb6b519f4a47d9ca2f92a",
         "createdAt": "2026-10-14T00:50:42.174Z",
@@ -3448,6 +3614,11 @@
         "id": "usr_1791939042217_a7601dac",
         "email": "search_b_1791939042134@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "6e99b2c24ccbb500b18456fbbfb20ea563203eed60ba97f6934a3cc5eaeb866cb6b8fb273f72a143092f55356002710534278a3ae856ec083679d055f5ad2b35",
         "salt": "4b2a68c10b7ba5c1552679f50a801f51",
         "createdAt": "2026-10-14T00:50:42.258Z",
@@ -3460,6 +3631,11 @@
         "id": "usr_1791939042345_299c1c06",
         "email": "lead_1791939042345@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "cbd5e712efbed433e4943348a5886732f46f412db753e5dbf666fac62b77552efbdbddd67ae5a2468894549926e45f4a02f316c912941c9c3dc2636c7fb074c0",
         "salt": "cf701a67289f0ee14ea9a8f163f4f711",
         "createdAt": "2026-10-14T00:50:42.387Z",
@@ -3472,6 +3648,11 @@
         "id": "usr_1791829246930_ae530a49",
         "email": "founder_real_1791829237990@company.io",
         "name": "Verified Founder",
+        "displayName": "Verified Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "6a4d6c84534b305fd411d8ce320a96f25e372796b37914198dd1f6f9345edc7983a5c5430f3bdbd8fa092a668c700795ba49a6e84c5f2ecf395417626ca6645a",
         "salt": "050615dcc3a16573877f4b60dd411f7e",
         "createdAt": "2026-10-12T18:20:47.003Z",
@@ -3484,6 +3665,11 @@
         "id": "usr_1791909844924_407b3a1f",
         "email": "search_b_1791909844820@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "355b6b302b5631a2b7ab4d520a4e0cce362a7c4a3bcb251e10c5e91191956d3999713b5df6063a46967cd3210c20a5d0782aac05a7fa32a7bfb389aad48a00b0",
         "salt": "62866e05e43edd9b224f8b5851081809",
         "createdAt": "2026-10-13T16:44:04.975Z",
@@ -3496,6 +3682,11 @@
         "id": "usr_1791829343461_108a0e6b",
         "email": "founder_real_1791829335626@company.io",
         "name": "Verified Founder",
+        "displayName": "Verified Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "443bd06ad312cf2be7ca555d34133e625d8899d2eddcb9108f08a1550da1d8dffd66559fbbb5a3eab8478628bbe3bed931f94f77937a770e3c1b7bd51167ed4e",
         "salt": "9178ca3b350a73cadbf1e2fb6b976b10",
         "createdAt": "2026-10-12T18:22:23.546Z",
@@ -3508,6 +3699,11 @@
         "id": "usr_1791909844493_23250e6d",
         "email": "tenant_fresh_1791909844493@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "30d163a6990aa4ea0534c55469ba9dce9acf939bd2db7f7e64906fa13ff57738aeffbd6e3121a09f2815de6dcc31edaaa7b8cddce7217d138dc5538859ee0e51",
         "salt": "f41a4551808f7b1689f165b7eeb9ea43",
         "createdAt": "2026-10-13T16:44:04.551Z",
@@ -3520,6 +3716,11 @@
         "id": "usr_1791909844609_03d9f218",
         "email": "tenant_a_1791909844609@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "152d1da9b568abe5d269ca4330a3e62c5bc7baac18fb2846edee9afa1e88a632e60fc5006c20cae6a443e1c20ae1a3c7d940a3a3d64d628c770449453ae14b25",
         "salt": "c9ec00f0c05ff1c7d936a4b8f5c6c6ee",
         "createdAt": "2026-10-13T16:44:04.660Z",
@@ -3532,6 +3733,11 @@
         "id": "usr_1791909844713_a682d042",
         "email": "tenant_b_1791909844609@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "3427d71053abc9ea1d8c85728ee769fc6d19ae53fa62deb05035b1dab9218959d7789a095d052beb1ab1fd1981d917b5fc5d1f60563034d3ece0e78efe68d15c",
         "salt": "a26682d49794b97cf9964cad117776d1",
         "createdAt": "2026-10-13T16:44:04.763Z",
@@ -3544,6 +3750,11 @@
         "id": "usr_1791909844820_ac1b9836",
         "email": "search_a_1791909844820@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "72f2617eed22f0d77a0e50be5221101e72162c85ec82cec993e1605f019fa0781f0d949fb2f0400acbb0dc9f086b823b62f001be74f040a774ca89e88d043287",
         "salt": "1cc99ad5615e338987a68cbeb0fbb1fc",
         "createdAt": "2026-10-13T16:44:04.870Z",
@@ -3556,6 +3767,11 @@
         "id": "usr_1791909845126_597f44a9",
         "email": "lead_1791909845126@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "9cfeb678ce6f27c35a7ee3f824e7ccef0079bd48bfcb3bfd4d745b888b6acbe985d7fe1c24496b28a6a80b2480bbdddaca0d70d5f8f2070e27f51d74ef0a7615",
         "salt": "8745f80ab9e07edc04df912faefca809",
         "createdAt": "2026-10-13T16:44:05.237Z",
@@ -3568,6 +3784,11 @@
         "id": "usr_1791910275016_08668600",
         "email": "tenant_fresh_1791910275015@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "f70ce3ca86bc7a9cb2f8fc8784dc3300bb373d338f3735dfb5f15def167110d38e3d7cb43e3bea08d411e31278dddf5c818be5a19ccf2d5da2570a60f7344a82",
         "salt": "066bd4e2d49c64e7222fc3493ea8bd51",
         "createdAt": "2026-10-13T16:51:15.082Z",
@@ -3580,6 +3801,11 @@
         "id": "usr_1791910275159_9a5b1402",
         "email": "tenant_a_1791910275159@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "17772469dd553d314540a6d2d97eaf5d459e6a5aa61f3d92402d442d263e50340ea406e0f6bba224dabdda99ad4079de4c81ca94cc8a9fe43a306e82a7390035",
         "salt": "34ba8522fa13ceafe7f332e5a538e5f3",
         "createdAt": "2026-10-13T16:51:15.238Z",
@@ -3592,6 +3818,11 @@
         "id": "usr_1791910275470_adda0cee",
         "email": "search_a_1791910275470@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "07c2d86acdb31034194bf052d39168263578ddaa0945cbe86fe06b87130979f7ba49d28eaea9ad7208160e19dbca3cfa1514bc0a3d89254641c650e63db333b9",
         "salt": "837c43a254d40903bb38cbaa00b9f339",
         "createdAt": "2026-10-13T16:51:15.542Z",
@@ -3604,6 +3835,11 @@
         "id": "usr_1791910275626_f29cb3f9",
         "email": "search_b_1791910275470@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "8e245781d21c519e707263022d432776abfa9a717efe128d880efcdd888e18cae2454c982907392a7a7dc6ec9004a21088fcfc69e520fdf23af9ccbab33060e7",
         "salt": "2fc6844f8f6a89b3e232be3e2f51ec3c",
         "createdAt": "2026-10-13T16:51:15.699Z",
@@ -3616,6 +3852,11 @@
         "id": "usr_1791910275326_22d26e56",
         "email": "tenant_b_1791910275159@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "21dde99117869a4b73f10ed693feb10727372ace3aa9f9512e98381370029b2e11b50942a271e32fe7c2f5ec89b44865ea167927804f2ab0b1d3f6fefb724308",
         "salt": "a35ff132d9542c0bef1d11b72da3d377",
         "createdAt": "2026-10-13T16:51:15.393Z",
@@ -3628,6 +3869,11 @@
         "id": "usr_1791910275848_b29080d3",
         "email": "lead_1791910275848@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "2dfb149b5138c1498e1d4968c8452aa1149a52a7586e7145653c486558029b67b29444a51f4de8cb763653001842e4f698e81708e13b9384c226c2b8c18d6963",
         "salt": "b751b9c7e2ee766635ec29cab0c621b0",
         "createdAt": "2026-10-13T16:51:15.913Z",
@@ -3640,6 +3886,11 @@
         "id": "usr_1791910862147_19e1eeef",
         "email": "founder_real_1791910854486@company.io",
         "name": "Verified Founder",
+        "displayName": "Verified Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "cbe6cb5d0eb27d0d22134dfa69f24d0a3038a9170402c8810e68e882951e9190aeeec765c4071476ab6acd56b0ca34af6b899b3b79db1f68b1e69ab49ebe86a8",
         "salt": "d0f7bd15b65a778f389dbb08170529f2",
         "createdAt": "2026-10-13T17:01:02.233Z",
@@ -3652,6 +3903,11 @@
         "id": "usr_1791910877197_27e1ce58",
         "email": "audit_user_a_1791910877197@flow.ai",
         "name": "Alice Operator",
+        "displayName": "Alice Operator",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "ee1f903f93af5429ce6071874533c3456a82d8afebcd5513ecb6c8b684807e203f42273d1320ef7f3c16f1a31fe5cd5d7b2be9e287a566dd7e5862893d95caf4",
         "salt": "0779a8f47566e687634cddc6db0f88dc",
         "createdAt": "2026-10-13T17:01:17.246Z",
@@ -3664,6 +3920,11 @@
         "id": "usr_1791910877308_36afa191",
         "email": "audit_user_b_1791910877197@flow.ai",
         "name": "Bob Analyst",
+        "displayName": "Bob Analyst",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "f0246ce53472e06beaea1b959472761f3da3af6caea03966676fbc7e6e5ccd435f3e3ba8557fda83265809f1c1e70ca137835c50a5a998d0cb4a369b16732f27",
         "salt": "efc950e52fc5579bf22b222d7ca1f92b",
         "createdAt": "2026-10-13T17:01:17.355Z",
@@ -3676,6 +3937,11 @@
         "id": "usr_1791910952240_558997ca",
         "email": "alpha_1791910944845@testcorp.com",
         "name": "Initial Alpha Name",
+        "displayName": "Initial Alpha Name",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "930e817e0af7d8c4da6ff51ae8853f40b251d0ff98c244dadbce59e8f19d4b28f2efbd67ee48786d5d33d43cfca783965e1e3ca99a1a7a12f2f7814348a10481",
         "salt": "801e7a3f20e07b3116fd5b260404f009",
         "createdAt": "2026-10-13T17:02:32.313Z",
@@ -3688,6 +3954,11 @@
         "id": "usr_1791910953868_8d31cd2e",
         "email": "beta_1791910953440@testcorp.com",
         "name": "Bob Builder",
+        "displayName": "Bob Builder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "de1873dac3dd48c222424223ddd4e76e7c9e17b76d7eb263af38ea030b292a3cf167f98f18b528d7b7faec8a5e87536c5f9cea9beee3ec781790fc1186de733c",
         "salt": "885304d84afbcaf1e354a9caef720c9f",
         "createdAt": "2026-10-13T17:02:33.941Z",
@@ -3700,6 +3971,11 @@
         "id": "usr_1791911190791_faf436e3",
         "email": "bob_test_1791911190791@example.com",
         "name": "Bob Example",
+        "displayName": "Bob Example",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "7657abdd0369238da13f2cc5310bb375aee52f81e8a1b42455d008c543234a94e5a9f6204ea389df286eeafc346efd310e4cb899f1046f76394592eed9ac64fd",
         "salt": "303a1c7c8efd505de202215f25e516f2",
         "createdAt": "2026-10-13T17:06:30.858Z",
@@ -3712,6 +3988,11 @@
         "id": "usr_1791911190301_c8d62304",
         "email": "test_profile_1791911190301@example.com",
         "name": "Dilip Chendra",
+        "displayName": "Dilip Chendra",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "f03f9d1c6fffbd410fb79e633e1b61aa3fe53b6c0500b0140310353c04d321f7305e4fc0f3fb67d1bd13695b55dbd315f6bb6fd3ac4aedca56ee6ef4112ba5e9",
         "salt": "32e6c04908acd6baa5768918e1a7ffc8",
         "createdAt": "2026-10-13T17:06:30.371Z",
@@ -3724,6 +4005,11 @@
         "id": "usr_1791911190647_290f79c5",
         "email": "alice_test_1791911190647@example.com",
         "name": "Alice Example",
+        "displayName": "Alice Example",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "3053bddacab1b748b1306fee9f46c3100de5c4fcc4016077e04a19ab17db465aff163ce775b373e85d1551f024ed58e4f21853f0d394a85170760bff9e39102d",
         "salt": "a3a55b5a28004580bee9a51acf57a2d8",
         "createdAt": "2026-10-13T17:06:30.715Z",
@@ -3736,6 +4022,11 @@
         "id": "usr_1791912815531_bfe84ec4",
         "email": "lead_1791912815530@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "fe2af279d7f1f8df6709e0313dd1a47d0acbf61f809aa855266a1ce24c625242ff21412f1104352a6d4ae3f8185933ef13ef04bb826ace866823949445ee2390",
         "salt": "1ed05d54fa55db4bd32c2df59e73c08e",
         "createdAt": "2026-10-13T17:33:35.605Z",
@@ -3748,6 +4039,11 @@
         "id": "usr_1791912815314_8e013627",
         "email": "search_b_1791912815150@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "32ff14449b4af2aa24ab7dce44edff6c67af3d796b4a20dbdea62bb657dc8b71d71c46a9ed0c58118a9a2fed6355a52160a922141f94ba199e51c237474e2881",
         "salt": "8a2f500fc9a955e9c92859d2a098cfea",
         "createdAt": "2026-10-13T17:33:35.382Z",
@@ -3760,6 +4056,11 @@
         "id": "usr_1791912814834_b7fd55c4",
         "email": "tenant_a_1791912814834@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "b5052a534ddde8aac0b6ee8e95275c947063a42062b31bed39a7f2ec1cdf0bd672d42c4afa062f677e343a33e777b9d668d879c6d6cf54e7a16aa468f6f010f9",
         "salt": "1e73a17b51a54b8905416fdb26e04024",
         "createdAt": "2026-10-13T17:33:34.913Z",
@@ -3772,6 +4073,11 @@
         "id": "usr_1791912814992_b2966ce4",
         "email": "tenant_b_1791912814834@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "0cbd5bf9da7ba33525201a5ad4122768b578fcd6297a5fad4ed07709bf0c760b4d68790e255f12ff44abea90aa73836e64df7d5d76f2d10a98928b00b52716ca",
         "salt": "a9add433d7c09eb909ba68830c182c0d",
         "createdAt": "2026-10-13T17:33:35.062Z",
@@ -3784,6 +4090,11 @@
         "id": "usr_1791912814673_52d0a74d",
         "email": "tenant_fresh_1791912814672@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "71d112aebbe4485ef79dc7bb7ec3113f9f9bbd38ba2f14437bb9f91e9c8547eab73c3350f3070663359755524c35676349762916fc90db96c403741589b94e75",
         "salt": "4002049463dbdd3bb214b4f4d2f3a2d3",
         "createdAt": "2026-10-13T17:33:34.750Z",
@@ -3796,6 +4107,11 @@
         "id": "usr_1791912815150_5e6980d0",
         "email": "search_a_1791912815150@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "4db77f3134db09abf53c728d101b1d403dd72ac84b85b9228f4bc13384020e2ddb582f732831155f195987e480d8a5888ed59781befa8b77f089de44299001c1",
         "salt": "4c96508a2c89cee8b5f210dd96dd27c5",
         "createdAt": "2026-10-13T17:33:35.226Z",
@@ -3808,6 +4124,11 @@
         "id": "usr_1791996983824_7a51424e",
         "email": "tenant_fresh_1791996983823@test.io",
         "name": "Fresh Founder",
+        "displayName": "Fresh Founder",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "d5fb8d943704428bbb91f1e08479ffea3defe7f23b5a93395421215eb9953e764c2f15b34946319a1e08988fabd50266a9f15a4540b3b6cc5ae6e2a91afeabb3",
         "salt": "0ed1f467509f03f1b12387d130f0bad6",
         "createdAt": "2026-10-14T16:56:23.870Z",
@@ -3820,6 +4141,11 @@
         "id": "usr_1791996983927_ce57648c",
         "email": "tenant_a_1791996983927@isolation.test",
         "name": "Tenant A",
+        "displayName": "Tenant A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "e9c55727686d02899d3c7cdd55cd0a4fe3adfa29df2a35b2dfab569bd1f8f46c6e8e9830fe7facf7dbad5010abe30105a08e6436643d390885809fe55d5d0dbb",
         "salt": "0ba4640205d7a695db3e645320086b65",
         "createdAt": "2026-10-14T16:56:23.970Z",
@@ -3832,6 +4158,11 @@
         "id": "usr_1791996984026_fde83f59",
         "email": "tenant_b_1791996983927@isolation.test",
         "name": "Tenant B",
+        "displayName": "Tenant B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "d9dab232e505a1e8afb9e2fce6e7167ca74b5ed36778d83ec201b15b80d860511bc11c8fea8414520a9a1296e6d16552a2fafe989cdc4194c64fb4d134b855b9",
         "salt": "a9fb12ecfa54c5a77cc04b40417e5d55",
         "createdAt": "2026-10-14T16:56:24.070Z",
@@ -3844,6 +4175,11 @@
         "id": "usr_1791996984126_340d95d0",
         "email": "search_a_1791996984126@search.test",
         "name": "Search A",
+        "displayName": "Search A",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "1922b160fd88a548c03d7109671a5330c8bf1d47659ce71ea510059ab1efc4bd743b3b00ba38ebdaf7c999a006eedcaf4481a2cf3d98b618bbf084011adf8fcf",
         "salt": "0e539c1955552e44ef924aa49e9aedd9",
         "createdAt": "2026-10-14T16:56:24.170Z",
@@ -3856,6 +4192,11 @@
         "id": "usr_1791996984233_04308f8b",
         "email": "search_b_1791996984126@search.test",
         "name": "Search B",
+        "displayName": "Search B",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "24e1f230b2d305e80d3424a019c71a143849c83b1491168037c0ec5a1144174de16008a1f70b173f7da20b6e4d0f4da33e1cf597a581b4bbe3ac7dd47f36814b",
         "salt": "e185e483637ac85b84fb680127c303f9",
         "createdAt": "2026-10-14T16:56:24.289Z",
@@ -3868,6 +4209,11 @@
         "id": "usr_1791996984449_88bd5280",
         "email": "lead_1791996984449@review.test",
         "name": "Marketing Lead",
+        "displayName": "Marketing Lead",
+        "avatarType": "INITIALS",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "ef3245aa08931155513e732fc3b4d40867811d0aa559b2b002e020c900d62ffa2c23e5675ccd69547d5988953c0f8abcccdcf4f76209fb65bbdd32c03449753b",
         "salt": "b1f3f09e158e5d04244d48220a04d487",
         "createdAt": "2026-10-14T16:56:24.517Z",
@@ -3881,9 +4227,10 @@
         "email": "tenant_fresh_1791998452764@test.io",
         "name": "Fresh Founder",
         "displayName": "Fresh Founder",
-        "avatarUrl": "",
         "avatarType": "INITIALS",
-        "avatarValue": "FF",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "1e737ea80864a5e69b030c3b2769b322dcc7cae2fbf0c1a6207e55549c6aa8002a8489df7ffaee7f4df78bdb6296b740fc3b1b30ee2d10227f9906aca00bd328",
         "salt": "7d7cf0b27770a063351837f416a2658a",
         "createdAt": "2026-10-14T17:20:52.833Z",
@@ -3897,9 +4244,10 @@
         "email": "tenant_a_1791998452929@isolation.test",
         "name": "Tenant A",
         "displayName": "Tenant A",
-        "avatarUrl": "",
         "avatarType": "INITIALS",
-        "avatarValue": "TA",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "e7007f66bb3d97d178e700677c535f9677b56f72aa4a55f941b097c1a43464bd33351ff15d568b4000c38efd05f3302084b5c846047b2c63e1405a2fe08fd153",
         "salt": "e63b617fc4aeb69b285e6b7909e9a6ac",
         "createdAt": "2026-10-14T17:20:52.993Z",
@@ -3913,9 +4261,10 @@
         "email": "tenant_b_1791998452929@isolation.test",
         "name": "Tenant B",
         "displayName": "Tenant B",
-        "avatarUrl": "",
         "avatarType": "INITIALS",
-        "avatarValue": "TB",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "1873e10d34a3f077673efa04143e24cf54f882b7756c3038f886fb2ef71a89e4c5463e10b6a5d5b86e841a99a41d2ba83239192bad12160b4797ce446f9f2673",
         "salt": "c85cabddc1ebc93c03d5a74787608240",
         "createdAt": "2026-10-14T17:20:53.130Z",
@@ -3929,9 +4278,10 @@
         "email": "search_a_1791998453218@search.test",
         "name": "Search A",
         "displayName": "Search A",
-        "avatarUrl": "",
         "avatarType": "INITIALS",
-        "avatarValue": "SA",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "37604514ee42a41041789ff75a00a41d8829402b1d40e9b33f936ac405cbd744b630b8c6ae710184e3fb54604ecddb710dcefb0df22a3294b14603c9bfce094f",
         "salt": "67fdcdf3b584230bd691033c1219c923",
         "createdAt": "2026-10-14T17:20:53.283Z",
@@ -3945,9 +4295,10 @@
         "email": "search_b_1791998453218@search.test",
         "name": "Search B",
         "displayName": "Search B",
-        "avatarUrl": "",
         "avatarType": "INITIALS",
-        "avatarValue": "SB",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "0c81a239716c05992a13891147f97f381579e27320f6141b7f4eac3d068bd9dd43d9109b59fb75516ef0c9d7257d2567d1329ba5d63a763bfc512cf28b6fe444",
         "salt": "6c678f6bfaafad198a8d59fe3a09b138",
         "createdAt": "2026-10-14T17:20:53.429Z",
@@ -3961,13 +4312,46 @@
         "email": "lead_1791998453607@review.test",
         "name": "Marketing Lead",
         "displayName": "Marketing Lead",
-        "avatarUrl": "",
         "avatarType": "INITIALS",
-        "avatarValue": "ML",
+        "avatarValue": "",
+        "avatarUrl": "",
+        "profileImageUrl": "",
         "passwordHash": "765804fa33edb937f3292157f3be1b010a6c012b109c1bb21959c8fe095219e6280ae10b972f1313ff8d990fab186387537efe5e50340c035299d3793998999b",
         "salt": "692f0f0278ea83bb6492d9c6cfeb435b",
         "createdAt": "2026-10-14T17:20:53.671Z",
         "updatedAt": "2026-10-14T17:20:53.671Z"
+      }
+    ],
+    [
+      "avatar_test_1792215181118@researchflow.test",
+      {
+        "id": "usr_1792215181602_694f560b",
+        "email": "avatar_test_1792215181118@researchflow.test",
+        "name": "Avatar Tester",
+        "displayName": "Avatar Tester",
+        "avatarUrl": "",
+        "avatarType": "EMOJI",
+        "avatarValue": "🎯",
+        "passwordHash": "980e93179766e0ef1c45881233ed728ffaf11108a22f9c928913542cb8ae0445a75d113fb4047a125b5e2f330976eb4803f0a45668e911c1dc036b29e5e29f81",
+        "salt": "cf049f053955006921b3a426bfe11a52",
+        "createdAt": "2026-10-17T05:33:01.651Z",
+        "updatedAt": "2026-10-17T05:33:01.762Z"
+      }
+    ],
+    [
+      "avatar_test_1792215296112@researchflow.test",
+      {
+        "id": "usr_1792215296336_925f6602",
+        "email": "avatar_test_1792215296112@researchflow.test",
+        "name": "Avatar Tester",
+        "displayName": "Avatar Tester",
+        "avatarUrl": "",
+        "avatarType": "DEFAULT",
+        "avatarValue": "",
+        "passwordHash": "812938ee02370b9d5bf3ff0399dafde1981355dd7747a1970ed02e99c0d7542c49f7590e9208734e24e37b7c26f0c34851fa620fef61fafc8c652d6619dd89d5",
+        "salt": "1c49c3eb3790e32b182a56a958d485fc",
+        "createdAt": "2026-10-17T05:34:56.381Z",
+        "updatedAt": "2026-10-17T05:35:04.477Z"
       }
     ]
   ],
@@ -5113,6 +5497,51 @@
         "userId": "usr_1791998453607_82e920f9",
         "createdAt": "2026-10-14T17:20:53.671Z",
         "expiresAt": "2026-11-13T17:20:53.671Z"
+      }
+    ],
+    [
+      "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTE4MTYwMl82OTRmNTYwYiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTE4MTExOEByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IklOSVRJQUxTIiwiYXZhdGFyVmFsdWUiOiJBVCIsImF2YXRhclVybCI6IiIsInByb2ZpbGVJbWFnZVVybCI6IiIsImlhdCI6MTc5MjIxNTE4MTY1MiwiZXhwIjoxNzk0ODA3MTgxNjUyfQ.ETDoRlDpYf4LpPgT1wN5uO465GBwRDX1W2d41gxJS4M",
+      {
+        "token": "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTE4MTYwMl82OTRmNTYwYiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTE4MTExOEByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IklOSVRJQUxTIiwiYXZhdGFyVmFsdWUiOiJBVCIsImF2YXRhclVybCI6IiIsInByb2ZpbGVJbWFnZVVybCI6IiIsImlhdCI6MTc5MjIxNTE4MTY1MiwiZXhwIjoxNzk0ODA3MTgxNjUyfQ.ETDoRlDpYf4LpPgT1wN5uO465GBwRDX1W2d41gxJS4M",
+        "userId": "usr_1792215181602_694f560b",
+        "createdAt": "2026-10-17T05:33:01.653Z",
+        "expiresAt": "2026-11-16T05:33:01.652Z"
+      }
+    ],
+    [
+      "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTE4MTYwMl82OTRmNTYwYiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTE4MTExOEByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IkVNT0pJIiwiYXZhdGFyVmFsdWUiOiLwn46vIiwiYXZhdGFyVXJsIjoiIiwicHJvZmlsZUltYWdlVXJsIjoiIiwiaWF0IjoxNzkyMjE1MTgxNzk5LCJleHAiOjE3OTQ4MDcxODE3OTh9.UQ2rQ-FImCaDKrAvUfJZNyNEG7Sl4k-Scw4NpKNze3k",
+      {
+        "token": "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTE4MTYwMl82OTRmNTYwYiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTE4MTExOEByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IkVNT0pJIiwiYXZhdGFyVmFsdWUiOiLwn46vIiwiYXZhdGFyVXJsIjoiIiwicHJvZmlsZUltYWdlVXJsIjoiIiwiaWF0IjoxNzkyMjE1MTgxNzk5LCJleHAiOjE3OTQ4MDcxODE3OTh9.UQ2rQ-FImCaDKrAvUfJZNyNEG7Sl4k-Scw4NpKNze3k",
+        "userId": "usr_1792215181602_694f560b",
+        "createdAt": "2026-10-17T05:33:01.799Z",
+        "expiresAt": "2026-11-16T05:33:01.798Z"
+      }
+    ],
+    [
+      "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTI5NjMzNl85MjVmNjYwMiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTI5NjExMkByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IklOSVRJQUxTIiwiYXZhdGFyVmFsdWUiOiJBVCIsImF2YXRhclVybCI6IiIsInByb2ZpbGVJbWFnZVVybCI6IiIsImlhdCI6MTc5MjIxNTI5NjM4MSwiZXhwIjoxNzk0ODA3Mjk2MzgxfQ.bII7PSuDpOeR0sctU4M_RuNuJk9Ump1wgTzOTn3QFQQ",
+      {
+        "token": "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTI5NjMzNl85MjVmNjYwMiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTI5NjExMkByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IklOSVRJQUxTIiwiYXZhdGFyVmFsdWUiOiJBVCIsImF2YXRhclVybCI6IiIsInByb2ZpbGVJbWFnZVVybCI6IiIsImlhdCI6MTc5MjIxNTI5NjM4MSwiZXhwIjoxNzk0ODA3Mjk2MzgxfQ.bII7PSuDpOeR0sctU4M_RuNuJk9Ump1wgTzOTn3QFQQ",
+        "userId": "usr_1792215296336_925f6602",
+        "createdAt": "2026-10-17T05:34:56.381Z",
+        "expiresAt": "2026-11-16T05:34:56.381Z"
+      }
+    ],
+    [
+      "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTI5NjMzNl85MjVmNjYwMiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTI5NjExMkByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IkVNT0pJIiwiYXZhdGFyVmFsdWUiOiLwn46vIiwiYXZhdGFyVXJsIjoiIiwicHJvZmlsZUltYWdlVXJsIjoiIiwiaWF0IjoxNzkyMjE1Mjk3MzQ3LCJleHAiOjE3OTQ4MDcyOTczNDd9.MgBVGC1xWY5D2WmZSdB8_iddSygK0UNE-yTSa1UPeX0",
+      {
+        "token": "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTI5NjMzNl85MjVmNjYwMiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTI5NjExMkByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IkVNT0pJIiwiYXZhdGFyVmFsdWUiOiLwn46vIiwiYXZhdGFyVXJsIjoiIiwicHJvZmlsZUltYWdlVXJsIjoiIiwiaWF0IjoxNzkyMjE1Mjk3MzQ3LCJleHAiOjE3OTQ4MDcyOTczNDd9.MgBVGC1xWY5D2WmZSdB8_iddSygK0UNE-yTSa1UPeX0",
+        "userId": "usr_1792215296336_925f6602",
+        "createdAt": "2026-10-17T05:34:57.347Z",
+        "expiresAt": "2026-11-16T05:34:57.347Z"
+      }
+    ],
+    [
+      "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTI5NjMzNl85MjVmNjYwMiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTI5NjExMkByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IkRFRkFVTFQiLCJhdmF0YXJWYWx1ZSI6IiIsImF2YXRhclVybCI6IiIsInByb2ZpbGVJbWFnZVVybCI6IiIsImlhdCI6MTc5MjIxNTMwNjc1OCwiZXhwIjoxNzk0ODA3MzA2NzU4fQ.R1mJscmg2YzFSPS4C1BMPrg5sg0Ud-RmIGB648zc2Yk",
+      {
+        "token": "tok_eyJ1aWQiOiJ1c3JfMTc5MjIxNTI5NjMzNl85MjVmNjYwMiIsImVtYWlsIjoiYXZhdGFyX3Rlc3RfMTc5MjIxNTI5NjExMkByZXNlYXJjaGZsb3cudGVzdCIsIm5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiZGlzcGxheU5hbWUiOiJBdmF0YXIgVGVzdGVyIiwiYXZhdGFyVHlwZSI6IkRFRkFVTFQiLCJhdmF0YXJWYWx1ZSI6IiIsImF2YXRhclVybCI6IiIsInByb2ZpbGVJbWFnZVVybCI6IiIsImlhdCI6MTc5MjIxNTMwNjc1OCwiZXhwIjoxNzk0ODA3MzA2NzU4fQ.R1mJscmg2YzFSPS4C1BMPrg5sg0Ud-RmIGB648zc2Yk",
+        "userId": "usr_1792215296336_925f6602",
+        "createdAt": "2026-10-17T05:35:06.758Z",
+        "expiresAt": "2026-11-16T05:35:06.758Z"
       }
     ]
   ],
@@ -14116,23 +14545,23 @@
       "job_1791998453214_5sv6",
       {
         "id": "job_1791998453214_5sv6",
+        "isDemo": false,
+        "status": "queued",
+        "createdAt": "2026-10-14T17:20:53.214Z",
         "workspaceId": "ws_tenant_a_1791998452929",
         "businessName": "Fintech Alpha",
-        "businessDescription": "High yield treasury API",
-        "campaignObjective": "Enterprise bank acquisition",
-        "targetAudience": "CFOs",
+        "sourcesCount": 1,
+        "evidenceCount": 0,
+        "additionalUrls": [],
         "competitorUrls": [
           "https://stripe.com"
         ],
-        "additionalUrls": [],
-        "status": "queued",
-        "currentStepMessage": "Job queued for research pipeline",
-        "progressPercent": 5,
-        "sourcesCount": 1,
-        "evidenceCount": 0,
         "conflictsCount": 0,
-        "isDemo": false,
-        "createdAt": "2026-10-14T17:20:53.214Z"
+        "targetAudience": "CFOs",
+        "progressPercent": 5,
+        "campaignObjective": "Enterprise bank acquisition",
+        "currentStepMessage": "Job queued for research pipeline",
+        "businessDescription": "High yield treasury API"
       }
     ],
     [
@@ -14208,128 +14637,127 @@
       "job_1791998462427_mof9",
       {
         "id": "job_1791998462427_mof9",
+        "isDemo": false,
+        "status": "awaiting_review",
+        "briefId": "brief_job_1791998462427_mof9",
+        "createdAt": "2026-10-14T17:21:02.427Z",
+        "startedAt": "2026-10-14T17:21:02.428Z",
+        "durationMs": 20689,
+        "completedAt": "2026-10-14T17:21:23.117Z",
         "workspaceId": "ws_demo_sandbox",
         "businessName": "NextGen Resume AI",
-        "businessDescription": "Evidence-backed resume builder for software engineers and college grads.",
-        "campaignObjective": "Acquire 500 college seniors before campus recruitment season.",
-        "targetAudience": "University seniors in CS and career pivoters.",
+        "sourcesCount": 2,
+        "evidenceCount": 4,
+        "additionalUrls": [],
         "competitorUrls": [
           "https://en.wikipedia.org/wiki/Resume",
           "https://news.ycombinator.com"
         ],
-        "additionalUrls": [],
-        "status": "awaiting_review",
-        "currentStepMessage": "Research & strategy pipeline complete. Awaiting human review & approval.",
-        "progressPercent": 100,
-        "sourcesCount": 2,
-        "evidenceCount": 4,
         "conflictsCount": 0,
-        "isDemo": false,
-        "createdAt": "2026-10-14T17:21:02.427Z",
-        "startedAt": "2026-10-14T17:21:02.428Z",
         "intelligenceId": "intel_job_1791998462427_mof9",
-        "briefId": "brief_job_1791998462427_mof9",
-        "durationMs": 20689,
-        "completedAt": "2026-10-14T17:21:23.117Z"
+        "targetAudience": "University seniors in CS and career pivoters.",
+        "progressPercent": 100,
+        "campaignObjective": "Acquire 500 college seniors before campus recruitment season.",
+        "currentStepMessage": "Research & strategy pipeline complete. Awaiting human review & approval.",
+        "businessDescription": "Evidence-backed resume builder for software engineers and college grads."
       }
     ],
     [
       "job_1791998483118_rurs",
       {
         "id": "job_1791998483118_rurs",
+        "isDemo": false,
+        "status": "failed",
+        "createdAt": "2026-10-14T17:21:23.118Z",
+        "startedAt": "2026-10-14T17:21:23.119Z",
         "workspaceId": "ws_demo_sandbox",
         "businessName": "DevTool Cloud",
-        "businessDescription": "High-speed CI/CD runners.",
-        "campaignObjective": "Developer migration campaign.",
-        "targetAudience": "DevOps engineers.",
+        "errorMessage": "Zero sources could be accessed. Check URLs and try again.",
+        "sourcesCount": 1,
+        "evidenceCount": 0,
+        "additionalUrls": [],
         "competitorUrls": [
           "https://this-domain-does-not-exist-test-fail.invalid"
         ],
-        "additionalUrls": [],
-        "status": "failed",
-        "currentStepMessage": "All research sources failed to return readable content.",
-        "progressPercent": 50,
-        "sourcesCount": 1,
-        "evidenceCount": 0,
         "conflictsCount": 0,
-        "isDemo": false,
-        "createdAt": "2026-10-14T17:21:23.118Z",
-        "startedAt": "2026-10-14T17:21:23.119Z",
-        "errorMessage": "Zero sources could be accessed. Check URLs and try again."
+        "targetAudience": "DevOps engineers.",
+        "progressPercent": 50,
+        "campaignObjective": "Developer migration campaign.",
+        "currentStepMessage": "All research sources failed to return readable content.",
+        "businessDescription": "High-speed CI/CD runners."
       }
     ],
     [
       "job_1791998483787_0wt7",
       {
         "id": "job_1791998483787_0wt7",
+        "isDemo": false,
+        "status": "researching",
+        "createdAt": "2026-10-14T17:21:23.787Z",
+        "startedAt": "2026-10-14T17:21:23.788Z",
         "workspaceId": "ws_demo_sandbox",
         "businessName": "AuthShield Pro",
-        "businessDescription": "Zero-trust workforce identity.",
-        "campaignObjective": "Security team migration.",
-        "targetAudience": "IT and security administrators.",
+        "sourcesCount": 1,
+        "evidenceCount": 0,
+        "additionalUrls": [],
         "competitorUrls": [
           "https://httpbin.org/status/403"
         ],
-        "additionalUrls": [],
-        "status": "failed",
-        "currentStepMessage": "All research sources failed to return readable content.",
-        "progressPercent": 50,
-        "sourcesCount": 1,
-        "evidenceCount": 0,
         "conflictsCount": 0,
-        "isDemo": false,
-        "createdAt": "2026-10-14T17:21:23.787Z",
-        "startedAt": "2026-10-14T17:21:23.788Z",
-        "errorMessage": "Zero sources could be accessed. Check URLs and try again."
+        "targetAudience": "IT and security administrators.",
+        "progressPercent": 50,
+        "campaignObjective": "Security team migration.",
+        "currentStepMessage": "Processed 1/1 sources (0 claims extracted)...",
+        "businessDescription": "Zero-trust workforce identity."
       }
     ],
     [
       "job_1791998486991_ycz3",
       {
         "id": "job_1791998486991_ycz3",
-        "workspaceId": "ws_demo_sandbox",
-        "businessName": "Ghost Product",
-        "businessDescription": "An app with no market reference.",
-        "campaignObjective": "Acquire users",
-        "targetAudience": "Founders",
-        "competitorUrls": [],
-        "additionalUrls": [],
-        "status": "failed",
-        "currentStepMessage": "Input validation failed: At least one competitor or research URL must be provided.",
-        "progressPercent": 10,
-        "sourcesCount": 0,
-        "evidenceCount": 0,
-        "conflictsCount": 0,
         "isDemo": false,
+        "status": "failed",
         "createdAt": "2026-10-14T17:21:26.991Z",
         "startedAt": "2026-10-14T17:21:26.991Z",
-        "errorMessage": "At least one competitor or research URL must be provided."
+        "workspaceId": "ws_demo_sandbox",
+        "businessName": "Ghost Product",
+        "errorMessage": "At least one competitor or research URL must be provided.",
+        "sourcesCount": 0,
+        "evidenceCount": 0,
+        "additionalUrls": [],
+        "competitorUrls": [],
+        "conflictsCount": 0,
+        "targetAudience": "Founders",
+        "progressPercent": 10,
+        "campaignObjective": "Acquire users",
+        "currentStepMessage": "Input validation failed: At least one competitor or research URL must be provided.",
+        "businessDescription": "An app with no market reference."
       }
     ],
     [
       "job_1791998486993_yrsm",
       {
         "id": "job_1791998486993_yrsm",
+        "isDemo": false,
+        "status": "generating",
+        "createdAt": "2026-10-14T17:21:26.993Z",
+        "startedAt": "2026-10-14T17:21:26.993Z",
         "workspaceId": "ws_demo_sandbox",
         "businessName": "NextGen Resume AI",
-        "businessDescription": "Evidence-backed resume builder.",
-        "campaignObjective": "Fall recruitment campaign.",
-        "targetAudience": "College seniors.",
+        "sourcesCount": 2,
+        "evidenceCount": 2,
+        "additionalUrls": [],
         "competitorUrls": [
           "https://en.wikipedia.org/wiki/Resume",
           "https://invalid-non-existent-source-fail.test"
         ],
-        "additionalUrls": [],
-        "status": "generating",
-        "currentStepMessage": "Generating evidence-backed campaign strategy and channel drafts...",
-        "progressPercent": 85,
-        "sourcesCount": 2,
-        "evidenceCount": 2,
         "conflictsCount": 0,
-        "isDemo": false,
-        "createdAt": "2026-10-14T17:21:26.993Z",
-        "startedAt": "2026-10-14T17:21:26.993Z",
-        "intelligenceId": "intel_job_1791998486993_yrsm"
+        "intelligenceId": "intel_job_1791998486993_yrsm",
+        "targetAudience": "College seniors.",
+        "progressPercent": 85,
+        "campaignObjective": "Fall recruitment campaign.",
+        "currentStepMessage": "Generating evidence-backed campaign strategy and channel drafts...",
+        "businessDescription": "Evidence-backed resume builder."
       }
     ]
   ],
@@ -19527,12 +19955,12 @@
       "src_job_1791998453214_5sv6_1",
       {
         "id": "src_job_1791998453214_5sv6_1",
-        "jobId": "job_1791998453214_5sv6",
-        "workspaceId": "ws_tenant_a_1791998452929",
         "url": "https://stripe.com",
+        "jobId": "job_1791998453214_5sv6",
         "title": "https://stripe.com",
         "status": "pending",
         "retrievedAt": "2026-10-14T17:20:53.215Z",
+        "workspaceId": "ws_tenant_a_1791998452929",
         "isCompetitor": true
       }
     ],
@@ -19540,12 +19968,12 @@
       "src_job_1791998453215_i7bt_1",
       {
         "id": "src_job_1791998453215_i7bt_1",
-        "jobId": "job_1791998453215_i7bt",
-        "workspaceId": "ws_tenant_b_1791998452929",
         "url": "https://epic.com",
+        "jobId": "job_1791998453215_i7bt",
         "title": "https://epic.com",
         "status": "pending",
         "retrievedAt": "2026-10-14T17:20:53.215Z",
+        "workspaceId": "ws_tenant_b_1791998452929",
         "isCompetitor": true
       }
     ],
@@ -19553,12 +19981,12 @@
       "src_job_1791998453503_y6gm_1",
       {
         "id": "src_job_1791998453503_y6gm_1",
-        "jobId": "job_1791998453503_y6gm",
-        "workspaceId": "ws_search_a_1791998453218",
         "url": "https://example.com/quantum",
+        "jobId": "job_1791998453503_y6gm",
         "title": "https://example.com/quantum",
         "status": "pending",
         "retrievedAt": "2026-10-14T17:20:53.503Z",
+        "workspaceId": "ws_search_a_1791998453218",
         "isCompetitor": true
       }
     ],
@@ -19579,104 +20007,104 @@
       "src_job_1791998462427_mof9_1",
       {
         "id": "src_job_1791998462427_mof9_1",
-        "jobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
         "url": "https://en.wikipedia.org/wiki/Resume",
+        "jobId": "job_1791998462427_mof9",
         "title": "Résumé - Wikipedia",
         "status": "completed",
-        "retrievedAt": "2026-10-14T17:21:02.734Z",
-        "isCompetitor": true,
+        "wordCount": 3789,
         "httpStatus": 200,
+        "retrievedAt": "2026-10-14T17:21:02.734Z",
+        "workspaceId": "ws_demo_sandbox",
         "canonicalUrl": "https://en.wikipedia.org/wiki/R%C3%A9sum%C3%A9",
-        "rawTextSnippet": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a document created and used by an individual to present their background, skills, and accomplishments. Résumés are most often used to apply for a job , whether in the same organization or another. [ 2 ] A typical résumé contains a summary of relevant job experience and education . The résumé is usually one of the first items, along with a cover letter and an application for employment , a potential employer sees before choosing to interview the job seeker. In the EMEA and Asian countries, a curriculum vitae (CV) is used for similar purposes. This international CV is more akin to the résumé—a summary of one's education and experience—than to the longer and more detailed CV expected in U.S. academic circles. However, international CVs vary by country. For example, many Middle East and African countries and some parts of Asia require personal data (e.g., photograph, gender, marital status, children) while this is not accepted in the UK, U.S., and some European countries. [ 3 ] In South Asian countries such as Pakistan and Bangladesh, biodata is often used in place of a résumé. [ 4 ] History [ edit ] The word \"résumé\" comes from the French word résumer meaning 'to summarize'. [ 5 ] Leonardo da Vinci is sometimes credited with the first résumé, though his \"résumé\" takes the form of a letter written about 1481–1482 to a potential employer , Ludovico Sforza . [ 6 ] [ 7 ] For the next 450 years, the résumé continued to be simply a description of a person, including abilities and past employment. In the early 1900s, résumés included information like weight, height, marital status, and religion. By 1950, résumés were considered mandatory and started with information like personal interests and hobbies. It was not until the 1970s, the beginning of the Digital Age , that résumés took on a more professional look in terms of presentation and content. [ 8 ] The start of the 21st century saw a further evolution for résumés as the internet and social media helped people spread résumés much faster. In 2003, LinkedIn was launched, which allowed users to post their résumés and skills online. [ 9 ] Since then, many SaaS companies have begun providing job seekers with free online résumé builders; usually templates to insert credentials and experience and create a résumé to download or an online portfolio link to share via social media. With the launch of YouTube in 2005, video résumés have become more common, as high school students began to send their résumés to colleges and universities. [ 10 ] Description [ edit ] In many contexts, a résumé is typically limited to one or two pages of size A4 or letter-size , highlighting only those experiences and qualifications that are being sought by the employer as listed in their job description. Many résumés contain keywords or skills that potential employers are looking for and are identified by the use of an applicant tracking systems (ATS). In addition to skills and keywords, effective résumés make heavy use of action verbs to display their duties and accomplishments in a flattering manner. Acronyms and credentials after the applicant's name should be spelled out fully in the appropriate section of the résumé to increase the likelihood they are found in a computerized keyword scan. [ 11 ] A résumé is now seen as a marketing tool in which the content should be adapted to suit each individual job posting or aimed at a particular industry. In late 2002, job seekers and students started making interactive résumés. Interactive résumés may include links, clickable phone numbers, and email addresses. With the launch of YouTube in 2006, job seekers and students also started to create multimedia and video résumés. [ 12 ] Job seekers were able to circumvent the application for employment process and reach employers through direct email contact and résumé blasting, a term meaning the mass distribution of résumés to increase personal visibility within the job market. However, the mass distribution of résumés to employers often had a negative impact on the applicant's chances of securing employment as those résumés tended not to be tailored for the specific position the employer is seeking. Therefore, résumés have become narrowly focused to the skills, keywords, and personal characteristics that are being requested by the employer [ 13 ] In order to keep track of all of one's experiences, individuals have started to keep a \"master résumé\" document. \"A Master Resume is a “living document” containing all your experiences: education, work, internship, volunteer, groups/organizations, certifications, honors, awards, etc. It has no page length and contains bulleted statements that showcase what you have learned and accomplished in all aspects of your life; all experiences count, even small roles or side projects may hold transferable skills.\" [ 14 ] The complexity or simplicity of various résumé formats tends to produce results varying from person to person depending on the occupation and the industry. Résumés or CVs used by medical professionals, professors, artists, and people in other specialized fields may be comparatively longer. For example, an artist's résumé, typically focused on experience and achievements in the artistic field, [ 15 ] may include extensive lists of solo , group exhibitions, and accompanied by a portfolio showcasing their work. Styles [ edit ] Résumés may be organized in different ways. The following are some of the more common résumé formats: Reverse chronological résumé [ edit ] A reverse chronological résumé is a résumé format that presents a candidate's employment history in reverse chronological order, with the most recent position listed first. It typically includes the names of employers, job titles, and the starting and ending dates of employment, with a current position generally listed as continuing to the present. The format places emphasis on a candidate's recent work experience and career progression and is commonly used by applicants whose employment history is relatively continuous or demonstrates advancement within the same field. [ 16 ] In this format, the main body is the Experience section, starting from the most recent experience and moving chronologically backward through previous experience. The reverse chronological résumé works to build credibility through experience gained, while illustrating career growth over time and filling all gaps in a career trajectory. In the United Kingdom, the chronological résumé tends to extend only as far back as the applicant's GCSE / Standard Grade qualifications. Functional résumé [ edit ] The second most popular resume style is the functional résumé which has tended to diminish in popularity over time. [ 17 ] The functional resume emphasizes the individual's skills and areas of expertise. The emphasis is taken off their job tiles and company names and placed on \"what they can do\" for an employer. The functional résumé was used by individuals making a career change, to cover gaps in employment, or to de-emphasize non-relevant job titles that may be misleading and non advantageous to the job seeker. The functional résumé allows the reader to quickly identify the job seekers skills and see if they are a good fit for the open position. Toward the end of the resume, there would be a section where previous employers and job titles are listed, but in a \"less noticeable\" fashion. Nonetheless, with the rise of the hybrid resume, the functional resume is starting to be replaced. Hybrid or combination résumé [ edit ] A hybrid or combination résumé combines the best of the reverse chronological and functional résumé formats. Opening with a profile or summary to showcase the most relevant information, it often continues with a section of highlights and/or a list of strengths before listing experience and education in reverse chronological order. This enables the candidate to present the most relevant strengths and impressive accomplishments at the top of the resume for prime emphasis. This format is particularly helpful for candidates who have employment gaps, held a variety of short term assignments, or have relevant experience from earlier in their careers. It is also excellent for those who are looking to change their career field or industries to those skills that they would now like to use. The strength of this format is that it spotlights relevant information up front and deemphasizes the less relevant job titles. Blind résumé [ edit ] A blind résumé is a modern and equitable style used by some employers in the United States to focus on an applicant's qualifications and experience by removing any personal identifying information that could potentially result in bias. By excluding or minimizing details such as the candidate's appearance, name, age, gender, address, or educational background, blind résumés aim to ensure that recruiters assess candidates based solely on relevant information like their academic qualification, abilities, experience, and skills, rather than on discriminatory factors such as ethnicity, gender, or academic pedigree, which do not provide meaningful insights into the candidate's qualifications. This method is designed to promote fairness, equality, and diversity in recruitment by reducing the impact of biases that often influence hiring decisions, particularly for the racialized and diverse job applicants. Studies have shown that candidates with certain demographic characteristics, such as names associated with a particular race or gender, are often unfairly disadvantaged in the hiring process. While the challenge of deeply ingrained systemic bias within the United States cannot be fully addressed by blind résumés, and not all recruiters may be familiar with this approach, it is considered a best practice among some organizations and applicants. This de-biasing approach is promoted in environments where broader systemic changes occur and is used to help address biases in hiring practices, interviews, and promotions within organizations that are still evolving. [ 18 ] [ 19 ] [ 20 ] Infographic and video résumés [ edit ] As the internet becomes increasingly driven by multimedia, job seekers have sought to take advantage of the trend by moving their résumés away from the traditional format and towards website résumés or e-résumés. Video and infographic résumés have gained popularity in the creative and media industries. [ 21 ] This trend has attracted criticism from human resource professionals, who warn that these formats may be a passing fad and that multimedia-based résumés may be overlooked by recruiters whose workflow is designed only to accommodate a traditional résumé format. [ 22 ] Applicant tracking systems (ATS) and online résumés [ edit ] According to Forbes , almost 85% of employers now use Applicant Tracking Systems (ATS), and it is common for employers to only accept résumés digitally. This phenomenon has changed the way résumés are written, read, and processed, as paper-based résumés become an exception rather than the rule. [ 23 ] Additionally, many employers and recruitment agencies insist on résumés being submitted in a particular file format . Most employers prefer Microsoft Word documents, while others will only accept résumés formatted in PDF or plain ASCII text. Since almost all employers now find candidates through search engines , which use artificial intelligence (AI) to search, filter, and manage high volumes of résumés, it is critical to tailor résumés to ATS standards or risk being eliminated from the process before an interview can even take place. Unfortunately, according to the Harvard Business Review (HBR), 88% of employers believe qualified applicants are being filtered out by the ATS. [ 24 ] Applicant Tracking Systems, and to some extent other search engines, use natural language processors to parse résumés. Résumé parsers often correctly interpret some parts of the résumé, while missing or misinterpreting others. The best résumé parsers capture a high percentage of information regarding location, names, and titles, but remain less accurate with skills, industries, and other less structured information. In fact, the whole system can fail entirely if faced with formats they are not designed to handle. According to Indeed , the ideal ATS-friendly résumé uses the Arial, Calibri, Cambria, Garamond or Georgia font, does not include graphs, tables, or headers (formatted headers not sections), and uses \"keywords\" or role-specific words and descriptions in a job description. [ 25 ] Shapes, text boxes, other graphic images should be avoided on résumés or they can set off ATS filters (each ATS varies). Résumés that follow these rules are more likely to be captured by, and ranked higher by, the Applicant Tracking System, thereby making qualified candidates easier to find. AI tools can also be used to test résumés, [ 26 ] but AI-generated resume content must be rigorously verified and edited as a generative AI product has a very consistent sentence structure, and under different jobs with similar responsibilities, will often repeat identical phrases. This can catch the attention of algorithms , so résumés must be edited carefully in order to make it through the ATS if they are ultimately to be seen by potential employers. [ 27 ] Having an online résumé was first pioneered by professions that benefit from the multimedia and rich detail of an HTML résumé (e.g. actors, photographers, graphic designers, developers, dancers, etc. [ 28 ] ) but all job seekers should now have a digital version of their résumé available for employers and professionals who use Internet recruiting . [ 29 ] See also [ edit ] Curriculum vitae Background check Europass Résumé fraud Cover letter Résumé parsing Video resume Ghost job Notes [ edit ] ↑ US : / ˈ r ɛ z ʊ m eɪ / UK : / ˈ r ɛ zj ʊ m eɪ / ; French: [ ʁezyme ] References [ edit ] ↑ \"résumé\" . Merriam-Webster Online . ↑ \"Resume | Define Resume at Dictionary.com\" . Dictionary.reference.com . Retrieved 8 March 2017 . ↑ \"Customizing Resumes for Different Countries and Cultures\" . www.linkedin.com . Retrieved 12 December 2024 . ↑ Sehgal, M. K. (2008). Business Communication . Excel Books. p. 392. ISBN 9788174465016 . ↑ \"resume\" . Merriam-Webster . Retrieved 9 March 2015 . French résumé, from past participle of résumer to resume, summarize, from Middle French resumer ↑ Pratt, Síofra. \"3 Lessons Every Job Seeker Can Learn from the World's Oldest CV\" . LinkedIn . Retrieved 8 June 2015 . ↑ \"I will make an infinite number of items for attack and defence\" . Lettersofnote.com . 14 March 2025 . Retrieved 2 June 2026 . ↑ \"The 500-Year Evolution Of The Resume\" . Business Insider . Retrie",
-        "wordCount": 3789
+        "isCompetitor": true,
+        "rawTextSnippet": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a document created and used by an individual to present their background, skills, and accomplishments. Résumés are most often used to apply for a job , whether in the same organization or another. [ 2 ] A typical résumé contains a summary of relevant job experience and education . The résumé is usually one of the first items, along with a cover letter and an application for employment , a potential employer sees before choosing to interview the job seeker. In the EMEA and Asian countries, a curriculum vitae (CV) is used for similar purposes. This international CV is more akin to the résumé—a summary of one's education and experience—than to the longer and more detailed CV expected in U.S. academic circles. However, international CVs vary by country. For example, many Middle East and African countries and some parts of Asia require personal data (e.g., photograph, gender, marital status, children) while this is not accepted in the UK, U.S., and some European countries. [ 3 ] In South Asian countries such as Pakistan and Bangladesh, biodata is often used in place of a résumé. [ 4 ] History [ edit ] The word \"résumé\" comes from the French word résumer meaning 'to summarize'. [ 5 ] Leonardo da Vinci is sometimes credited with the first résumé, though his \"résumé\" takes the form of a letter written about 1481–1482 to a potential employer , Ludovico Sforza . [ 6 ] [ 7 ] For the next 450 years, the résumé continued to be simply a description of a person, including abilities and past employment. In the early 1900s, résumés included information like weight, height, marital status, and religion. By 1950, résumés were considered mandatory and started with information like personal interests and hobbies. It was not until the 1970s, the beginning of the Digital Age , that résumés took on a more professional look in terms of presentation and content. [ 8 ] The start of the 21st century saw a further evolution for résumés as the internet and social media helped people spread résumés much faster. In 2003, LinkedIn was launched, which allowed users to post their résumés and skills online. [ 9 ] Since then, many SaaS companies have begun providing job seekers with free online résumé builders; usually templates to insert credentials and experience and create a résumé to download or an online portfolio link to share via social media. With the launch of YouTube in 2005, video résumés have become more common, as high school students began to send their résumés to colleges and universities. [ 10 ] Description [ edit ] In many contexts, a résumé is typically limited to one or two pages of size A4 or letter-size , highlighting only those experiences and qualifications that are being sought by the employer as listed in their job description. Many résumés contain keywords or skills that potential employers are looking for and are identified by the use of an applicant tracking systems (ATS). In addition to skills and keywords, effective résumés make heavy use of action verbs to display their duties and accomplishments in a flattering manner. Acronyms and credentials after the applicant's name should be spelled out fully in the appropriate section of the résumé to increase the likelihood they are found in a computerized keyword scan. [ 11 ] A résumé is now seen as a marketing tool in which the content should be adapted to suit each individual job posting or aimed at a particular industry. In late 2002, job seekers and students started making interactive résumés. Interactive résumés may include links, clickable phone numbers, and email addresses. With the launch of YouTube in 2006, job seekers and students also started to create multimedia and video résumés. [ 12 ] Job seekers were able to circumvent the application for employment process and reach employers through direct email contact and résumé blasting, a term meaning the mass distribution of résumés to increase personal visibility within the job market. However, the mass distribution of résumés to employers often had a negative impact on the applicant's chances of securing employment as those résumés tended not to be tailored for the specific position the employer is seeking. Therefore, résumés have become narrowly focused to the skills, keywords, and personal characteristics that are being requested by the employer [ 13 ] In order to keep track of all of one's experiences, individuals have started to keep a \"master résumé\" document. \"A Master Resume is a “living document” containing all your experiences: education, work, internship, volunteer, groups/organizations, certifications, honors, awards, etc. It has no page length and contains bulleted statements that showcase what you have learned and accomplished in all aspects of your life; all experiences count, even small roles or side projects may hold transferable skills.\" [ 14 ] The complexity or simplicity of various résumé formats tends to produce results varying from person to person depending on the occupation and the industry. Résumés or CVs used by medical professionals, professors, artists, and people in other specialized fields may be comparatively longer. For example, an artist's résumé, typically focused on experience and achievements in the artistic field, [ 15 ] may include extensive lists of solo , group exhibitions, and accompanied by a portfolio showcasing their work. Styles [ edit ] Résumés may be organized in different ways. The following are some of the more common résumé formats: Reverse chronological résumé [ edit ] A reverse chronological résumé is a résumé format that presents a candidate's employment history in reverse chronological order, with the most recent position listed first. It typically includes the names of employers, job titles, and the starting and ending dates of employment, with a current position generally listed as continuing to the present. The format places emphasis on a candidate's recent work experience and career progression and is commonly used by applicants whose employment history is relatively continuous or demonstrates advancement within the same field. [ 16 ] In this format, the main body is the Experience section, starting from the most recent experience and moving chronologically backward through previous experience. The reverse chronological résumé works to build credibility through experience gained, while illustrating career growth over time and filling all gaps in a career trajectory. In the United Kingdom, the chronological résumé tends to extend only as far back as the applicant's GCSE / Standard Grade qualifications. Functional résumé [ edit ] The second most popular resume style is the functional résumé which has tended to diminish in popularity over time. [ 17 ] The functional resume emphasizes the individual's skills and areas of expertise. The emphasis is taken off their job tiles and company names and placed on \"what they can do\" for an employer. The functional résumé was used by individuals making a career change, to cover gaps in employment, or to de-emphasize non-relevant job titles that may be misleading and non advantageous to the job seeker. The functional résumé allows the reader to quickly identify the job seekers skills and see if they are a good fit for the open position. Toward the end of the resume, there would be a section where previous employers and job titles are listed, but in a \"less noticeable\" fashion. Nonetheless, with the rise of the hybrid resume, the functional resume is starting to be replaced. Hybrid or combination résumé [ edit ] A hybrid or combination résumé combines the best of the reverse chronological and functional résumé formats. Opening with a profile or summary to showcase the most relevant information, it often continues with a section of highlights and/or a list of strengths before listing experience and education in reverse chronological order. This enables the candidate to present the most relevant strengths and impressive accomplishments at the top of the resume for prime emphasis. This format is particularly helpful for candidates who have employment gaps, held a variety of short term assignments, or have relevant experience from earlier in their careers. It is also excellent for those who are looking to change their career field or industries to those skills that they would now like to use. The strength of this format is that it spotlights relevant information up front and deemphasizes the less relevant job titles. Blind résumé [ edit ] A blind résumé is a modern and equitable style used by some employers in the United States to focus on an applicant's qualifications and experience by removing any personal identifying information that could potentially result in bias. By excluding or minimizing details such as the candidate's appearance, name, age, gender, address, or educational background, blind résumés aim to ensure that recruiters assess candidates based solely on relevant information like their academic qualification, abilities, experience, and skills, rather than on discriminatory factors such as ethnicity, gender, or academic pedigree, which do not provide meaningful insights into the candidate's qualifications. This method is designed to promote fairness, equality, and diversity in recruitment by reducing the impact of biases that often influence hiring decisions, particularly for the racialized and diverse job applicants. Studies have shown that candidates with certain demographic characteristics, such as names associated with a particular race or gender, are often unfairly disadvantaged in the hiring process. While the challenge of deeply ingrained systemic bias within the United States cannot be fully addressed by blind résumés, and not all recruiters may be familiar with this approach, it is considered a best practice among some organizations and applicants. This de-biasing approach is promoted in environments where broader systemic changes occur and is used to help address biases in hiring practices, interviews, and promotions within organizations that are still evolving. [ 18 ] [ 19 ] [ 20 ] Infographic and video résumés [ edit ] As the internet becomes increasingly driven by multimedia, job seekers have sought to take advantage of the trend by moving their résumés away from the traditional format and towards website résumés or e-résumés. Video and infographic résumés have gained popularity in the creative and media industries. [ 21 ] This trend has attracted criticism from human resource professionals, who warn that these formats may be a passing fad and that multimedia-based résumés may be overlooked by recruiters whose workflow is designed only to accommodate a traditional résumé format. [ 22 ] Applicant tracking systems (ATS) and online résumés [ edit ] According to Forbes , almost 85% of employers now use Applicant Tracking Systems (ATS), and it is common for employers to only accept résumés digitally. This phenomenon has changed the way résumés are written, read, and processed, as paper-based résumés become an exception rather than the rule. [ 23 ] Additionally, many employers and recruitment agencies insist on résumés being submitted in a particular file format . Most employers prefer Microsoft Word documents, while others will only accept résumés formatted in PDF or plain ASCII text. Since almost all employers now find candidates through search engines , which use artificial intelligence (AI) to search, filter, and manage high volumes of résumés, it is critical to tailor résumés to ATS standards or risk being eliminated from the process before an interview can even take place. Unfortunately, according to the Harvard Business Review (HBR), 88% of employers believe qualified applicants are being filtered out by the ATS. [ 24 ] Applicant Tracking Systems, and to some extent other search engines, use natural language processors to parse résumés. Résumé parsers often correctly interpret some parts of the résumé, while missing or misinterpreting others. The best résumé parsers capture a high percentage of information regarding location, names, and titles, but remain less accurate with skills, industries, and other less structured information. In fact, the whole system can fail entirely if faced with formats they are not designed to handle. According to Indeed , the ideal ATS-friendly résumé uses the Arial, Calibri, Cambria, Garamond or Georgia font, does not include graphs, tables, or headers (formatted headers not sections), and uses \"keywords\" or role-specific words and descriptions in a job description. [ 25 ] Shapes, text boxes, other graphic images should be avoided on résumés or they can set off ATS filters (each ATS varies). Résumés that follow these rules are more likely to be captured by, and ranked higher by, the Applicant Tracking System, thereby making qualified candidates easier to find. AI tools can also be used to test résumés, [ 26 ] but AI-generated resume content must be rigorously verified and edited as a generative AI product has a very consistent sentence structure, and under different jobs with similar responsibilities, will often repeat identical phrases. This can catch the attention of algorithms , so résumés must be edited carefully in order to make it through the ATS if they are ultimately to be seen by potential employers. [ 27 ] Having an online résumé was first pioneered by professions that benefit from the multimedia and rich detail of an HTML résumé (e.g. actors, photographers, graphic designers, developers, dancers, etc. [ 28 ] ) but all job seekers should now have a digital version of their résumé available for employers and professionals who use Internet recruiting . [ 29 ] See also [ edit ] Curriculum vitae Background check Europass Résumé fraud Cover letter Résumé parsing Video resume Ghost job Notes [ edit ] ↑ US : / ˈ r ɛ z ʊ m eɪ / UK : / ˈ r ɛ zj ʊ m eɪ / ; French: [ ʁezyme ] References [ edit ] ↑ \"résumé\" . Merriam-Webster Online . ↑ \"Resume | Define Resume at Dictionary.com\" . Dictionary.reference.com . Retrieved 8 March 2017 . ↑ \"Customizing Resumes for Different Countries and Cultures\" . www.linkedin.com . Retrieved 12 December 2024 . ↑ Sehgal, M. K. (2008). Business Communication . Excel Books. p. 392. ISBN 9788174465016 . ↑ \"resume\" . Merriam-Webster . Retrieved 9 March 2015 . French résumé, from past participle of résumer to resume, summarize, from Middle French resumer ↑ Pratt, Síofra. \"3 Lessons Every Job Seeker Can Learn from the World's Oldest CV\" . LinkedIn . Retrieved 8 June 2015 . ↑ \"I will make an infinite number of items for attack and defence\" . Lettersofnote.com . 14 March 2025 . Retrieved 2 June 2026 . ↑ \"The 500-Year Evolution Of The Resume\" . Business Insider . Retrie"
       }
     ],
     [
       "src_job_1791998462427_mof9_2",
       {
         "id": "src_job_1791998462427_mof9_2",
-        "jobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
         "url": "https://news.ycombinator.com",
+        "jobId": "job_1791998462427_mof9",
         "title": "Hacker News",
         "status": "completed",
-        "retrievedAt": "2026-10-14T17:21:03.232Z",
-        "isCompetitor": true,
+        "wordCount": 762,
         "httpStatus": 200,
-        "rawTextSnippet": "Hacker News Hacker News new | past | comments | ask | show | jobs | submit login 1. The Emperor Pelican Has No Clothes ( arcfu.com ) 52 points by pcwelder 45 minutes ago | hide | 25 comments 2. Americans&#x27; Social Activity Has Steeply Declined in the Past 30 Years ( dataforprogress.org ) 27 points by hubraumhugo 1 hour ago | hide | 15 comments 3. Iosevka is an open-source, sans-serif and slab-serif monospace font ( typeof.net ) 538 points by otobrglez 8 hours ago | hide | 219 comments 4. Submarine cable resilience ( apnic.net ) 39 points by speckx 1 hour ago | hide | 4 comments 5. Amsterdam police confiscates server left-wing ISP A&#x2F;I at American request ( nrc.nl ) 86 points by jeroenhd 1 hour ago | hide | 21 comments 6. Pg_vectorsearch: An index that is faster than pgvector&#x27;s IVFFlat and HNSW ( github.com/timescale ) 138 points by jascha_eng 5 hours ago | hide | 41 comments 7. Show HN: Graphicle, a Rust port of Graphify with memory for coding agents ( github.com/graphicle-ai ) 17 points by KarLexAI 2 hours ago | hide | 1 comment 8. Amazon pushes up prices across the Internet ( not-ship.com ) 501 points by sighborg 7 hours ago | hide | 456 comments 9. Running Windows desktop tests from Linux with disposable VMs ( qawolf.com ) 44 points by jadenlemmon 2 hours ago | hide | 19 comments 10. ASML&#x27;s strong orders ease fears AI spending boom is running out of steam ( reuters.com ) 125 points by tartoran 2 hours ago | hide | 114 comments 11. The Gold-Bug: Edgar Allan Poe&#x27;s story that taught me about cryptography (2024) ( robotsinplainenglish.com ) 44 points by ripe 5 hours ago | hide | 6 comments 12. Better HTTP&#x2F;1 connection reuse in Go 1.27 ( go.dev ) 4 points by allddd 49 minutes ago | hide | discuss 13. LittleJS is 2D and 3D now ( frankforce.com ) 8 points by dmit 2 hours ago | hide | 1 comment 14. Sound (2022) ( ciechanow.ski ) 246 points by dverlaeckt80 14 hours ago | hide | 25 comments 15. ICE Planning $100M &#x27;Nightmare&#x27; Domestic Spy Program ( prospect.org ) 22 points by bhrlady 54 minutes ago | hide | discuss 16. The Origin Story of Kid Pix ( red-green-blue.com ) 129 points by MBCook 10 hours ago | hide | 24 comments 17. Has AI Tells ( theconsensus.dev ) 14 points by 7777777phil 26 minutes ago | hide | discuss 18. Nvidia&#x27;s first GPU: GeForce 256 ( dfarq.homeip.net ) 25 points by ibobev 5 hours ago | hide | 17 comments 19. Show HN: A guided 3D Leonardo da Vinci museum, built in code ( museumofages.org ) 72 points by micstradev 7 hours ago | hide | 31 comments 20. 900-Page Pre-Pantone Guide to Color from 1692 (With Complete High-Res Scan) ( openculture.com ) 249 points by mdp2021 18 hours ago | hide | 43 comments 21. Strands Decider: Why Not an Encoder? ( brooker.co.za ) 10 points by surprisetalk 2 hours ago | hide | discuss 22. Scientists Are Teaching Birds to Sing Lost Songs ( yale.edu ) 12 points by speckx 3 hours ago | hide | discuss 23. The Genealogy of Eliza ( elizagen.org ) 19 points by abrax3141 4 hours ago | hide | 1 comment 24. TV4 postpones show after AI agent erases edited material ( swedenherald.com ) 104 points by tobr 6 hours ago | hide | 62 comments 25. Passkeys are not a trap ( scotthelme.co.uk ) 255 points by speckx 2 hours ago | hide | 377 comments 26. Pulsar at ESUG 2026 (new Smalltalk IDE) ( lorenzano.eu ) 64 points by mpweiher 6 hours ago | hide | 14 comments 27. Gemini 4 Argon ( deepmind.google ) 1407 points by 737max 1 day ago | hide | 1014 comments 28. The Four Colour Theorem: The first time machines mogged mathematicians ( pessimistsarchive.org ) 68 points by list 17 hours ago | hide | 45 comments 29. Google is silently linking your phone number across all signed-in accounts ( androidauthority.com ) 8 points by Brajeshwar 50 minutes ago | hide | discuss 30. AOSP Source Releases Are So Late Developers Disassemble Libraries to Report Bugs ( github.com/android ) 454 points by tharen 11 hours ago | hide | 220 comments More Consider applying for YC's Winter 2027 batch! Applications are open till November 2. Guidelines | FAQ | Lists | API | Security | Legal | Apply to YC | Contact Search:",
-        "wordCount": 762
+        "retrievedAt": "2026-10-14T17:21:03.232Z",
+        "workspaceId": "ws_demo_sandbox",
+        "isCompetitor": true,
+        "rawTextSnippet": "Hacker News Hacker News new | past | comments | ask | show | jobs | submit login 1. The Emperor Pelican Has No Clothes ( arcfu.com ) 52 points by pcwelder 45 minutes ago | hide | 25 comments 2. Americans&#x27; Social Activity Has Steeply Declined in the Past 30 Years ( dataforprogress.org ) 27 points by hubraumhugo 1 hour ago | hide | 15 comments 3. Iosevka is an open-source, sans-serif and slab-serif monospace font ( typeof.net ) 538 points by otobrglez 8 hours ago | hide | 219 comments 4. Submarine cable resilience ( apnic.net ) 39 points by speckx 1 hour ago | hide | 4 comments 5. Amsterdam police confiscates server left-wing ISP A&#x2F;I at American request ( nrc.nl ) 86 points by jeroenhd 1 hour ago | hide | 21 comments 6. Pg_vectorsearch: An index that is faster than pgvector&#x27;s IVFFlat and HNSW ( github.com/timescale ) 138 points by jascha_eng 5 hours ago | hide | 41 comments 7. Show HN: Graphicle, a Rust port of Graphify with memory for coding agents ( github.com/graphicle-ai ) 17 points by KarLexAI 2 hours ago | hide | 1 comment 8. Amazon pushes up prices across the Internet ( not-ship.com ) 501 points by sighborg 7 hours ago | hide | 456 comments 9. Running Windows desktop tests from Linux with disposable VMs ( qawolf.com ) 44 points by jadenlemmon 2 hours ago | hide | 19 comments 10. ASML&#x27;s strong orders ease fears AI spending boom is running out of steam ( reuters.com ) 125 points by tartoran 2 hours ago | hide | 114 comments 11. The Gold-Bug: Edgar Allan Poe&#x27;s story that taught me about cryptography (2024) ( robotsinplainenglish.com ) 44 points by ripe 5 hours ago | hide | 6 comments 12. Better HTTP&#x2F;1 connection reuse in Go 1.27 ( go.dev ) 4 points by allddd 49 minutes ago | hide | discuss 13. LittleJS is 2D and 3D now ( frankforce.com ) 8 points by dmit 2 hours ago | hide | 1 comment 14. Sound (2022) ( ciechanow.ski ) 246 points by dverlaeckt80 14 hours ago | hide | 25 comments 15. ICE Planning $100M &#x27;Nightmare&#x27; Domestic Spy Program ( prospect.org ) 22 points by bhrlady 54 minutes ago | hide | discuss 16. The Origin Story of Kid Pix ( red-green-blue.com ) 129 points by MBCook 10 hours ago | hide | 24 comments 17. Has AI Tells ( theconsensus.dev ) 14 points by 7777777phil 26 minutes ago | hide | discuss 18. Nvidia&#x27;s first GPU: GeForce 256 ( dfarq.homeip.net ) 25 points by ibobev 5 hours ago | hide | 17 comments 19. Show HN: A guided 3D Leonardo da Vinci museum, built in code ( museumofages.org ) 72 points by micstradev 7 hours ago | hide | 31 comments 20. 900-Page Pre-Pantone Guide to Color from 1692 (With Complete High-Res Scan) ( openculture.com ) 249 points by mdp2021 18 hours ago | hide | 43 comments 21. Strands Decider: Why Not an Encoder? ( brooker.co.za ) 10 points by surprisetalk 2 hours ago | hide | discuss 22. Scientists Are Teaching Birds to Sing Lost Songs ( yale.edu ) 12 points by speckx 3 hours ago | hide | discuss 23. The Genealogy of Eliza ( elizagen.org ) 19 points by abrax3141 4 hours ago | hide | 1 comment 24. TV4 postpones show after AI agent erases edited material ( swedenherald.com ) 104 points by tobr 6 hours ago | hide | 62 comments 25. Passkeys are not a trap ( scotthelme.co.uk ) 255 points by speckx 2 hours ago | hide | 377 comments 26. Pulsar at ESUG 2026 (new Smalltalk IDE) ( lorenzano.eu ) 64 points by mpweiher 6 hours ago | hide | 14 comments 27. Gemini 4 Argon ( deepmind.google ) 1407 points by 737max 1 day ago | hide | 1014 comments 28. The Four Colour Theorem: The first time machines mogged mathematicians ( pessimistsarchive.org ) 68 points by list 17 hours ago | hide | 45 comments 29. Google is silently linking your phone number across all signed-in accounts ( androidauthority.com ) 8 points by Brajeshwar 50 minutes ago | hide | discuss 30. AOSP Source Releases Are So Late Developers Disassemble Libraries to Report Bugs ( github.com/android ) 454 points by tharen 11 hours ago | hide | 220 comments More Consider applying for YC's Winter 2027 batch! Applications are open till November 2. Guidelines | FAQ | Lists | API | Security | Legal | Apply to YC | Contact Search:"
       }
     ],
     [
       "src_job_1791998483118_rurs_1",
       {
         "id": "src_job_1791998483118_rurs_1",
-        "jobId": "job_1791998483118_rurs",
-        "workspaceId": "ws_demo_sandbox",
         "url": "https://this-domain-does-not-exist-test-fail.invalid",
+        "jobId": "job_1791998483118_rurs",
         "title": "this-domain-does-not-exist-test-fail.invalid (Offline)",
         "status": "failed",
-        "retrievedAt": "2026-10-14T17:21:23.787Z",
-        "isCompetitor": true,
-        "httpStatus": 502,
-        "rawTextSnippet": "",
         "wordCount": 0,
+        "httpStatus": 502,
+        "retrievedAt": "2026-10-14T17:21:23.787Z",
+        "workspaceId": "ws_demo_sandbox",
+        "errorMessage": "Failed to connect to this-domain-does-not-exist-test-fail.invalid: fetch failed",
+        "isCompetitor": true,
         "failureReason": "UNREACHABLE",
-        "errorMessage": "Failed to connect to this-domain-does-not-exist-test-fail.invalid: fetch failed"
+        "rawTextSnippet": ""
       }
     ],
     [
       "src_job_1791998483787_0wt7_1",
       {
         "id": "src_job_1791998483787_0wt7_1",
-        "jobId": "job_1791998483787_0wt7",
-        "workspaceId": "ws_demo_sandbox",
         "url": "https://httpbin.org/status/403",
+        "jobId": "job_1791998483787_0wt7",
         "title": "Access Protected (httpbin.org)",
         "status": "failed",
-        "retrievedAt": "2026-10-14T17:21:26.990Z",
-        "isCompetitor": true,
-        "httpStatus": 403,
-        "rawTextSnippet": "",
         "wordCount": 0,
+        "httpStatus": 403,
+        "retrievedAt": "2026-10-14T17:21:26.990Z",
+        "workspaceId": "ws_demo_sandbox",
+        "errorMessage": "Source returned HTTP 403: Access restricted by anti-bot firewall.",
+        "isCompetitor": true,
         "failureReason": "BLOCKED",
-        "errorMessage": "Source returned HTTP 403: Access restricted by anti-bot firewall."
+        "rawTextSnippet": ""
       }
     ],
     [
       "src_job_1791998486993_yrsm_1",
       {
         "id": "src_job_1791998486993_yrsm_1",
-        "jobId": "job_1791998486993_yrsm",
-        "workspaceId": "ws_demo_sandbox",
         "url": "https://en.wikipedia.org/wiki/Resume",
+        "jobId": "job_1791998486993_yrsm",
         "title": "Résumé - Wikipedia",
         "status": "completed",
-        "retrievedAt": "2026-10-14T17:21:27.304Z",
-        "isCompetitor": true,
+        "wordCount": 3789,
         "httpStatus": 200,
+        "retrievedAt": "2026-10-14T17:21:27.304Z",
+        "workspaceId": "ws_demo_sandbox",
         "canonicalUrl": "https://en.wikipedia.org/wiki/R%C3%A9sum%C3%A9",
-        "rawTextSnippet": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a document created and used by an individual to present their background, skills, and accomplishments. Résumés are most often used to apply for a job , whether in the same organization or another. [ 2 ] A typical résumé contains a summary of relevant job experience and education . The résumé is usually one of the first items, along with a cover letter and an application for employment , a potential employer sees before choosing to interview the job seeker. In the EMEA and Asian countries, a curriculum vitae (CV) is used for similar purposes. This international CV is more akin to the résumé—a summary of one's education and experience—than to the longer and more detailed CV expected in U.S. academic circles. However, international CVs vary by country. For example, many Middle East and African countries and some parts of Asia require personal data (e.g., photograph, gender, marital status, children) while this is not accepted in the UK, U.S., and some European countries. [ 3 ] In South Asian countries such as Pakistan and Bangladesh, biodata is often used in place of a résumé. [ 4 ] History [ edit ] The word \"résumé\" comes from the French word résumer meaning 'to summarize'. [ 5 ] Leonardo da Vinci is sometimes credited with the first résumé, though his \"résumé\" takes the form of a letter written about 1481–1482 to a potential employer , Ludovico Sforza . [ 6 ] [ 7 ] For the next 450 years, the résumé continued to be simply a description of a person, including abilities and past employment. In the early 1900s, résumés included information like weight, height, marital status, and religion. By 1950, résumés were considered mandatory and started with information like personal interests and hobbies. It was not until the 1970s, the beginning of the Digital Age , that résumés took on a more professional look in terms of presentation and content. [ 8 ] The start of the 21st century saw a further evolution for résumés as the internet and social media helped people spread résumés much faster. In 2003, LinkedIn was launched, which allowed users to post their résumés and skills online. [ 9 ] Since then, many SaaS companies have begun providing job seekers with free online résumé builders; usually templates to insert credentials and experience and create a résumé to download or an online portfolio link to share via social media. With the launch of YouTube in 2005, video résumés have become more common, as high school students began to send their résumés to colleges and universities. [ 10 ] Description [ edit ] In many contexts, a résumé is typically limited to one or two pages of size A4 or letter-size , highlighting only those experiences and qualifications that are being sought by the employer as listed in their job description. Many résumés contain keywords or skills that potential employers are looking for and are identified by the use of an applicant tracking systems (ATS). In addition to skills and keywords, effective résumés make heavy use of action verbs to display their duties and accomplishments in a flattering manner. Acronyms and credentials after the applicant's name should be spelled out fully in the appropriate section of the résumé to increase the likelihood they are found in a computerized keyword scan. [ 11 ] A résumé is now seen as a marketing tool in which the content should be adapted to suit each individual job posting or aimed at a particular industry. In late 2002, job seekers and students started making interactive résumés. Interactive résumés may include links, clickable phone numbers, and email addresses. With the launch of YouTube in 2006, job seekers and students also started to create multimedia and video résumés. [ 12 ] Job seekers were able to circumvent the application for employment process and reach employers through direct email contact and résumé blasting, a term meaning the mass distribution of résumés to increase personal visibility within the job market. However, the mass distribution of résumés to employers often had a negative impact on the applicant's chances of securing employment as those résumés tended not to be tailored for the specific position the employer is seeking. Therefore, résumés have become narrowly focused to the skills, keywords, and personal characteristics that are being requested by the employer [ 13 ] In order to keep track of all of one's experiences, individuals have started to keep a \"master résumé\" document. \"A Master Resume is a “living document” containing all your experiences: education, work, internship, volunteer, groups/organizations, certifications, honors, awards, etc. It has no page length and contains bulleted statements that showcase what you have learned and accomplished in all aspects of your life; all experiences count, even small roles or side projects may hold transferable skills.\" [ 14 ] The complexity or simplicity of various résumé formats tends to produce results varying from person to person depending on the occupation and the industry. Résumés or CVs used by medical professionals, professors, artists, and people in other specialized fields may be comparatively longer. For example, an artist's résumé, typically focused on experience and achievements in the artistic field, [ 15 ] may include extensive lists of solo , group exhibitions, and accompanied by a portfolio showcasing their work. Styles [ edit ] Résumés may be organized in different ways. The following are some of the more common résumé formats: Reverse chronological résumé [ edit ] A reverse chronological résumé is a résumé format that presents a candidate's employment history in reverse chronological order, with the most recent position listed first. It typically includes the names of employers, job titles, and the starting and ending dates of employment, with a current position generally listed as continuing to the present. The format places emphasis on a candidate's recent work experience and career progression and is commonly used by applicants whose employment history is relatively continuous or demonstrates advancement within the same field. [ 16 ] In this format, the main body is the Experience section, starting from the most recent experience and moving chronologically backward through previous experience. The reverse chronological résumé works to build credibility through experience gained, while illustrating career growth over time and filling all gaps in a career trajectory. In the United Kingdom, the chronological résumé tends to extend only as far back as the applicant's GCSE / Standard Grade qualifications. Functional résumé [ edit ] The second most popular resume style is the functional résumé which has tended to diminish in popularity over time. [ 17 ] The functional resume emphasizes the individual's skills and areas of expertise. The emphasis is taken off their job tiles and company names and placed on \"what they can do\" for an employer. The functional résumé was used by individuals making a career change, to cover gaps in employment, or to de-emphasize non-relevant job titles that may be misleading and non advantageous to the job seeker. The functional résumé allows the reader to quickly identify the job seekers skills and see if they are a good fit for the open position. Toward the end of the resume, there would be a section where previous employers and job titles are listed, but in a \"less noticeable\" fashion. Nonetheless, with the rise of the hybrid resume, the functional resume is starting to be replaced. Hybrid or combination résumé [ edit ] A hybrid or combination résumé combines the best of the reverse chronological and functional résumé formats. Opening with a profile or summary to showcase the most relevant information, it often continues with a section of highlights and/or a list of strengths before listing experience and education in reverse chronological order. This enables the candidate to present the most relevant strengths and impressive accomplishments at the top of the resume for prime emphasis. This format is particularly helpful for candidates who have employment gaps, held a variety of short term assignments, or have relevant experience from earlier in their careers. It is also excellent for those who are looking to change their career field or industries to those skills that they would now like to use. The strength of this format is that it spotlights relevant information up front and deemphasizes the less relevant job titles. Blind résumé [ edit ] A blind résumé is a modern and equitable style used by some employers in the United States to focus on an applicant's qualifications and experience by removing any personal identifying information that could potentially result in bias. By excluding or minimizing details such as the candidate's appearance, name, age, gender, address, or educational background, blind résumés aim to ensure that recruiters assess candidates based solely on relevant information like their academic qualification, abilities, experience, and skills, rather than on discriminatory factors such as ethnicity, gender, or academic pedigree, which do not provide meaningful insights into the candidate's qualifications. This method is designed to promote fairness, equality, and diversity in recruitment by reducing the impact of biases that often influence hiring decisions, particularly for the racialized and diverse job applicants. Studies have shown that candidates with certain demographic characteristics, such as names associated with a particular race or gender, are often unfairly disadvantaged in the hiring process. While the challenge of deeply ingrained systemic bias within the United States cannot be fully addressed by blind résumés, and not all recruiters may be familiar with this approach, it is considered a best practice among some organizations and applicants. This de-biasing approach is promoted in environments where broader systemic changes occur and is used to help address biases in hiring practices, interviews, and promotions within organizations that are still evolving. [ 18 ] [ 19 ] [ 20 ] Infographic and video résumés [ edit ] As the internet becomes increasingly driven by multimedia, job seekers have sought to take advantage of the trend by moving their résumés away from the traditional format and towards website résumés or e-résumés. Video and infographic résumés have gained popularity in the creative and media industries. [ 21 ] This trend has attracted criticism from human resource professionals, who warn that these formats may be a passing fad and that multimedia-based résumés may be overlooked by recruiters whose workflow is designed only to accommodate a traditional résumé format. [ 22 ] Applicant tracking systems (ATS) and online résumés [ edit ] According to Forbes , almost 85% of employers now use Applicant Tracking Systems (ATS), and it is common for employers to only accept résumés digitally. This phenomenon has changed the way résumés are written, read, and processed, as paper-based résumés become an exception rather than the rule. [ 23 ] Additionally, many employers and recruitment agencies insist on résumés being submitted in a particular file format . Most employers prefer Microsoft Word documents, while others will only accept résumés formatted in PDF or plain ASCII text. Since almost all employers now find candidates through search engines , which use artificial intelligence (AI) to search, filter, and manage high volumes of résumés, it is critical to tailor résumés to ATS standards or risk being eliminated from the process before an interview can even take place. Unfortunately, according to the Harvard Business Review (HBR), 88% of employers believe qualified applicants are being filtered out by the ATS. [ 24 ] Applicant Tracking Systems, and to some extent other search engines, use natural language processors to parse résumés. Résumé parsers often correctly interpret some parts of the résumé, while missing or misinterpreting others. The best résumé parsers capture a high percentage of information regarding location, names, and titles, but remain less accurate with skills, industries, and other less structured information. In fact, the whole system can fail entirely if faced with formats they are not designed to handle. According to Indeed , the ideal ATS-friendly résumé uses the Arial, Calibri, Cambria, Garamond or Georgia font, does not include graphs, tables, or headers (formatted headers not sections), and uses \"keywords\" or role-specific words and descriptions in a job description. [ 25 ] Shapes, text boxes, other graphic images should be avoided on résumés or they can set off ATS filters (each ATS varies). Résumés that follow these rules are more likely to be captured by, and ranked higher by, the Applicant Tracking System, thereby making qualified candidates easier to find. AI tools can also be used to test résumés, [ 26 ] but AI-generated resume content must be rigorously verified and edited as a generative AI product has a very consistent sentence structure, and under different jobs with similar responsibilities, will often repeat identical phrases. This can catch the attention of algorithms , so résumés must be edited carefully in order to make it through the ATS if they are ultimately to be seen by potential employers. [ 27 ] Having an online résumé was first pioneered by professions that benefit from the multimedia and rich detail of an HTML résumé (e.g. actors, photographers, graphic designers, developers, dancers, etc. [ 28 ] ) but all job seekers should now have a digital version of their résumé available for employers and professionals who use Internet recruiting . [ 29 ] See also [ edit ] Curriculum vitae Background check Europass Résumé fraud Cover letter Résumé parsing Video resume Ghost job Notes [ edit ] ↑ US : / ˈ r ɛ z ʊ m eɪ / UK : / ˈ r ɛ zj ʊ m eɪ / ; French: [ ʁezyme ] References [ edit ] ↑ \"résumé\" . Merriam-Webster Online . ↑ \"Resume | Define Resume at Dictionary.com\" . Dictionary.reference.com . Retrieved 8 March 2017 . ↑ \"Customizing Resumes for Different Countries and Cultures\" . www.linkedin.com . Retrieved 12 December 2024 . ↑ Sehgal, M. K. (2008). Business Communication . Excel Books. p. 392. ISBN 9788174465016 . ↑ \"resume\" . Merriam-Webster . Retrieved 9 March 2015 . French résumé, from past participle of résumer to resume, summarize, from Middle French resumer ↑ Pratt, Síofra. \"3 Lessons Every Job Seeker Can Learn from the World's Oldest CV\" . LinkedIn . Retrieved 8 June 2015 . ↑ \"I will make an infinite number of items for attack and defence\" . Lettersofnote.com . 14 March 2025 . Retrieved 2 June 2026 . ↑ \"The 500-Year Evolution Of The Resume\" . Business Insider . Retrie",
-        "wordCount": 3789
+        "isCompetitor": true,
+        "rawTextSnippet": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a document created and used by an individual to present their background, skills, and accomplishments. Résumés are most often used to apply for a job , whether in the same organization or another. [ 2 ] A typical résumé contains a summary of relevant job experience and education . The résumé is usually one of the first items, along with a cover letter and an application for employment , a potential employer sees before choosing to interview the job seeker. In the EMEA and Asian countries, a curriculum vitae (CV) is used for similar purposes. This international CV is more akin to the résumé—a summary of one's education and experience—than to the longer and more detailed CV expected in U.S. academic circles. However, international CVs vary by country. For example, many Middle East and African countries and some parts of Asia require personal data (e.g., photograph, gender, marital status, children) while this is not accepted in the UK, U.S., and some European countries. [ 3 ] In South Asian countries such as Pakistan and Bangladesh, biodata is often used in place of a résumé. [ 4 ] History [ edit ] The word \"résumé\" comes from the French word résumer meaning 'to summarize'. [ 5 ] Leonardo da Vinci is sometimes credited with the first résumé, though his \"résumé\" takes the form of a letter written about 1481–1482 to a potential employer , Ludovico Sforza . [ 6 ] [ 7 ] For the next 450 years, the résumé continued to be simply a description of a person, including abilities and past employment. In the early 1900s, résumés included information like weight, height, marital status, and religion. By 1950, résumés were considered mandatory and started with information like personal interests and hobbies. It was not until the 1970s, the beginning of the Digital Age , that résumés took on a more professional look in terms of presentation and content. [ 8 ] The start of the 21st century saw a further evolution for résumés as the internet and social media helped people spread résumés much faster. In 2003, LinkedIn was launched, which allowed users to post their résumés and skills online. [ 9 ] Since then, many SaaS companies have begun providing job seekers with free online résumé builders; usually templates to insert credentials and experience and create a résumé to download or an online portfolio link to share via social media. With the launch of YouTube in 2005, video résumés have become more common, as high school students began to send their résumés to colleges and universities. [ 10 ] Description [ edit ] In many contexts, a résumé is typically limited to one or two pages of size A4 or letter-size , highlighting only those experiences and qualifications that are being sought by the employer as listed in their job description. Many résumés contain keywords or skills that potential employers are looking for and are identified by the use of an applicant tracking systems (ATS). In addition to skills and keywords, effective résumés make heavy use of action verbs to display their duties and accomplishments in a flattering manner. Acronyms and credentials after the applicant's name should be spelled out fully in the appropriate section of the résumé to increase the likelihood they are found in a computerized keyword scan. [ 11 ] A résumé is now seen as a marketing tool in which the content should be adapted to suit each individual job posting or aimed at a particular industry. In late 2002, job seekers and students started making interactive résumés. Interactive résumés may include links, clickable phone numbers, and email addresses. With the launch of YouTube in 2006, job seekers and students also started to create multimedia and video résumés. [ 12 ] Job seekers were able to circumvent the application for employment process and reach employers through direct email contact and résumé blasting, a term meaning the mass distribution of résumés to increase personal visibility within the job market. However, the mass distribution of résumés to employers often had a negative impact on the applicant's chances of securing employment as those résumés tended not to be tailored for the specific position the employer is seeking. Therefore, résumés have become narrowly focused to the skills, keywords, and personal characteristics that are being requested by the employer [ 13 ] In order to keep track of all of one's experiences, individuals have started to keep a \"master résumé\" document. \"A Master Resume is a “living document” containing all your experiences: education, work, internship, volunteer, groups/organizations, certifications, honors, awards, etc. It has no page length and contains bulleted statements that showcase what you have learned and accomplished in all aspects of your life; all experiences count, even small roles or side projects may hold transferable skills.\" [ 14 ] The complexity or simplicity of various résumé formats tends to produce results varying from person to person depending on the occupation and the industry. Résumés or CVs used by medical professionals, professors, artists, and people in other specialized fields may be comparatively longer. For example, an artist's résumé, typically focused on experience and achievements in the artistic field, [ 15 ] may include extensive lists of solo , group exhibitions, and accompanied by a portfolio showcasing their work. Styles [ edit ] Résumés may be organized in different ways. The following are some of the more common résumé formats: Reverse chronological résumé [ edit ] A reverse chronological résumé is a résumé format that presents a candidate's employment history in reverse chronological order, with the most recent position listed first. It typically includes the names of employers, job titles, and the starting and ending dates of employment, with a current position generally listed as continuing to the present. The format places emphasis on a candidate's recent work experience and career progression and is commonly used by applicants whose employment history is relatively continuous or demonstrates advancement within the same field. [ 16 ] In this format, the main body is the Experience section, starting from the most recent experience and moving chronologically backward through previous experience. The reverse chronological résumé works to build credibility through experience gained, while illustrating career growth over time and filling all gaps in a career trajectory. In the United Kingdom, the chronological résumé tends to extend only as far back as the applicant's GCSE / Standard Grade qualifications. Functional résumé [ edit ] The second most popular resume style is the functional résumé which has tended to diminish in popularity over time. [ 17 ] The functional resume emphasizes the individual's skills and areas of expertise. The emphasis is taken off their job tiles and company names and placed on \"what they can do\" for an employer. The functional résumé was used by individuals making a career change, to cover gaps in employment, or to de-emphasize non-relevant job titles that may be misleading and non advantageous to the job seeker. The functional résumé allows the reader to quickly identify the job seekers skills and see if they are a good fit for the open position. Toward the end of the resume, there would be a section where previous employers and job titles are listed, but in a \"less noticeable\" fashion. Nonetheless, with the rise of the hybrid resume, the functional resume is starting to be replaced. Hybrid or combination résumé [ edit ] A hybrid or combination résumé combines the best of the reverse chronological and functional résumé formats. Opening with a profile or summary to showcase the most relevant information, it often continues with a section of highlights and/or a list of strengths before listing experience and education in reverse chronological order. This enables the candidate to present the most relevant strengths and impressive accomplishments at the top of the resume for prime emphasis. This format is particularly helpful for candidates who have employment gaps, held a variety of short term assignments, or have relevant experience from earlier in their careers. It is also excellent for those who are looking to change their career field or industries to those skills that they would now like to use. The strength of this format is that it spotlights relevant information up front and deemphasizes the less relevant job titles. Blind résumé [ edit ] A blind résumé is a modern and equitable style used by some employers in the United States to focus on an applicant's qualifications and experience by removing any personal identifying information that could potentially result in bias. By excluding or minimizing details such as the candidate's appearance, name, age, gender, address, or educational background, blind résumés aim to ensure that recruiters assess candidates based solely on relevant information like their academic qualification, abilities, experience, and skills, rather than on discriminatory factors such as ethnicity, gender, or academic pedigree, which do not provide meaningful insights into the candidate's qualifications. This method is designed to promote fairness, equality, and diversity in recruitment by reducing the impact of biases that often influence hiring decisions, particularly for the racialized and diverse job applicants. Studies have shown that candidates with certain demographic characteristics, such as names associated with a particular race or gender, are often unfairly disadvantaged in the hiring process. While the challenge of deeply ingrained systemic bias within the United States cannot be fully addressed by blind résumés, and not all recruiters may be familiar with this approach, it is considered a best practice among some organizations and applicants. This de-biasing approach is promoted in environments where broader systemic changes occur and is used to help address biases in hiring practices, interviews, and promotions within organizations that are still evolving. [ 18 ] [ 19 ] [ 20 ] Infographic and video résumés [ edit ] As the internet becomes increasingly driven by multimedia, job seekers have sought to take advantage of the trend by moving their résumés away from the traditional format and towards website résumés or e-résumés. Video and infographic résumés have gained popularity in the creative and media industries. [ 21 ] This trend has attracted criticism from human resource professionals, who warn that these formats may be a passing fad and that multimedia-based résumés may be overlooked by recruiters whose workflow is designed only to accommodate a traditional résumé format. [ 22 ] Applicant tracking systems (ATS) and online résumés [ edit ] According to Forbes , almost 85% of employers now use Applicant Tracking Systems (ATS), and it is common for employers to only accept résumés digitally. This phenomenon has changed the way résumés are written, read, and processed, as paper-based résumés become an exception rather than the rule. [ 23 ] Additionally, many employers and recruitment agencies insist on résumés being submitted in a particular file format . Most employers prefer Microsoft Word documents, while others will only accept résumés formatted in PDF or plain ASCII text. Since almost all employers now find candidates through search engines , which use artificial intelligence (AI) to search, filter, and manage high volumes of résumés, it is critical to tailor résumés to ATS standards or risk being eliminated from the process before an interview can even take place. Unfortunately, according to the Harvard Business Review (HBR), 88% of employers believe qualified applicants are being filtered out by the ATS. [ 24 ] Applicant Tracking Systems, and to some extent other search engines, use natural language processors to parse résumés. Résumé parsers often correctly interpret some parts of the résumé, while missing or misinterpreting others. The best résumé parsers capture a high percentage of information regarding location, names, and titles, but remain less accurate with skills, industries, and other less structured information. In fact, the whole system can fail entirely if faced with formats they are not designed to handle. According to Indeed , the ideal ATS-friendly résumé uses the Arial, Calibri, Cambria, Garamond or Georgia font, does not include graphs, tables, or headers (formatted headers not sections), and uses \"keywords\" or role-specific words and descriptions in a job description. [ 25 ] Shapes, text boxes, other graphic images should be avoided on résumés or they can set off ATS filters (each ATS varies). Résumés that follow these rules are more likely to be captured by, and ranked higher by, the Applicant Tracking System, thereby making qualified candidates easier to find. AI tools can also be used to test résumés, [ 26 ] but AI-generated resume content must be rigorously verified and edited as a generative AI product has a very consistent sentence structure, and under different jobs with similar responsibilities, will often repeat identical phrases. This can catch the attention of algorithms , so résumés must be edited carefully in order to make it through the ATS if they are ultimately to be seen by potential employers. [ 27 ] Having an online résumé was first pioneered by professions that benefit from the multimedia and rich detail of an HTML résumé (e.g. actors, photographers, graphic designers, developers, dancers, etc. [ 28 ] ) but all job seekers should now have a digital version of their résumé available for employers and professionals who use Internet recruiting . [ 29 ] See also [ edit ] Curriculum vitae Background check Europass Résumé fraud Cover letter Résumé parsing Video resume Ghost job Notes [ edit ] ↑ US : / ˈ r ɛ z ʊ m eɪ / UK : / ˈ r ɛ zj ʊ m eɪ / ; French: [ ʁezyme ] References [ edit ] ↑ \"résumé\" . Merriam-Webster Online . ↑ \"Resume | Define Resume at Dictionary.com\" . Dictionary.reference.com . Retrieved 8 March 2017 . ↑ \"Customizing Resumes for Different Countries and Cultures\" . www.linkedin.com . Retrieved 12 December 2024 . ↑ Sehgal, M. K. (2008). Business Communication . Excel Books. p. 392. ISBN 9788174465016 . ↑ \"resume\" . Merriam-Webster . Retrieved 9 March 2015 . French résumé, from past participle of résumer to resume, summarize, from Middle French resumer ↑ Pratt, Síofra. \"3 Lessons Every Job Seeker Can Learn from the World's Oldest CV\" . LinkedIn . Retrieved 8 June 2015 . ↑ \"I will make an infinite number of items for attack and defence\" . Lettersofnote.com . 14 March 2025 . Retrieved 2 June 2026 . ↑ \"The 500-Year Evolution Of The Resume\" . Business Insider . Retrie"
       }
     ],
     [
       "src_job_1791998486993_yrsm_2",
       {
         "id": "src_job_1791998486993_yrsm_2",
-        "jobId": "job_1791998486993_yrsm",
-        "workspaceId": "ws_demo_sandbox",
         "url": "https://invalid-non-existent-source-fail.test",
+        "jobId": "job_1791998486993_yrsm",
         "title": "invalid-non-existent-source-fail.test (Offline)",
         "status": "failed",
-        "retrievedAt": "2026-10-14T17:21:27.703Z",
-        "isCompetitor": true,
-        "httpStatus": 502,
-        "rawTextSnippet": "",
         "wordCount": 0,
+        "httpStatus": 502,
+        "retrievedAt": "2026-10-14T17:21:27.703Z",
+        "workspaceId": "ws_demo_sandbox",
+        "errorMessage": "Failed to connect to invalid-non-existent-source-fail.test: fetch failed",
+        "isCompetitor": true,
         "failureReason": "UNREACHABLE",
-        "errorMessage": "Failed to connect to invalid-non-existent-source-fail.test: fetch failed"
+        "rawTextSnippet": ""
       }
     ]
   ],
@@ -28318,17 +28746,17 @@
       "ev_job_1791998462427_mof9_1",
       {
         "id": "ev_job_1791998462427_mof9_1",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "sourceId": "src_job_1791998462427_mof9_1",
-        "category": "Features",
         "claim": "Core capability highlights extracted from page introduction",
-        "supportingText": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common ",
+        "category": "Features",
+        "sourceId": "src_job_1791998462427_mof9_1",
         "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-        "sourceTitle": "Résumé - Wikipedia",
-        "retrievedAt": "2026-10-14T17:21:05.862Z",
-        "evidenceType": "FACT",
         "confidence": "MEDIUM",
+        "retrievedAt": "2026-10-14T17:21:05.862Z",
+        "sourceTitle": "Résumé - Wikipedia",
+        "workspaceId": "ws_demo_sandbox",
+        "evidenceType": "FACT",
+        "researchJobId": "job_1791998462427_mof9",
+        "supportingText": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common ",
         "normalizedValue": "Automated workflow capabilities"
       }
     ],
@@ -28336,17 +28764,17 @@
       "ev_job_1791998462427_mof9_2",
       {
         "id": "ev_job_1791998462427_mof9_2",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "sourceId": "src_job_1791998462427_mof9_1",
-        "category": "Audience",
         "claim": "Target segment includes teams and specialized professionals",
-        "supportingText": "usiness document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a docume",
+        "category": "Audience",
+        "sourceId": "src_job_1791998462427_mof9_1",
         "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-        "sourceTitle": "Résumé - Wikipedia",
-        "retrievedAt": "2026-10-14T17:21:05.862Z",
-        "evidenceType": "INFERENCE",
         "confidence": "MEDIUM",
+        "retrievedAt": "2026-10-14T17:21:05.862Z",
+        "sourceTitle": "Résumé - Wikipedia",
+        "workspaceId": "ws_demo_sandbox",
+        "evidenceType": "INFERENCE",
+        "researchJobId": "job_1791998462427_mof9",
+        "supportingText": "usiness document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a docume",
         "normalizedValue": "Professional / Team tier"
       }
     ],
@@ -28354,17 +28782,17 @@
       "ev_job_1791998462427_mof9_3",
       {
         "id": "ev_job_1791998462427_mof9_3",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "sourceId": "src_job_1791998462427_mof9_2",
-        "category": "Pricing",
         "claim": "Pricing advertised: $100",
-        "supportingText": "o | hide | 25 comments 15. ICE Planning $100M &#x27;Nightmare&#x27; Domestic Spy Program ( prospect.org ) 22 points by bhrlady 54 minutes ago | hide | discuss 1",
+        "category": "Pricing",
+        "sourceId": "src_job_1791998462427_mof9_2",
         "sourceUrl": "https://news.ycombinator.com",
-        "sourceTitle": "Hacker News",
-        "retrievedAt": "2026-10-14T17:21:06.933Z",
-        "evidenceType": "FACT",
         "confidence": "HIGH",
+        "retrievedAt": "2026-10-14T17:21:06.933Z",
+        "sourceTitle": "Hacker News",
+        "workspaceId": "ws_demo_sandbox",
+        "evidenceType": "FACT",
+        "researchJobId": "job_1791998462427_mof9",
+        "supportingText": "o | hide | 25 comments 15. ICE Planning $100M &#x27;Nightmare&#x27; Domestic Spy Program ( prospect.org ) 22 points by bhrlady 54 minutes ago | hide | discuss 1",
         "normalizedValue": "$100"
       }
     ],
@@ -28372,17 +28800,17 @@
       "ev_job_1791998462427_mof9_4",
       {
         "id": "ev_job_1791998462427_mof9_4",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "sourceId": "src_job_1791998462427_mof9_2",
-        "category": "Features",
         "claim": "Core capability highlights extracted from page introduction",
-        "supportingText": "Hacker News Hacker News new | past | comments | ask | show | jobs | submit login 1. The Emperor Pelican Has No Clothes ( arcfu.com ) 52 points by pcwelder 45 minutes ago | hide | 25 comments 2. Americ",
+        "category": "Features",
+        "sourceId": "src_job_1791998462427_mof9_2",
         "sourceUrl": "https://news.ycombinator.com",
-        "sourceTitle": "Hacker News",
-        "retrievedAt": "2026-10-14T17:21:06.933Z",
-        "evidenceType": "FACT",
         "confidence": "MEDIUM",
+        "retrievedAt": "2026-10-14T17:21:06.933Z",
+        "sourceTitle": "Hacker News",
+        "workspaceId": "ws_demo_sandbox",
+        "evidenceType": "FACT",
+        "researchJobId": "job_1791998462427_mof9",
+        "supportingText": "Hacker News Hacker News new | past | comments | ask | show | jobs | submit login 1. The Emperor Pelican Has No Clothes ( arcfu.com ) 52 points by pcwelder 45 minutes ago | hide | 25 comments 2. Americ",
         "normalizedValue": "Automated workflow capabilities"
       }
     ],
@@ -28390,17 +28818,17 @@
       "ev_job_1791998486993_yrsm_1",
       {
         "id": "ev_job_1791998486993_yrsm_1",
-        "researchJobId": "job_1791998486993_yrsm",
-        "workspaceId": "ws_demo_sandbox",
-        "sourceId": "src_job_1791998486993_yrsm_1",
-        "category": "Features",
         "claim": "Core capability highlights extracted from page introduction",
-        "supportingText": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common ",
+        "category": "Features",
+        "sourceId": "src_job_1791998486993_yrsm_1",
         "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-        "sourceTitle": "Résumé - Wikipedia",
-        "retrievedAt": "2026-10-14T17:21:37.843Z",
-        "evidenceType": "FACT",
         "confidence": "MEDIUM",
+        "retrievedAt": "2026-10-14T17:21:37.843Z",
+        "sourceTitle": "Résumé - Wikipedia",
+        "workspaceId": "ws_demo_sandbox",
+        "evidenceType": "FACT",
+        "researchJobId": "job_1791998486993_yrsm",
+        "supportingText": "Résumé - Wikipedia Jump to content From Wikipedia, the free encyclopedia (Redirected from Resume ) Business document For other uses, see Résumé (disambiguation) . An example of a résumé with a common ",
         "normalizedValue": "Automated workflow capabilities"
       }
     ],
@@ -28408,17 +28836,17 @@
       "ev_job_1791998486993_yrsm_2",
       {
         "id": "ev_job_1791998486993_yrsm_2",
-        "researchJobId": "job_1791998486993_yrsm",
-        "workspaceId": "ws_demo_sandbox",
-        "sourceId": "src_job_1791998486993_yrsm_1",
-        "category": "Audience",
         "claim": "Target segment includes teams and specialized professionals",
-        "supportingText": "usiness document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a docume",
+        "category": "Audience",
+        "sourceId": "src_job_1791998486993_yrsm_1",
         "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-        "sourceTitle": "Résumé - Wikipedia",
-        "retrievedAt": "2026-10-14T17:21:37.843Z",
-        "evidenceType": "INFERENCE",
         "confidence": "MEDIUM",
+        "retrievedAt": "2026-10-14T17:21:37.843Z",
+        "sourceTitle": "Résumé - Wikipedia",
+        "workspaceId": "ws_demo_sandbox",
+        "evidenceType": "INFERENCE",
+        "researchJobId": "job_1791998486993_yrsm",
+        "supportingText": "usiness document For other uses, see Résumé (disambiguation) . An example of a résumé with a common format under the name John Doe A résumé or resume (or alternatively resumé ) [ a ] [ 1 ] is a docume",
         "normalizedValue": "Professional / Team tier"
       }
     ],
@@ -42369,80 +42797,217 @@
       "brief_job_1791998462427_mof9",
       {
         "id": "brief_job_1791998462427_mof9",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "title": "Proof Over Promises: University seniors in CS and career pivoters. Acquisition",
-        "funnelStage": "CONSIDERATION",
-        "executiveSummary": "Evidence-backed campaign targeting University seniors in CS and career pivoters. to achieve \"Acquire 500 college seniors before campus recruitment season.\". Grounded upon 4 verified evidence points across competitive intelligence benchmarks.",
-        "objective": "Acquire 500 college seniors before campus recruitment season.",
-        "audience": "University seniors in CS and career pivoters.",
-        "coreProblem": "Target audience (University seniors in CS and career pivoters.) is frustrated by generic solutions failing to deliver verified outcomes, while incumbents lock users into pricing advertised: $100.",
-        "competitiveInsights": "Analyzed 4 verified evidence points across market sources. Competitor landscape shows incumbent focus on generalized features, creating an immediate opportunity for NextGen Resume AI to lead with specialized, evidence-backed value.",
-        "positioning": "NextGen Resume AI is the evidence-backed solution designed for University seniors in CS and career pivoters. who demand core capability highlights extracted from page introduction with complete transparency.",
-        "campaignAngle": "Proof Over Promises: The Evidence-Backed Solution for University seniors in CS and career pivoters.",
-        "primaryMessage": "Ground your positioning in verifiable evidence recruiters and leaders can actually trust.",
-        "supportingMessages": [
-          "100% transparent pricing and clear deliverables with zero surprise lock-ins.",
-          "Calibrated directly against real market benchmarks and verified evidence.",
-          "Purpose-built for University seniors in CS and career pivoters. seeking measurable impact over vanity features."
+        "risks": [
+          "Incumbent search volume on broad keywords; focus strictly on high-intent decision-maker distribution."
         ],
+        "title": "Proof Over Promises: University seniors in CS and career pivoters. Acquisition",
+        "status": "DRAFT",
+        "audience": "University seniors in CS and career pivoters.",
+        "objective": "Acquire 500 college seniors before campus recruitment season.",
+        "confidence": "HIGH",
+        "coreProblem": "Target audience (University seniors in CS and career pivoters.) is frustrated by generic solutions failing to deliver verified outcomes, while incumbents lock users into pricing advertised: $100.",
+        "funnelStage": "CONSIDERATION",
+        "generatedAt": "2026-10-14T17:21:23.116Z",
+        "limitations": "Enterprise private discount contracts and non-public custom agreements remain outside public web intelligence bounds.",
+        "positioning": "NextGen Resume AI is the evidence-backed solution designed for University seniors in CS and career pivoters. who demand core capability highlights extracted from page introduction with complete transparency.",
+        "workspaceId": "ws_demo_sandbox",
+        "campaignAngle": "Proof Over Promises: The Evidence-Backed Solution for University seniors in CS and career pivoters.",
+        "qualityReview": {
+          "issues": [
+            "Could include further quantitative benchmark breakdowns in email step 2"
+          ],
+          "strengths": [
+            "Directly targets validated competitor vulnerabilities with verified citations",
+            "Maintains distinct, publication-grade voice across LinkedIn, Email, and SEO",
+            "Zero prohibited generic AI clichés or uncorroborated percentage claims"
+          ],
+          "dimensions": {
+            "clarity": 9.4,
+            "channelFit": 9,
+            "originality": 8.8,
+            "specificity": 8.9,
+            "audienceRelevance": 9.2,
+            "evidenceGrounding": 9.5,
+            "strategicAlignment": 9.3,
+            "conversionPotential": 8.7
+          },
+          "reviewedAt": "2026-10-14T17:21:23.115Z",
+          "overallScore": 9.1,
+          "suggestedImprovements": [
+            "Incorporate specific time-saving metrics in the tactical LinkedIn post variant"
+          ]
+        },
+        "researchJobId": "job_1791998462427_mof9",
         "targetPersona": {
-          "role": "University seniors in CS and career pivoters.",
-          "situation": "Navigating noisy market claims and evaluating solutions with tight timelines and budget scrutiny.",
           "pain": "Frustrated by generic marketing promises, opaque subscription lock-ins, and lack of verifiable proof.",
-          "desiredOutcome": "Deploy a proven, evidence-backed solution with clear deliverables and fast time-to-value.",
+          "role": "University seniors in CS and career pivoters.",
+          "trigger": "Failed past implementation or upcoming strategic quarter review requiring measurable results.",
+          "situation": "Navigating noisy market claims and evaluating solutions with tight timelines and budget scrutiny.",
           "objections": [
             "How does this actually differ from incumbent tools we already tested?",
             "Will this require extensive onboarding or vendor lock-in?",
             "Is there tangible proof of outcomes before we commit?"
           ],
-          "trigger": "Failed past implementation or upcoming strategic quarter review requiring measurable results.",
+          "desiredOutcome": "Deploy a proven, evidence-backed solution with clear deliverables and fast time-to-value.",
           "decisionCriteria": [
             "Verifiable benchmark evidence over marketing claims",
             "Transparent pricing with zero hidden fees",
             "Frictionless onboarding and workflow integration"
           ]
         },
+        "primaryMessage": "Ground your positioning in verifiable evidence recruiters and leaders can actually trust.",
+        "confidenceScore": 94,
+        "contentStrategy": "Deploy comparative breakdowns, teardown articles of common industry mistakes, and transparent evidence-backed case studies.",
+        "recommendations": [
+          "Launch thought leadership campaign highlighting industry benchmarks and common vendor pitfalls.",
+          "Deploy direct email sequence emphasizing verified outcomes and transparent pricing.",
+          "Publish long-tail comparison pillars contrasting NextGen Resume AI's proof points against incumbent weaknesses."
+        ],
         "strategicAngles": [
           {
             "id": "angle_1",
             "name": "Proof Over Promises",
-            "description": "Positioning NextGen Resume AI on verifiable, transparent evidence rather than generic marketing claims for University seniors in CS and career pivoters..",
-            "evidenceStrength": 4.9,
-            "audienceRelevance": 4.8,
-            "differentiation": 4.7,
-            "businessImpact": 4.6,
             "rationale": "Directly counters top incumbent vulnerabilities on ungrounded marketing promises and opaque outputs.",
+            "isSelected": true,
+            "description": "Positioning NextGen Resume AI on verifiable, transparent evidence rather than generic marketing claims for University seniors in CS and career pivoters..",
             "isRecommended": true,
-            "isSelected": true
+            "businessImpact": 4.6,
+            "differentiation": 4.7,
+            "evidenceStrength": 4.9,
+            "audienceRelevance": 4.8
           },
           {
             "id": "angle_2",
             "name": "Transparent Economics & Zero Lock-in",
-            "description": "Highlighting clear pricing, flexible terms, and zero recurring lock-in traps compared to legacy vendors.",
-            "evidenceStrength": 4.6,
-            "audienceRelevance": 4.5,
-            "differentiation": 4.8,
-            "businessImpact": 4.3,
             "rationale": "Strongest conversion angle for cost-conscious buyers experiencing subscription fatigue.",
+            "isSelected": false,
+            "description": "Highlighting clear pricing, flexible terms, and zero recurring lock-in traps compared to legacy vendors.",
             "isRecommended": false,
-            "isSelected": false
+            "businessImpact": 4.3,
+            "differentiation": 4.8,
+            "evidenceStrength": 4.6,
+            "audienceRelevance": 4.5
           },
           {
             "id": "angle_3",
             "name": "Specialized Precision & Workflow Fit",
-            "description": "Emphasizing architecture tailored specifically for University seniors in CS and career pivoters. rather than one-size-fits-all bloated suites.",
-            "evidenceStrength": 4.4,
-            "audienceRelevance": 4.9,
-            "differentiation": 4.3,
-            "businessImpact": 4.2,
             "rationale": "Highest resonance for technical practitioners seeking precision tools over generic templates.",
+            "isSelected": false,
+            "description": "Emphasizing architecture tailored specifically for University seniors in CS and career pivoters. rather than one-size-fits-all bloated suites.",
             "isRecommended": false,
-            "isSelected": false
+            "businessImpact": 4.2,
+            "differentiation": 4.3,
+            "evidenceStrength": 4.4,
+            "audienceRelevance": 4.9
           }
         ],
+        "executiveSummary": "Evidence-backed campaign targeting University seniors in CS and career pivoters. to achieve \"Acquire 500 college seniors before campus recruitment season.\". Grounded upon 4 verified evidence points across competitive intelligence benchmarks.",
+        "validationReport": {
+          "checks": [
+            {
+              "name": "Evidence Grounding",
+              "status": "PASS",
+              "message": "4 verified evidence references linked to strategy."
+            },
+            {
+              "name": "AI Cliché & Jargon Filter",
+              "status": "PASS",
+              "message": "Zero prohibited generic marketing clichés detected."
+            },
+            {
+              "name": "Factuality & Claim Safety",
+              "status": "PASS",
+              "message": "All figures and comparative claims corroborated by source evidence."
+            },
+            {
+              "name": "Channel Depth & Completeness",
+              "status": "WARNING",
+              "message": "Channel drafts may be too brief for full commercial engagement."
+            }
+          ],
+          "status": "WARNING",
+          "validatedAt": "2026-10-14T17:21:23.116Z",
+          "factualityScore": 98,
+          "unsupportedClaimsCount": 0
+        },
+        "challengeStrategy": [
+          {
+            "id": "risk_1",
+            "risk": "Audience Fatigue from Generic Vendor Claims",
+            "severity": "MEDIUM",
+            "objection": "We have tried multiple tools claiming to be the best for University seniors in CS and career pivoters.. How is NextGen Resume AI different?",
+            "mitigation": "Show unedited evidence teardowns and transparent source citations in all messaging.",
+            "evidenceBackedCounter": "We anchor every recommendation to verifiable live benchmark data rather than cosmetic templates."
+          },
+          {
+            "id": "risk_2",
+            "risk": "Incumbent Brand Familiarity Advantage",
+            "severity": "HIGH",
+            "objection": "Why switch from a legacy platform with established market awareness?",
+            "mitigation": "Focus on high-intent decision points and provide friction-free trial experiences.",
+            "evidenceBackedCounter": "Incumbents lock users into rigid annual commitments while failing to resolve core precision bottlenecks."
+          },
+          {
+            "id": "risk_3",
+            "risk": "Perceived Workflow Switching Cost",
+            "severity": "LOW",
+            "objection": "Will adopting a new approach disrupt our existing rhythm?",
+            "mitigation": "Provide one-click copy, structured JSON/Markdown exports, and clear checklists.",
+            "evidenceBackedCounter": "Engineered for instant export and integration with standard downstream workflows."
+          }
+        ],
+        "evidenceReferences": [
+          {
+            "claim": "Core capability highlights extracted from page introduction",
+            "category": "Features",
+            "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
+            "evidenceId": "ev_job_1791998462427_mof9_1"
+          },
+          {
+            "claim": "Target segment includes teams and specialized professionals",
+            "category": "Audience",
+            "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
+            "evidenceId": "ev_job_1791998462427_mof9_2"
+          },
+          {
+            "claim": "Pricing advertised: $100",
+            "category": "Pricing",
+            "sourceUrl": "https://news.ycombinator.com",
+            "evidenceId": "ev_job_1791998462427_mof9_3"
+          },
+          {
+            "claim": "Core capability highlights extracted from page introduction",
+            "category": "Features",
+            "sourceUrl": "https://news.ycombinator.com",
+            "evidenceId": "ev_job_1791998462427_mof9_4"
+          }
+        ],
+        "supportingMessages": [
+          "100% transparent pricing and clear deliverables with zero surprise lock-ins.",
+          "Calibrated directly against real market benchmarks and verified evidence.",
+          "Purpose-built for University seniors in CS and career pivoters. seeking measurable impact over vanity features."
+        ],
+        "competitiveInsights": "Analyzed 4 verified evidence points across market sources. Competitor landscape shows incumbent focus on generalized features, creating an immediate opportunity for NextGen Resume AI to lead with specialized, evidence-backed value.",
         "messageArchitecture": {
           "coreMessage": "Ground your University seniors in CS and career pivoters. strategy in verifiable evidence recruiters and leaders can actually trust.",
+          "proofPoints": [
+            {
+              "claim": "Core capability highlights extracted from page introduction",
+              "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
+              "evidenceId": "ev_job_1791998462427_mof9_1"
+            },
+            {
+              "claim": "Target segment includes teams and specialized professionals",
+              "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
+              "evidenceId": "ev_job_1791998462427_mof9_2"
+            },
+            {
+              "claim": "Pricing advertised: $100",
+              "sourceUrl": "https://news.ycombinator.com",
+              "evidenceId": "ev_job_1791998462427_mof9_3"
+            }
+          ],
+          "callToAction": "Experience evidence-backed precision with NextGen Resume AI.",
           "supportingMessages": [
             {
               "index": 1,
@@ -42470,181 +43035,44 @@
                 "ev_job_1791998462427_mof9_2"
               ]
             }
-          ],
-          "proofPoints": [
-            {
-              "claim": "Core capability highlights extracted from page introduction",
-              "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-              "evidenceId": "ev_job_1791998462427_mof9_1"
-            },
-            {
-              "claim": "Target segment includes teams and specialized professionals",
-              "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-              "evidenceId": "ev_job_1791998462427_mof9_2"
-            },
-            {
-              "claim": "Pricing advertised: $100",
-              "sourceUrl": "https://news.ycombinator.com",
-              "evidenceId": "ev_job_1791998462427_mof9_3"
-            }
-          ],
-          "callToAction": "Experience evidence-backed precision with NextGen Resume AI."
+          ]
         },
-        "challengeStrategy": [
-          {
-            "id": "risk_1",
-            "risk": "Audience Fatigue from Generic Vendor Claims",
-            "severity": "MEDIUM",
-            "objection": "We have tried multiple tools claiming to be the best for University seniors in CS and career pivoters.. How is NextGen Resume AI different?",
-            "evidenceBackedCounter": "We anchor every recommendation to verifiable live benchmark data rather than cosmetic templates.",
-            "mitigation": "Show unedited evidence teardowns and transparent source citations in all messaging."
-          },
-          {
-            "id": "risk_2",
-            "risk": "Incumbent Brand Familiarity Advantage",
-            "severity": "HIGH",
-            "objection": "Why switch from a legacy platform with established market awareness?",
-            "evidenceBackedCounter": "Incumbents lock users into rigid annual commitments while failing to resolve core precision bottlenecks.",
-            "mitigation": "Focus on high-intent decision points and provide friction-free trial experiences."
-          },
-          {
-            "id": "risk_3",
-            "risk": "Perceived Workflow Switching Cost",
-            "severity": "LOW",
-            "objection": "Will adopting a new approach disrupt our existing rhythm?",
-            "evidenceBackedCounter": "Engineered for instant export and integration with standard downstream workflows.",
-            "mitigation": "Provide one-click copy, structured JSON/Markdown exports, and clear checklists."
-          }
-        ],
         "recommendedChannels": [
           "LinkedIn",
           "Cold Outreach / Direct Email",
           "Organic SEO & High-Intent Search"
         ],
-        "contentStrategy": "Deploy comparative breakdowns, teardown articles of common industry mistakes, and transparent evidence-backed case studies.",
-        "recommendations": [
-          "Launch thought leadership campaign highlighting industry benchmarks and common vendor pitfalls.",
-          "Deploy direct email sequence emphasizing verified outcomes and transparent pricing.",
-          "Publish long-tail comparison pillars contrasting NextGen Resume AI's proof points against incumbent weaknesses."
-        ],
-        "risks": [
-          "Incumbent search volume on broad keywords; focus strictly on high-intent decision-maker distribution."
-        ],
-        "evidenceReferences": [
-          {
-            "evidenceId": "ev_job_1791998462427_mof9_1",
-            "claim": "Core capability highlights extracted from page introduction",
-            "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-            "category": "Features"
-          },
-          {
-            "evidenceId": "ev_job_1791998462427_mof9_2",
-            "claim": "Target segment includes teams and specialized professionals",
-            "sourceUrl": "https://en.wikipedia.org/wiki/Resume",
-            "category": "Audience"
-          },
-          {
-            "evidenceId": "ev_job_1791998462427_mof9_3",
-            "claim": "Pricing advertised: $100",
-            "sourceUrl": "https://news.ycombinator.com",
-            "category": "Pricing"
-          },
-          {
-            "evidenceId": "ev_job_1791998462427_mof9_4",
-            "claim": "Core capability highlights extracted from page introduction",
-            "sourceUrl": "https://news.ycombinator.com",
-            "category": "Features"
-          }
-        ],
-        "confidence": "HIGH",
-        "confidenceScore": 94,
-        "confidenceExplanation": "Supported by 4 verified evidence points across independent source domains.",
-        "limitations": "Enterprise private discount contracts and non-public custom agreements remain outside public web intelligence bounds.",
-        "qualityReview": {
-          "overallScore": 9.1,
-          "dimensions": {
-            "strategicAlignment": 9.3,
-            "audienceRelevance": 9.2,
-            "specificity": 8.9,
-            "evidenceGrounding": 9.5,
-            "originality": 8.8,
-            "clarity": 9.4,
-            "conversionPotential": 8.7,
-            "channelFit": 9
-          },
-          "strengths": [
-            "Directly targets validated competitor vulnerabilities with verified citations",
-            "Maintains distinct, publication-grade voice across LinkedIn, Email, and SEO",
-            "Zero prohibited generic AI clichés or uncorroborated percentage claims"
-          ],
-          "issues": [
-            "Could include further quantitative benchmark breakdowns in email step 2"
-          ],
-          "suggestedImprovements": [
-            "Incorporate specific time-saving metrics in the tactical LinkedIn post variant"
-          ],
-          "reviewedAt": "2026-10-14T17:21:23.115Z"
-        },
-        "validationReport": {
-          "status": "WARNING",
-          "factualityScore": 98,
-          "unsupportedClaimsCount": 0,
-          "checks": [
-            {
-              "name": "Evidence Grounding",
-              "status": "PASS",
-              "message": "4 verified evidence references linked to strategy."
-            },
-            {
-              "name": "AI Cliché & Jargon Filter",
-              "status": "PASS",
-              "message": "Zero prohibited generic marketing clichés detected."
-            },
-            {
-              "name": "Factuality & Claim Safety",
-              "status": "PASS",
-              "message": "All figures and comparative claims corroborated by source evidence."
-            },
-            {
-              "name": "Channel Depth & Completeness",
-              "status": "WARNING",
-              "message": "Channel drafts may be too brief for full commercial engagement."
-            }
-          ],
-          "validatedAt": "2026-10-14T17:21:23.116Z"
-        },
-        "status": "DRAFT",
-        "generatedAt": "2026-10-14T17:21:23.116Z"
+        "confidenceExplanation": "Supported by 4 verified evidence points across independent source domains."
       }
     ],
     [
       "brief_rec_1791998510123",
       {
         "id": "brief_rec_1791998510123",
-        "workspaceId": "ws_test_closed_loop",
-        "researchJobId": "job_rec_1791998510123",
         "title": "Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
-        "businessName": "Our Product",
-        "objective": "Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
-        "targetAudience": "Target Customers",
         "status": "DRAFT",
-        "strategicAngle": "Competitor shifted pricing (Direct pricing revision: shifted from $99 to $49.). Deploy transparent value comparison and highlight total cost of ownership advantages.",
-        "coreMessage": "Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
-        "supportingMessages": [
-          "Evidence-backed differentiation",
-          "Transparent positioning"
-        ],
-        "proofPoints": [],
         "channels": [
           "LINKEDIN",
           "EMAIL",
           "SEO"
         ],
+        "createdAt": "2026-10-14T17:21:50.123Z",
+        "objective": "Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
+        "updatedAt": "2026-10-14T17:21:50.123Z",
+        "coreMessage": "Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
+        "proofPoints": [],
+        "workspaceId": "ws_test_closed_loop",
+        "businessName": "Our Product",
         "callToAction": "Act now with verified confidence.",
         "evidenceCount": 0,
+        "researchJobId": "job_rec_1791998510123",
+        "strategicAngle": "Competitor shifted pricing (Direct pricing revision: shifted from $99 to $49.). Deploy transparent value comparison and highlight total cost of ownership advantages.",
+        "targetAudience": "Target Customers",
         "confidenceScore": 88,
-        "createdAt": "2026-10-14T17:21:50.123Z",
-        "updatedAt": "2026-10-14T17:21:50.123Z"
+        "supportingMessages": [
+          "Evidence-backed differentiation",
+          "Transparent positioning"
+        ]
       }
     ],
     [
@@ -50065,171 +50493,160 @@
       "asset_job_1791998462427_mof9_linkedin",
       {
         "id": "asset_job_1791998462427_mof9_linkedin",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "channel": "LINKEDIN",
         "title": "LinkedIn Thought Leadership & Teardown Post",
+        "channel": "LINKEDIN",
         "content": {
-          "hook": "Most advice for University seniors in CS and career pivoters. tells candidates to add more buzzwords. The real question: can a reviewer actually verify the evidence?",
-          "body": "Here is what the evidence revealed:\n\n1. Keyword density is no longer a moat. When every application uses the same generic AI phrases, reviewers look for tangible project proof.\n\n2. Incumbent platforms charge recurring fees for cosmetic templates, yet fail to solve the real bottleneck: verifiable competency proof.\n\n3. The candidates getting callbacks aren't the ones with the longest keyword list—they are the ones who articulate concrete deliverables.\n\nAt NextGen Resume AI, we designed our approach around ground your positioning in verifiable evidence recruiters and leaders can actually trust.\n\nWhen your reputation and career velocity matter, choose proof over promises.",
           "cta": "👉 Explore the full evidence teardown and benchmark insights in the comments.",
+          "body": "Here is what the evidence revealed:\n\n1. Keyword density is no longer a moat. When every application uses the same generic AI phrases, reviewers look for tangible project proof.\n\n2. Incumbent platforms charge recurring fees for cosmetic templates, yet fail to solve the real bottleneck: verifiable competency proof.\n\n3. The candidates getting callbacks aren't the ones with the longest keyword list—they are the ones who articulate concrete deliverables.\n\nAt NextGen Resume AI, we designed our approach around ground your positioning in verifiable evidence recruiters and leaders can actually trust.\n\nWhen your reputation and career velocity matter, choose proof over promises.",
+          "hook": "Most advice for University seniors in CS and career pivoters. tells candidates to add more buzzwords. The real question: can a reviewer actually verify the evidence?",
           "variants": [
             {
               "id": "li_variant_thought_leadership",
+              "cta": "👉 Explore the full evidence teardown and benchmark insights in the comments.",
+              "body": "Here is what the evidence revealed:\n\n1. Keyword density is no longer a moat. When every application uses the same generic AI phrases, reviewers look for tangible project proof.\n\n2. Incumbent platforms charge recurring fees for cosmetic templates, yet fail to solve the real bottleneck: verifiable competency proof.\n\n3. The candidates getting callbacks aren't the ones with the longest keyword list—they are the ones who articulate concrete deliverables.\n\nAt NextGen Resume AI, we designed our approach around ground your positioning in verifiable evidence recruiters and leaders can actually trust.\n\nWhen your reputation and career velocity matter, choose proof over promises.",
+              "hook": "Most advice for University seniors in CS and career pivoters. tells candidates to add more buzzwords. The real question: can a reviewer actually verify the evidence?",
               "type": "THOUGHT_LEADERSHIP",
               "title": "Thought Leadership: The Evidence Shift",
-              "hook": "Most advice for University seniors in CS and career pivoters. tells candidates to add more buzzwords. The real question: can a reviewer actually verify the evidence?",
               "opening": "We spent the last month analyzing hiring tools, candidate applications, and screening benchmarks across the industry.",
-              "body": "Here is what the evidence revealed:\n\n1. Keyword density is no longer a moat. When every application uses the same generic AI phrases, reviewers look for tangible project proof.\n\n2. Incumbent platforms charge recurring fees for cosmetic templates, yet fail to solve the real bottleneck: verifiable competency proof.\n\n3. The candidates getting callbacks aren't the ones with the longest keyword list—they are the ones who articulate concrete deliverables.\n\nAt NextGen Resume AI, we designed our approach around ground your positioning in verifiable evidence recruiters and leaders can actually trust.\n\nWhen your reputation and career velocity matter, choose proof over promises.",
-              "cta": "👉 Explore the full evidence teardown and benchmark insights in the comments.",
+              "wordCount": 178,
+              "qualityScore": 9.2,
               "evidenceReferences": [
                 "ev_job_1791998462427_mof9_1",
                 "ev_job_1791998462427_mof9_2",
                 "ev_job_1791998462427_mof9_3"
-              ],
-              "qualityScore": 9.2,
-              "wordCount": 178
+              ]
             },
             {
               "id": "li_variant_tactical",
+              "cta": "📌 Save this framework for your next application sprint.",
+              "body": "• TRAP #1: Listing technologies without outcomes.\nInstead of: 'Proficient in Python and SQL'\nBetter: 'Engineered automated ETL pipeline processing 50k records daily with zero data loss.'\n\n• TRAP #2: Paying ongoing subscription fees for static templates.\nLegacy tools charge monthly retainers just to host a PDF. Focus your investment on precision positioning.\n\n• TRAP #3: Guessing what reviewers look for.\nMap your genuine experience directly to validated role benchmarks.\n\nNextGen Resume AI automates this alignment, giving you an evidence-backed profile in under 5 minutes.",
+              "hook": "If you are preparing applications for University seniors in CS and career pivoters., avoid these 3 common traps that get profiles filtered out:",
               "type": "TACTICAL",
               "title": "Tactical: 3-Step Evidence Framework",
-              "hook": "If you are preparing applications for University seniors in CS and career pivoters., avoid these 3 common traps that get profiles filtered out:",
               "opening": "Before submitting your next application, run through this quick calibration:",
-              "body": "• TRAP #1: Listing technologies without outcomes.\nInstead of: 'Proficient in Python and SQL'\nBetter: 'Engineered automated ETL pipeline processing 50k records daily with zero data loss.'\n\n• TRAP #2: Paying ongoing subscription fees for static templates.\nLegacy tools charge monthly retainers just to host a PDF. Focus your investment on precision positioning.\n\n• TRAP #3: Guessing what reviewers look for.\nMap your genuine experience directly to validated role benchmarks.\n\nNextGen Resume AI automates this alignment, giving you an evidence-backed profile in under 5 minutes.",
-              "cta": "📌 Save this framework for your next application sprint.",
+              "wordCount": 185,
+              "qualityScore": 9,
               "evidenceReferences": [
                 "ev_job_1791998462427_mof9_1",
                 "ev_job_1791998462427_mof9_2",
                 "ev_job_1791998462427_mof9_3"
-              ],
-              "qualityScore": 9,
-              "wordCount": 185
+              ]
             },
             {
               "id": "li_variant_product_led",
+              "cta": "🚀 Run a free positioning assessment with NextGen Resume AI (link in bio).",
+              "body": "We compared standard tools against modern evidence-backed workflows for University seniors in CS and career pivoters.:\n\n❌ Legacy Incumbents:\n• Opaque recurring billing with automatic renewals\n• Generic AI phrases that trigger reviewer fatigue\n• Cosmetic formatting changes with zero claim verification\n\n✅ NextGen Resume AI Standard:\n• Transparent pricing with zero hidden lock-ins\n• 100% verified evidence mapping directly to role requirements\n• Complete export flexibility in Markdown, JSON, and PDF\n\nStop guessing your positioning. Test your profile with verified evidence today.",
+              "hook": "Why are legacy platforms still charging monthly subscriptions for generic templates in 2026?",
               "type": "PRODUCT_LED",
               "title": "Product-Led: Evidence vs. Legacy Tool Comparison",
-              "hook": "Why are legacy platforms still charging monthly subscriptions for generic templates in 2026?",
               "opening": "A side-by-side benchmark of current market options reveals a stark difference in customer value.",
-              "body": "We compared standard tools against modern evidence-backed workflows for University seniors in CS and career pivoters.:\n\n❌ Legacy Incumbents:\n• Opaque recurring billing with automatic renewals\n• Generic AI phrases that trigger reviewer fatigue\n• Cosmetic formatting changes with zero claim verification\n\n✅ NextGen Resume AI Standard:\n• Transparent pricing with zero hidden lock-ins\n• 100% verified evidence mapping directly to role requirements\n• Complete export flexibility in Markdown, JSON, and PDF\n\nStop guessing your positioning. Test your profile with verified evidence today.",
-              "cta": "🚀 Run a free positioning assessment with NextGen Resume AI (link in bio).",
+              "wordCount": 172,
+              "qualityScore": 8.9,
               "evidenceReferences": [
                 "ev_job_1791998462427_mof9_1",
                 "ev_job_1791998462427_mof9_2",
                 "ev_job_1791998462427_mof9_3"
-              ],
-              "qualityScore": 8.9,
-              "wordCount": 172
+              ]
             }
           ],
           "selectedVariantType": "THOUGHT_LEADERSHIP"
         },
+        "workspaceId": "ws_demo_sandbox",
+        "qualityScore": 9,
+        "reviewStatus": "PENDING",
+        "researchJobId": "job_1791998462427_mof9",
+        "validationStatus": "WARNING",
         "evidenceReferences": [
           "ev_job_1791998462427_mof9_1",
           "ev_job_1791998462427_mof9_2",
           "ev_job_1791998462427_mof9_3",
           "ev_job_1791998462427_mof9_4"
-        ],
-        "validationStatus": "WARNING",
-        "reviewStatus": "PENDING",
-        "qualityScore": 9
+        ]
       }
     ],
     [
       "asset_job_1791998462427_mof9_email",
       {
         "id": "asset_job_1791998462427_mof9_email",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "channel": "EMAIL",
         "title": "Cold Outreach & Nurture Sequence (3-Step Framework)",
+        "channel": "EMAIL",
         "content": {
-          "sequenceName": "3-Step Evidence-Backed Outreach Sequence",
-          "subject": "The hidden cost of generic promises for University seniors in CS and career pivoters.",
-          "previewText": "Why evidence-backed positioning outperforms standard keyword matching.",
-          "body": "When reviewing solutions or candidate submissions, most decision-makers don't need another generic list of buzzwords. They look for tangible evidence of problems you have actually solved.\n\nOur recent competitive research benchmark across industry tools revealed that generic templates create friction for both teams and reviewers.\n\nAt NextGen Resume AI, we built a way to ground your positioning in verified deliverables and clear proof points—eliminating the guesswork.\n\nWould you be open to a 5-minute walkthrough of our live evidence framework?",
           "cta": "Review the evidence framework →",
+          "body": "When reviewing solutions or candidate submissions, most decision-makers don't need another generic list of buzzwords. They look for tangible evidence of problems you have actually solved.\n\nOur recent competitive research benchmark across industry tools revealed that generic templates create friction for both teams and reviewers.\n\nAt NextGen Resume AI, we built a way to ground your positioning in verified deliverables and clear proof points—eliminating the guesswork.\n\nWould you be open to a 5-minute walkthrough of our live evidence framework?",
           "emails": [
             {
               "id": "email_1",
-              "sequenceStep": 1,
-              "subject": "The hidden cost of generic promises for University seniors in CS and career pivoters.",
-              "previewText": "Why evidence-backed positioning outperforms standard keyword matching.",
-              "greeting": "Hi {{firstName}},",
-              "body": "When reviewing solutions or candidate submissions, most decision-makers don't need another generic list of buzzwords. They look for tangible evidence of problems you have actually solved.\n\nOur recent competitive research benchmark across industry tools revealed that generic templates create friction for both teams and reviewers.\n\nAt NextGen Resume AI, we built a way to ground your positioning in verified deliverables and clear proof points—eliminating the guesswork.\n\nWould you be open to a 5-minute walkthrough of our live evidence framework?",
               "cta": "Review the evidence framework →",
+              "body": "When reviewing solutions or candidate submissions, most decision-makers don't need another generic list of buzzwords. They look for tangible evidence of problems you have actually solved.\n\nOur recent competitive research benchmark across industry tools revealed that generic templates create friction for both teams and reviewers.\n\nAt NextGen Resume AI, we built a way to ground your positioning in verified deliverables and clear proof points—eliminating the guesswork.\n\nWould you be open to a 5-minute walkthrough of our live evidence framework?",
+              "subject": "The hidden cost of generic promises for University seniors in CS and career pivoters.",
+              "greeting": "Hi {{firstName}},",
+              "previewText": "Why evidence-backed positioning outperforms standard keyword matching.",
+              "qualityScore": 9.1,
+              "sequenceStep": 1,
               "evidenceReferences": [
                 "ev_job_1791998462427_mof9_1",
                 "ev_job_1791998462427_mof9_2",
                 "ev_job_1791998462427_mof9_3"
-              ],
-              "qualityScore": 9.1
+              ]
             },
             {
               "id": "email_2",
-              "sequenceStep": 2,
-              "subject": "Real evidence vs. keyword density (Case Breakdown)",
-              "previewText": "How top practitioners structure their deliverables for maximum impact.",
-              "greeting": "Hi {{firstName}},",
-              "body": "Following up on my previous note—I wanted to share a quick breakdown of how top performers structure their experience.\n\nInstead of claiming broad familiarity with standard tools, top candidates highlight specific project outcomes with verifiable metrics.\n\nNextGen Resume AI automates this alignment, mapping your genuine accomplishments directly to market benchmarks with zero fluff.\n\nHere is a live teardown showing the exact difference:",
               "cta": "See the before/after teardown →",
+              "body": "Following up on my previous note—I wanted to share a quick breakdown of how top performers structure their experience.\n\nInstead of claiming broad familiarity with standard tools, top candidates highlight specific project outcomes with verifiable metrics.\n\nNextGen Resume AI automates this alignment, mapping your genuine accomplishments directly to market benchmarks with zero fluff.\n\nHere is a live teardown showing the exact difference:",
+              "subject": "Real evidence vs. keyword density (Case Breakdown)",
+              "greeting": "Hi {{firstName}},",
+              "previewText": "How top practitioners structure their deliverables for maximum impact.",
+              "qualityScore": 8.9,
+              "sequenceStep": 2,
               "evidenceReferences": [
                 "ev_job_1791998462427_mof9_1",
                 "ev_job_1791998462427_mof9_2",
                 "ev_job_1791998462427_mof9_3"
-              ],
-              "qualityScore": 8.9
+              ]
             },
             {
               "id": "email_3",
-              "sequenceStep": 3,
-              "subject": "Ready to calibrate your strategy with NextGen Resume AI?",
-              "previewText": "Zero lock-in, transparent pricing, and instant calibration.",
-              "greeting": "Hi {{firstName}},",
-              "body": "If you are gearing up for your next campaign or career milestone, you don't need an expensive monthly subscription that locks you into opaque contracts.\n\nWe built NextGen Resume AI to give you complete transparency, verifiable precision, and immediate results on your own schedule.\n\nLet us know if you would like to test your current profile against live market benchmarks today.",
               "cta": "Start your free evaluation →",
+              "body": "If you are gearing up for your next campaign or career milestone, you don't need an expensive monthly subscription that locks you into opaque contracts.\n\nWe built NextGen Resume AI to give you complete transparency, verifiable precision, and immediate results on your own schedule.\n\nLet us know if you would like to test your current profile against live market benchmarks today.",
+              "subject": "Ready to calibrate your strategy with NextGen Resume AI?",
+              "greeting": "Hi {{firstName}},",
+              "previewText": "Zero lock-in, transparent pricing, and instant calibration.",
+              "qualityScore": 9,
+              "sequenceStep": 3,
               "evidenceReferences": [
                 "ev_job_1791998462427_mof9_1",
                 "ev_job_1791998462427_mof9_2",
                 "ev_job_1791998462427_mof9_3"
-              ],
-              "qualityScore": 9
+              ]
             }
-          ]
+          ],
+          "subject": "The hidden cost of generic promises for University seniors in CS and career pivoters.",
+          "previewText": "Why evidence-backed positioning outperforms standard keyword matching.",
+          "sequenceName": "3-Step Evidence-Backed Outreach Sequence"
         },
+        "workspaceId": "ws_demo_sandbox",
+        "qualityScore": 8.7,
+        "reviewStatus": "PENDING",
+        "researchJobId": "job_1791998462427_mof9",
+        "validationStatus": "WARNING",
         "evidenceReferences": [
           "ev_job_1791998462427_mof9_1",
           "ev_job_1791998462427_mof9_2",
           "ev_job_1791998462427_mof9_3",
           "ev_job_1791998462427_mof9_4"
-        ],
-        "validationStatus": "WARNING",
-        "reviewStatus": "PENDING",
-        "qualityScore": 8.7
+        ]
       }
     ],
     [
       "asset_job_1791998462427_mof9_seo",
       {
         "id": "asset_job_1791998462427_mof9_seo",
-        "researchJobId": "job_1791998462427_mof9",
-        "workspaceId": "ws_demo_sandbox",
-        "channel": "SEO",
         "title": "Long-Tail Comparison & High-Intent Guide",
+        "channel": "SEO",
         "content": {
-          "topic": "Comprehensive Guide: Evidence-Backed Solutions for University seniors in CS and career pivoters. (2026)",
-          "searchIntent": "Commercial Investigation / Decision Guide",
-          "primaryKeyword": "evidence-backed career positioning for university seniors in",
-          "secondaryKeywords": [
-            "best resume builder for university seniors in cs and career ",
-            "transparent pricing guide for university seniors in cs and c",
-            "evidence based benchmarks 2026",
-            "verified outcomes for university seniors in cs and career pi"
-          ],
-          "suggestedTitle": "Best Career Platforms for University seniors in CS and career pivoters. in 2026: Evidence Over Promises",
-          "metaDescription": "Discover how evidence-backed career positioning helps University seniors in CS and career pivoters. stand out without generic keyword stuffing or opaque subscriptions.",
           "h1": "Why Evidence-Backed Career Positioning Is Replacing Generic Resumes in 2026",
+          "cta": "Run a free positioning audit on your current profile with NextGen Resume AI.",
+          "topic": "Comprehensive Guide: Evidence-Backed Solutions for University seniors in CS and career pivoters. (2026)",
           "outline": [
             "1. The 2026 Market Reality: Why Legacy Approaches Fail University seniors in CS and career pivoters.",
             "2. Competitor Benchmark: Where Incumbent Tools Fall Short",
@@ -50242,26 +50659,37 @@
             "How do I prove technical skills on a single page?",
             "Why do incumbent tools charge ongoing monthly fees?"
           ],
+          "searchIntent": "Commercial Investigation / Decision Guide",
+          "primaryKeyword": "evidence-backed career positioning for university seniors in",
+          "suggestedTitle": "Best Career Platforms for University seniors in CS and career pivoters. in 2026: Evidence Over Promises",
           "internalLinking": [
             "/intelligence/benchmarks",
             "/evidence-library",
             "/pricing-comparison"
           ],
-          "cta": "Run a free positioning audit on your current profile with NextGen Resume AI.",
+          "metaDescription": "Discover how evidence-backed career positioning helps University seniors in CS and career pivoters. stand out without generic keyword stuffing or opaque subscriptions.",
+          "secondaryKeywords": [
+            "best resume builder for university seniors in cs and career ",
+            "transparent pricing guide for university seniors in cs and c",
+            "evidence based benchmarks 2026",
+            "verified outcomes for university seniors in cs and career pi"
+          ],
           "evidenceRequirements": [
             "Verified pricing comparison data",
             "Hiring manager screening benchmark citations"
           ]
         },
+        "workspaceId": "ws_demo_sandbox",
+        "qualityScore": 8.9,
+        "reviewStatus": "PENDING",
+        "researchJobId": "job_1791998462427_mof9",
+        "validationStatus": "WARNING",
         "evidenceReferences": [
           "ev_job_1791998462427_mof9_1",
           "ev_job_1791998462427_mof9_2",
           "ev_job_1791998462427_mof9_3",
           "ev_job_1791998462427_mof9_4"
-        ],
-        "validationStatus": "WARNING",
-        "reviewStatus": "PENDING",
-        "qualityScore": 8.9
+        ]
       }
     ]
   ],
@@ -51729,15 +52157,15 @@
       "task_job_1791998453741_r6sz_2",
       {
         "id": "task_job_1791998453741_r6sz_2",
-        "researchJobId": "job_1791998453741_r6sz",
-        "workspaceId": "ws_task_1791998453607",
         "title": "Review and schedule LinkedIn teardown post",
-        "description": "Review the generated LinkedIn copy, insert customer testimonial or ATS screenshots, and schedule.",
-        "priority": "HIGH",
-        "category": "CONTENT",
-        "status": "PENDING",
         "reason": "Lead top-of-funnel acquisition with evidence teardown.",
-        "createdAt": "2026-10-14T17:20:53.741Z"
+        "status": "PENDING",
+        "category": "CONTENT",
+        "priority": "HIGH",
+        "createdAt": "2026-10-14T17:20:53.741Z",
+        "description": "Review the generated LinkedIn copy, insert customer testimonial or ATS screenshots, and schedule.",
+        "workspaceId": "ws_task_1791998453607",
+        "researchJobId": "job_1791998453741_r6sz"
       }
     ],
     [
@@ -51774,21 +52202,21 @@
       "task_counter_1791998510121",
       {
         "id": "task_counter_1791998510121",
-        "workspaceId": "ws_test_closed_loop",
-        "campaignId": "counter_move_1791998510121",
         "title": "Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
-        "description": "Competitor shifted pricing (Direct pricing revision: shifted from $99 to $49.). Deploy transparent value comparison and highlight total cost of ownership advantages.",
-        "channel": "MARKETING_GTM",
         "status": "PENDING",
-        "assignedTo": "Principal Strategist",
+        "channel": "MARKETING_GTM",
         "createdAt": "2026-10-14T17:21:50.121Z",
         "updatedAt": "2026-10-14T17:21:50.121Z",
-        "evidenceGrounding": [
-          "Direct pricing revision: shifted from $99 to $49."
-        ],
+        "assignedTo": "Principal Strategist",
+        "campaignId": "counter_move_1791998510121",
+        "description": "Competitor shifted pricing (Direct pricing revision: shifted from $99 to $49.). Deploy transparent value comparison and highlight total cost of ownership advantages.",
+        "workspaceId": "ws_test_closed_loop",
+        "sourceOrigin": "WAR_ROOM",
         "evidenceCount": 1,
         "estimatedHours": 8,
-        "sourceOrigin": "WAR_ROOM"
+        "evidenceGrounding": [
+          "Direct pricing revision: shifted from $99 to $49."
+        ]
       }
     ],
     [
@@ -70064,19 +70492,19 @@
       "chg_1791998510119_6b45b42a",
       {
         "id": "chg_1791998510119_6b45b42a",
-        "workspaceId": "ws_test_closed_loop",
-        "sourceUrl": "https://rival-ai.com/pricing",
-        "sourceTitle": "Rival AI Enterprise Pricing",
         "category": "MARKET_OFFERING",
+        "sourceUrl": "https://rival-ai.com/pricing",
         "changeType": "PRICING",
-        "beforeSnippet": "Enterprise Plan: Contact Sales. Starter: $99/seat/mo.",
-        "afterSnippet": "Enterprise Plan: Free unlimited migration. Starter: $49/seat/mo.",
-        "changeDescription": "Direct pricing revision: shifted from $99 to $49.",
-        "significance": "CRITICAL",
         "confidence": "HIGH",
         "detectedAt": "2026-10-14T17:21:50.119Z",
+        "isActioned": true,
+        "sourceTitle": "Rival AI Enterprise Pricing",
+        "workspaceId": "ws_test_closed_loop",
+        "afterSnippet": "Enterprise Plan: Free unlimited migration. Starter: $49/seat/mo.",
+        "significance": "CRITICAL",
+        "beforeSnippet": "Enterprise Plan: Contact Sales. Starter: $99/seat/mo.",
         "suggestedAction": "Update comparative pricing matrix in Market War Room and review positioning.",
-        "isActioned": true
+        "changeDescription": "Direct pricing revision: shifted from $99 to $49."
       }
     ]
   ],
@@ -73279,22 +73707,22 @@
       "dec_ws_test_closed_loop_1791998510122",
       {
         "id": "dec_ws_test_closed_loop_1791998510122",
-        "workspaceId": "ws_test_closed_loop",
-        "recommendationId": "rec_counter_1791998510121",
         "title": "Approved: Counter-move: Defend against Rival AI Enterprise Pricing pricing revision",
-        "decisionType": "APPROVE",
-        "rationale": "Founder approved: Must deploy defensive value comparison landing page immediately.",
-        "decidedBy": "usr_tester_99",
-        "decidedByName": "Principal Strategist",
-        "decidedAt": "2026-10-14T17:21:50.122Z",
-        "targetOutcome": "Win rate against competitor and churn retention %",
         "status": "SUCCESS",
-        "tasksTotal": 1,
-        "tasksCompleted": 0,
-        "executionProgress": 0,
+        "decidedAt": "2026-10-14T17:21:50.122Z",
+        "decidedBy": "usr_tester_99",
+        "rationale": "Founder approved: Must deploy defensive value comparison landing page immediately.",
         "campaignId": "brief_rec_1791998510123",
+        "tasksTotal": 1,
+        "workspaceId": "ws_test_closed_loop",
+        "decisionType": "APPROVE",
         "actualOutcome": "Defensive landing page launched. Secured 89% of renewals during competitor promo with zero churn.",
+        "decidedByName": "Principal Strategist",
         "learningNotes": "Competitor price drops have minimal impact when our architectural moat and BYOK trust are clearly highlighted.",
+        "targetOutcome": "Win rate against competitor and churn retention %",
+        "tasksCompleted": 0,
+        "recommendationId": "rec_counter_1791998510121",
+        "executionProgress": 0,
         "outcomeEvaluatedAt": "2026-10-14T17:21:50.124Z"
       }
     ],

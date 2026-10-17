@@ -23,6 +23,7 @@ import { UserAccount, UserSession } from './store';
 export class NeonDatabaseAdapter {
   private sql: ReturnType<typeof neon> | null = null;
   private isInitialized = false;
+  private schemaPromise: Promise<void> | null = null;
 
   constructor() {
     const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
@@ -47,8 +48,10 @@ export class NeonDatabaseAdapter {
    */
   public async ensureSchema(): Promise<void> {
     if (!this.sql || this.isInitialized) return;
+    if (this.schemaPromise) return this.schemaPromise;
 
-    try {
+    this.schemaPromise = (async () => {
+      try {
       await this.sql`
         CREATE TABLE IF NOT EXISTS app_users (
           id TEXT PRIMARY KEY,
@@ -248,12 +251,33 @@ export class NeonDatabaseAdapter {
       `;
       await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
 
+      // Ensure missing columns exist on existing tables if created prior to avatar customization
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS display_name TEXT`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS display_name TEXT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+
+      await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
+      await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
+      await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+
       this.isInitialized = true;
       logger.info('[NEON] PostgreSQL schema initialized successfully.');
     } catch (err: any) {
       logger.warn('[NEON] Error initializing PostgreSQL schema:', err.message);
+      this.schemaPromise = null;
     }
-  }
+  })();
+
+  return this.schemaPromise;
+}
 
   /**
    * Loads all persistent user and account records from Neon Postgres into memory.
@@ -293,6 +317,11 @@ export class NeonDatabaseAdapter {
         id: r.id,
         email: r.email,
         name: r.name,
+        displayName: r.display_name || r.name,
+        avatarType: r.avatar_type || 'INITIALS',
+        avatarValue: r.avatar_value || '',
+        avatarUrl: r.avatar_url || '',
+        profileImageUrl: r.profile_image_url || '',
         passwordHash: r.password_hash,
         salt: r.salt,
         resetToken: r.reset_token || undefined,
@@ -344,6 +373,7 @@ export class NeonDatabaseAdapter {
         INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
         VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
+          email = EXCLUDED.email,
           name = EXCLUDED.name,
           display_name = EXCLUDED.display_name,
           avatar_type = EXCLUDED.avatar_type,
@@ -354,18 +384,61 @@ export class NeonDatabaseAdapter {
       `;
 
       await this.sql`
-        INSERT INTO app_user_accounts (email, id, name, password_hash, salt, reset_token, reset_token_expires, created_at, updated_at)
-        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
+        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, created_at, updated_at)
+        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || 'INITIALS'}, ${account.avatarValue || user.avatarValue || ''}, ${account.avatarUrl || user.avatarUrl || ''}, ${account.profileImageUrl || user.profileImageUrl || ''}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
         ON CONFLICT (email) DO UPDATE SET
           password_hash = EXCLUDED.password_hash,
           salt = EXCLUDED.salt,
           reset_token = EXCLUDED.reset_token,
           reset_token_expires = EXCLUDED.reset_token_expires,
           name = EXCLUDED.name,
+          display_name = EXCLUDED.display_name,
+          avatar_type = EXCLUDED.avatar_type,
+          avatar_value = EXCLUDED.avatar_value,
+          avatar_url = EXCLUDED.avatar_url,
+          profile_image_url = EXCLUDED.profile_image_url,
           updated_at = NOW()
       `;
     } catch (err: any) {
       logger.warn('[NEON] Failed to save user and account to Postgres:', err.message);
+    }
+  }
+
+  /**
+   * Persists user updates directly to Neon Postgres.
+   */
+  public async saveUser(user: User): Promise<void> {
+    if (!this.sql) return;
+
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        ON CONFLICT (id) DO UPDATE SET
+          email = EXCLUDED.email,
+          name = EXCLUDED.name,
+          display_name = EXCLUDED.display_name,
+          avatar_type = EXCLUDED.avatar_type,
+          avatar_value = EXCLUDED.avatar_value,
+          avatar_url = EXCLUDED.avatar_url,
+          profile_image_url = EXCLUDED.profile_image_url,
+          updated_at = NOW()
+      `;
+
+      await this.sql`
+        UPDATE app_user_accounts
+        SET name = ${user.name},
+            display_name = ${user.displayName || user.name},
+            avatar_type = ${user.avatarType || 'INITIALS'},
+            avatar_value = ${user.avatarValue || ''},
+            avatar_url = ${user.avatarUrl || ''},
+            profile_image_url = ${user.profileImageUrl || ''},
+            updated_at = NOW()
+        WHERE LOWER(TRIM(email)) = ${user.email.toLowerCase().trim()} OR id = ${user.id}
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save user to Postgres:', err.message);
     }
   }
 
@@ -470,6 +543,11 @@ export class NeonDatabaseAdapter {
         id: accRow.id,
         email: accRow.email,
         name: accRow.name,
+        displayName: accRow.display_name || accRow.name,
+        avatarType: accRow.avatar_type || 'INITIALS',
+        avatarValue: accRow.avatar_value || '',
+        avatarUrl: accRow.avatar_url || '',
+        profileImageUrl: accRow.profile_image_url || '',
         passwordHash: accRow.password_hash,
         salt: accRow.salt,
         resetToken: accRow.reset_token || undefined,
@@ -488,11 +566,11 @@ export class NeonDatabaseAdapter {
           id: uRow.id,
           email: uRow.email,
           name: uRow.name,
-          displayName: uRow.display_name,
-          avatarType: uRow.avatar_type || 'INITIALS',
-          avatarValue: uRow.avatar_value,
-          avatarUrl: uRow.avatar_url || '',
-          profileImageUrl: uRow.profile_image_url || '',
+          displayName: uRow.display_name || account.displayName || uRow.name,
+          avatarType: uRow.avatar_type || account.avatarType || 'INITIALS',
+          avatarValue: uRow.avatar_value || account.avatarValue || '',
+          avatarUrl: uRow.avatar_url || account.avatarUrl || '',
+          profileImageUrl: uRow.profile_image_url || account.profileImageUrl || '',
           createdAt: new Date(uRow.created_at).toISOString(),
           updatedAt: new Date(uRow.updated_at).toISOString(),
         };
@@ -520,6 +598,11 @@ export class NeonDatabaseAdapter {
         id: accRow.id,
         email: accRow.email,
         name: accRow.name,
+        displayName: accRow.display_name || accRow.name,
+        avatarType: accRow.avatar_type || 'INITIALS',
+        avatarValue: accRow.avatar_value || '',
+        avatarUrl: accRow.avatar_url || '',
+        profileImageUrl: accRow.profile_image_url || '',
         passwordHash: accRow.password_hash,
         salt: accRow.salt,
         resetToken: accRow.reset_token || undefined,
@@ -538,11 +621,11 @@ export class NeonDatabaseAdapter {
           id: uRow.id,
           email: uRow.email,
           name: uRow.name,
-          displayName: uRow.display_name,
-          avatarType: uRow.avatar_type || 'INITIALS',
-          avatarValue: uRow.avatar_value,
-          avatarUrl: uRow.avatar_url || '',
-          profileImageUrl: uRow.profile_image_url || '',
+          displayName: uRow.display_name || account.displayName || uRow.name,
+          avatarType: uRow.avatar_type || account.avatarType || 'INITIALS',
+          avatarValue: uRow.avatar_value || account.avatarValue || '',
+          avatarUrl: uRow.avatar_url || account.avatarUrl || '',
+          profileImageUrl: uRow.profile_image_url || account.profileImageUrl || '',
           createdAt: new Date(uRow.created_at).toISOString(),
           updatedAt: new Date(uRow.updated_at).toISOString(),
         };

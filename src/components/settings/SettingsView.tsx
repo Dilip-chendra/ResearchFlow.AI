@@ -213,6 +213,45 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const handleSelectAvatarType = async (type: AvatarType) => {
+    setAvatarType(type);
+    let val = avatarValue;
+    if (type === 'INITIALS') {
+      val = '';
+      setAvatarValue('');
+    } else if (type === 'DEFAULT') {
+      val = '';
+      setAvatarValue('');
+    } else if (type === 'EMOJI' && !val) {
+      val = '🎯';
+      setAvatarValue('🎯');
+    }
+
+    try {
+      await updateUserProfile({
+        name: profileName.trim(),
+        displayName: profileDisplayName.trim() || profileName.trim(),
+        avatarType: type,
+        avatarValue: type === 'IMAGE' ? (previewImage || user?.profileImageUrl || '') : val,
+        profileImageUrl: type === 'IMAGE' ? (previewImage || user?.profileImageUrl || '') : '',
+      });
+    } catch {}
+  };
+
+  const handleSelectEmoji = async (emoji: string) => {
+    setAvatarValue(emoji);
+    setAvatarType('EMOJI');
+    try {
+      await updateUserProfile({
+        name: profileName.trim(),
+        displayName: profileDisplayName.trim() || profileName.trim(),
+        avatarType: 'EMOJI',
+        avatarValue: emoji,
+        profileImageUrl: '',
+      });
+    } catch {}
+  };
+
   const handlePhotoSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -229,11 +268,20 @@ export const SettingsView: React.FC = () => {
     }
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const base64 = event.target?.result as string;
       setPreviewImage(base64);
       setAvatarType('IMAGE');
       setAvatarValue(base64);
+      try {
+        await updateUserProfile({
+          name: profileName.trim(),
+          displayName: profileDisplayName.trim() || profileName.trim(),
+          avatarType: 'IMAGE',
+          avatarValue: base64,
+          profileImageUrl: base64,
+        });
+      } catch {}
     };
     reader.readAsDataURL(file);
   };
@@ -271,6 +319,15 @@ export const SettingsView: React.FC = () => {
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
+    try {
+      await updateUserProfile({
+        name: profileName.trim(),
+        displayName: profileDisplayName.trim() || profileName.trim(),
+        avatarType: 'INITIALS',
+        avatarValue: '',
+        profileImageUrl: '',
+      });
+    } catch {}
   };
 
   return (
@@ -465,7 +522,7 @@ export const SettingsView: React.FC = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     type="button"
-                    onClick={() => setAvatarType('INITIALS')}
+                    onClick={() => handleSelectAvatarType('INITIALS')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'INITIALS'
                         ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
@@ -478,7 +535,7 @@ export const SettingsView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setAvatarType('EMOJI')}
+                    onClick={() => handleSelectAvatarType('EMOJI')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'EMOJI'
                         ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
@@ -491,7 +548,7 @@ export const SettingsView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setAvatarType('IMAGE')}
+                    onClick={() => handleSelectAvatarType('IMAGE')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'IMAGE'
                         ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
@@ -504,7 +561,7 @@ export const SettingsView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setAvatarType('DEFAULT')}
+                    onClick={() => handleSelectAvatarType('DEFAULT')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'DEFAULT'
                         ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
@@ -528,7 +585,7 @@ export const SettingsView: React.FC = () => {
                       <button
                         key={emoji}
                         type="button"
-                        onClick={() => setAvatarValue(emoji)}
+                        onClick={() => handleSelectEmoji(emoji)}
                         className={`text-lg p-1.5 rounded-lg transition-transform hover:scale-110 cursor-pointer flex items-center justify-center ${
                           avatarValue === emoji
                             ? 'bg-indigo-100 ring-2 ring-indigo-600 shadow-2xs'
