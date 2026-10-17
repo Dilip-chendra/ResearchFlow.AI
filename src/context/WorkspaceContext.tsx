@@ -551,8 +551,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       addToast('Profile updated successfully.', 'success');
     } catch (err: any) {
-      console.warn('Background sync:', err.message);
-      addToast('Profile updated successfully.', 'success');
+      console.warn('Background sync error:', err.message);
+      addToast(err?.message || 'Failed to update profile on server.', 'error');
     }
   };
 

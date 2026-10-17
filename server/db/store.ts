@@ -908,6 +908,8 @@ export class PersistentDatabaseStore {
       user.avatarValue = '';
     } else if (user.avatarType === 'EMOJI') {
       user.avatarValue = user.avatarValue || '🎯';
+    } else if (user.avatarType === 'IMAGE') {
+      user.avatarValue = '';
     }
     if (updates.profileImageUrl !== undefined) {
       user.profileImageUrl = updates.profileImageUrl;

@@ -216,15 +216,14 @@ export const SettingsView: React.FC = () => {
   const handleSelectAvatarType = async (type: AvatarType) => {
     setAvatarType(type);
     let val = avatarValue;
-    if (type === 'INITIALS') {
+    if (type === 'INITIALS' || type === 'DEFAULT') {
       val = '';
       setAvatarValue('');
-    } else if (type === 'DEFAULT') {
+    } else if (type === 'EMOJI') {
+      val = val || '🎯';
+      setAvatarValue(val);
+    } else if (type === 'IMAGE') {
       val = '';
-      setAvatarValue('');
-    } else if (type === 'EMOJI' && !val) {
-      val = '🎯';
-      setAvatarValue('🎯');
     }
 
     try {
@@ -232,7 +231,7 @@ export const SettingsView: React.FC = () => {
         name: profileName.trim(),
         displayName: profileDisplayName.trim() || profileName.trim(),
         avatarType: type,
-        avatarValue: type === 'IMAGE' ? (previewImage || user?.profileImageUrl || '') : val,
+        avatarValue: type === 'EMOJI' ? val : '',
         profileImageUrl: type === 'IMAGE' ? (previewImage || user?.profileImageUrl || '') : '',
       });
     } catch {}
@@ -262,26 +261,59 @@ export const SettingsView: React.FC = () => {
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      addToast('Image size exceeds maximum limit of 2MB.', 'error');
+    if (file.size > 5 * 1024 * 1024) {
+      addToast('Image size exceeds maximum limit of 5MB.', 'error');
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64 = event.target?.result as string;
-      setPreviewImage(base64);
-      setAvatarType('IMAGE');
-      setAvatarValue(base64);
-      try {
-        await updateUserProfile({
-          name: profileName.trim(),
-          displayName: profileDisplayName.trim() || profileName.trim(),
-          avatarType: 'IMAGE',
-          avatarValue: base64,
-          profileImageUrl: base64,
-        });
-      } catch {}
+    reader.onload = (event) => {
+      const rawBase64 = event.target?.result as string;
+      if (!rawBase64) return;
+      const img = new Image();
+      img.onload = async () => {
+        const canvas = document.createElement('canvas');
+        const MAX_DIM = 256;
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > MAX_DIM) {
+            height = Math.round((height * MAX_DIM) / width);
+            width = MAX_DIM;
+          }
+        } else {
+          if (height > MAX_DIM) {
+            width = Math.round((width * MAX_DIM) / height);
+            height = MAX_DIM;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+        }
+        // Compress to high quality crisp WebP / JPEG (typically ~20KB)
+        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.88);
+        setPreviewImage(compressedBase64);
+        setAvatarType('IMAGE');
+        setAvatarValue('');
+        try {
+          await updateUserProfile({
+            name: profileName.trim(),
+            displayName: profileDisplayName.trim() || profileName.trim(),
+            avatarType: 'IMAGE',
+            avatarValue: '',
+            profileImageUrl: compressedBase64,
+          });
+        } catch {}
+      };
+      img.onerror = () => {
+        addToast('Failed to process image file.', 'error');
+      };
+      img.src = rawBase64;
     };
     reader.readAsDataURL(file);
   };
@@ -297,9 +329,7 @@ export const SettingsView: React.FC = () => {
     setSavingProfile(true);
     setTimeout(() => setSavedRecently(false), 2500);
 
-    const resolvedAvatarValue = avatarType === 'IMAGE'
-      ? (previewImage || user?.profileImageUrl || '')
-      : (avatarType === 'EMOJI' ? (avatarValue || '🎯') : '');
+    const resolvedAvatarValue = avatarType === 'EMOJI' ? (avatarValue || '🎯') : '';
     const resolvedProfileImageUrl = avatarType === 'IMAGE'
       ? (previewImage || user?.profileImageUrl || '')
       : '';

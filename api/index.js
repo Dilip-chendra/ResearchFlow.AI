@@ -1793,6 +1793,8 @@ var init_store = __esm({
           user.avatarValue = "";
         } else if (user.avatarType === "EMOJI") {
           user.avatarValue = user.avatarValue || "\u{1F3AF}";
+        } else if (user.avatarType === "IMAGE") {
+          user.avatarValue = "";
         }
         if (updates.profileImageUrl !== void 0) {
           user.profileImageUrl = updates.profileImageUrl;

@@ -209,11 +209,11 @@
         "name": "Dilipchendra",
         "displayName": "Dilipchendra",
         "avatarType": "IMAGE",
-        "avatarValue": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-        "avatarUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-        "profileImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "avatarValue": "",
+        "avatarUrl": "data:image/jpeg;base64,dGVzdF9jb21wcmVzc2VkX2pwZWdfYXZhdGFyX2J5dGVzX2hlcmVfMTIzNDU=",
+        "profileImageUrl": "data:image/jpeg;base64,dGVzdF9jb21wcmVzc2VkX2pwZWdfYXZhdGFyX2J5dGVzX2hlcmVfMTIzNDU=",
         "createdAt": "2026-08-31T08:44:31.021Z",
-        "updatedAt": "2026-10-17T06:00:33.157Z"
+        "updatedAt": "2026-10-17T06:22:30.070Z"
       }
     ],
     [
@@ -2342,13 +2342,13 @@
         "name": "Dilipchendra",
         "displayName": "Dilipchendra",
         "avatarType": "IMAGE",
-        "avatarValue": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-        "avatarUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-        "profileImageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "avatarValue": "",
+        "avatarUrl": "data:image/jpeg;base64,dGVzdF9jb21wcmVzc2VkX2pwZWdfYXZhdGFyX2J5dGVzX2hlcmVfMTIzNDU=",
+        "profileImageUrl": "data:image/jpeg;base64,dGVzdF9jb21wcmVzc2VkX2pwZWdfYXZhdGFyX2J5dGVzX2hlcmVfMTIzNDU=",
         "passwordHash": "1bbbc30dc0b16614ccd6afcfd37a62f940348282fad139cd6d276457934dcfd809feca8a228b46a8d01f0ba1cd13c43ed8f04ceadecb26bd13a619c3ac2ab7ce",
         "salt": "954d8ec785f570f16328e4d50b6d8a4a",
         "createdAt": "2026-08-31T08:44:31.021Z",
-        "updatedAt": "2026-10-17T06:00:33.157Z"
+        "updatedAt": "2026-10-17T06:22:30.070Z"
       }
     ],
     [
@@ -6347,10 +6347,10 @@
         "role": "OWNER",
         "title": "Founder & CEO",
         "department": "Leadership",
-        "avatarUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "avatarUrl": "data:image/jpeg;base64,dGVzdF9jb21wcmVzc2VkX2pwZWdfYXZhdGFyX2J5dGVzX2hlcmVfMTIzNDU=",
         "joinedAt": "2026-08-31T08:44:31.022Z",
         "avatarType": "IMAGE",
-        "avatarValue": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        "avatarValue": ""
       }
     ],
     [
