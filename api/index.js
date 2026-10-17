@@ -318,9 +318,9 @@ var init_neonAdapter = __esm({
             id: r.id,
             email: r.email,
             name: r.name,
-            displayName: r.display_name,
+            displayName: r.display_name || r.name,
             avatarType: r.avatar_type || "INITIALS",
-            avatarValue: r.avatar_value,
+            avatarValue: r.avatar_value || "",
             avatarUrl: r.avatar_url || "",
             profileImageUrl: r.profile_image_url || "",
             createdAt: new Date(r.created_at).toISOString(),
@@ -1791,10 +1791,15 @@ var init_store = __esm({
           user.avatarValue = this.computeInitials(user.name || user.displayName);
         } else if (user.avatarType === "DEFAULT") {
           user.avatarValue = "";
+        } else if (user.avatarType === "EMOJI") {
+          user.avatarValue = user.avatarValue || "\u{1F3AF}";
         }
         if (updates.profileImageUrl !== void 0) {
           user.profileImageUrl = updates.profileImageUrl;
           user.avatarUrl = updates.profileImageUrl;
+        } else if (user.avatarType !== "IMAGE") {
+          user.profileImageUrl = "";
+          user.avatarUrl = "";
         }
         user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.users.set(user.id, user);
@@ -1956,9 +1961,9 @@ var init_store = __esm({
         const name = user?.name || "";
         const displayName = user?.displayName || name;
         const avatarType = user?.avatarType || "INITIALS";
-        const avatarValue = user?.avatarValue || "";
-        const avatarUrl = user?.avatarUrl || "";
-        const profileImageUrl = user?.profileImageUrl || "";
+        const avatarValue = avatarType === "EMOJI" ? user?.avatarValue || "\u{1F3AF}" : avatarType === "INITIALS" ? user?.avatarValue || this.computeInitials(name || displayName) : "";
+        const avatarUrl = user?.avatarUrl?.startsWith("data:") ? "" : user?.avatarUrl || "";
+        const profileImageUrl = user?.profileImageUrl?.startsWith("data:") ? "" : user?.profileImageUrl || "";
         const secret = process.env.JWT_SECRET || "researchflow_development_secret_key_2026";
         const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1e3;
         const payload = JSON.stringify({
@@ -1984,7 +1989,7 @@ var init_store = __esm({
         };
         this.sessions.set(token, session);
         this.saveToDiskSync();
-        logger.info(`[AUTH] Session created for user ${userId} (${this.maskEmail(email)})`);
+        logger.info(`[AUTH] Session created for user ${userId} (${this.maskEmail(email)}) [type: ${avatarType}]`);
         return token;
       }
       getSessionUser(token) {
@@ -2019,12 +2024,18 @@ var init_store = __esm({
               return null;
             }
             let user = this.getUser(payload.uid);
-            if (user && payload.avatarType && user.avatarType === "INITIALS" && payload.avatarType !== "INITIALS") {
-              user.avatarType = payload.avatarType;
-              user.avatarValue = payload.avatarValue !== void 0 ? payload.avatarValue : user.avatarValue;
-              user.displayName = payload.displayName || user.displayName;
-              user.profileImageUrl = payload.profileImageUrl || user.profileImageUrl;
-              user.avatarUrl = payload.avatarUrl || user.avatarUrl;
+            if (user) {
+              if (payload.displayName) user.displayName = payload.displayName;
+              if (payload.name) user.name = payload.name;
+              if (payload.avatarType && payload.avatarType !== "IMAGE") {
+                user.avatarType = payload.avatarType;
+                user.avatarValue = payload.avatarValue !== void 0 ? payload.avatarValue : user.avatarValue;
+                if (payload.avatarType === "INITIALS" && !user.avatarValue) {
+                  user.avatarValue = this.computeInitials(user.name || user.displayName);
+                }
+              } else if (payload.avatarType === "IMAGE") {
+                user.avatarType = "IMAGE";
+              }
               this.users.set(user.id, user);
             }
             if (!user) {

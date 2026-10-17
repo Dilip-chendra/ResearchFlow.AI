@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, AvatarType } from '../../types';
 import { User as UserIcon } from 'lucide-react';
 
@@ -113,6 +113,10 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   const avatarType = explicitAvatarType || user?.avatarType;
   const avatarValue = explicitAvatarValue || user?.avatarValue;
   const rawImageUrl = explicitProfileImageUrl || explicitAvatarUrl || user?.profileImageUrl || user?.avatarUrl;
+
+  useEffect(() => {
+    setImageError(false);
+  }, [rawImageUrl]);
 
   // Filter out legacy identical unsplash placeholder
   const isLegacyUnsplash = rawImageUrl?.includes('images.unsplash.com/photo-1534528741775-53994a69daeb');

@@ -250,33 +250,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const data = await api.getMe();
       if (data.user) {
-        let resolvedUser = data.user;
+        const resolvedUser: User = { ...data.user };
         try {
           const cachedRaw = localStorage.getItem('rf_user');
           if (cachedRaw) {
             const cachedUser: User = JSON.parse(cachedRaw);
-            if (
-              cachedUser &&
-              cachedUser.id === data.user.id &&
-              cachedUser.avatarType &&
-              cachedUser.avatarType !== 'INITIALS' &&
-              data.user.avatarType === 'INITIALS'
-            ) {
-              resolvedUser = {
-                ...data.user,
-                avatarType: cachedUser.avatarType,
-                avatarValue: cachedUser.avatarValue,
-                avatarUrl: cachedUser.avatarUrl || data.user.avatarUrl,
-                profileImageUrl: cachedUser.profileImageUrl || data.user.profileImageUrl,
-                displayName: cachedUser.displayName || data.user.displayName,
-              };
-              // Heal server in background
-              api.updateProfile({
-                avatarType: cachedUser.avatarType,
-                avatarValue: cachedUser.avatarValue,
-                displayName: cachedUser.displayName,
-                profileImageUrl: cachedUser.profileImageUrl,
-              }).catch(() => {});
+            if (cachedUser && cachedUser.id === data.user.id) {
+              if (data.user.avatarType === 'IMAGE' && (!data.user.profileImageUrl || data.user.profileImageUrl.length === 0) && cachedUser.profileImageUrl) {
+                resolvedUser.profileImageUrl = cachedUser.profileImageUrl;
+                resolvedUser.avatarUrl = cachedUser.avatarUrl || cachedUser.profileImageUrl;
+                resolvedUser.avatarValue = cachedUser.avatarValue || cachedUser.profileImageUrl;
+              }
             }
           }
         } catch {}
@@ -284,7 +268,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setUser(resolvedUser);
         try {
           localStorage.setItem('rf_user', JSON.stringify(resolvedUser));
-        } catch {}
+        } catch {
+          try {
+            const safeResolved = {
+              ...resolvedUser,
+              avatarValue: resolvedUser.avatarType === 'EMOJI' ? resolvedUser.avatarValue : '',
+              avatarUrl: '',
+              profileImageUrl: '',
+            };
+            localStorage.setItem('rf_user', JSON.stringify(safeResolved));
+          } catch {}
+        }
         setIsAuthenticated(true);
         setWorkspaces(data.workspaces || []);
         if (data.workspaces && data.workspaces.length > 0) {
@@ -496,6 +490,19 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setUser(updatedUser);
     try {
       localStorage.setItem('rf_user', JSON.stringify(updatedUser));
+    } catch {
+      try {
+        const safeOptimistic = {
+          ...updatedUser,
+          avatarValue: updatedUser.avatarType === 'EMOJI' ? updatedUser.avatarValue : '',
+          avatarUrl: '',
+          profileImageUrl: '',
+        };
+        localStorage.setItem('rf_user', JSON.stringify(safeOptimistic));
+      } catch {}
+    }
+
+    try {
       if (updatedUser.email) {
         const existing = getClientAccountBackup(updatedUser.email);
         if (existing) {
@@ -504,9 +511,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             name: updatedUser.name,
             displayName: updatedUser.displayName,
             avatarType: updatedUser.avatarType,
-            avatarValue: updatedUser.avatarValue,
-            avatarUrl: updatedUser.avatarUrl,
-            profileImageUrl: updatedUser.profileImageUrl,
+            avatarValue: updatedUser.avatarType === 'EMOJI' ? updatedUser.avatarValue : '',
+            avatarUrl: '',
+            profileImageUrl: '',
             updatedAt: new Date().toISOString(),
           });
         }
@@ -520,10 +527,27 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setAuthToken(res.token);
       }
       if (res.user) {
-        setUser(res.user);
+        const finalUser: User = {
+          ...res.user,
+          avatarType: res.user.avatarType || updatedUser.avatarType,
+          avatarValue: res.user.avatarValue || updatedUser.avatarValue,
+          profileImageUrl: res.user.profileImageUrl || updatedUser.profileImageUrl,
+          avatarUrl: res.user.avatarUrl || updatedUser.avatarUrl,
+        };
+        setUser(finalUser);
         try {
-          localStorage.setItem('rf_user', JSON.stringify(res.user));
-        } catch {}
+          localStorage.setItem('rf_user', JSON.stringify(finalUser));
+        } catch {
+          try {
+            const safeFinal = {
+              ...finalUser,
+              avatarValue: finalUser.avatarType === 'EMOJI' ? finalUser.avatarValue : '',
+              avatarUrl: '',
+              profileImageUrl: '',
+            };
+            localStorage.setItem('rf_user', JSON.stringify(safeFinal));
+          } catch {}
+        }
       }
       addToast('Profile updated successfully.', 'success');
     } catch (err: any) {

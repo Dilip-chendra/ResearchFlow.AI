@@ -297,13 +297,20 @@ export const SettingsView: React.FC = () => {
     setSavingProfile(true);
     setTimeout(() => setSavedRecently(false), 2500);
 
+    const resolvedAvatarValue = avatarType === 'IMAGE'
+      ? (previewImage || user?.profileImageUrl || '')
+      : (avatarType === 'EMOJI' ? (avatarValue || '🎯') : '');
+    const resolvedProfileImageUrl = avatarType === 'IMAGE'
+      ? (previewImage || user?.profileImageUrl || '')
+      : '';
+
     try {
       await updateUserProfile({
         name: profileName.trim(),
         displayName: profileDisplayName.trim() || profileName.trim(),
         avatarType,
-        avatarValue: avatarType === 'IMAGE' ? (previewImage || user?.profileImageUrl || '') : avatarValue,
-        profileImageUrl: avatarType === 'IMAGE' ? (previewImage || user?.profileImageUrl || '') : '',
+        avatarValue: resolvedAvatarValue,
+        profileImageUrl: resolvedProfileImageUrl,
       });
     } catch (err: any) {
       // Error handled in context
