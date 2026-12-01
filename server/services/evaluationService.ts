@@ -325,9 +325,13 @@ export const evaluationService = {
 
   async runAllTestCases(workspaceId = 'ws_default_prod'): Promise<EvaluationRun[]> {
     const results: EvaluationRun[] = [];
-    for (const tc of EVALUATION_TEST_CASES) {
-      const res = await this.runSingleTestCase(tc.code, workspaceId);
-      results.push(res);
+    const batchSize = 4;
+    for (let i = 0; i < EVALUATION_TEST_CASES.length; i += batchSize) {
+      const batch = EVALUATION_TEST_CASES.slice(i, i + batchSize);
+      const batchResults = await Promise.all(
+        batch.map(tc => this.runSingleTestCase(tc.code, workspaceId))
+      );
+      results.push(...batchResults);
     }
     return results;
   },

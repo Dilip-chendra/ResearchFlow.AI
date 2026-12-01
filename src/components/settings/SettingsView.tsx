@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { api } from '../../lib/api';
 import { UserAvatar } from '../common/UserAvatar';
 import {
   BookOpen,
@@ -101,14 +102,11 @@ export const SettingsView: React.FC = () => {
   const fetchAIHealth = async () => {
     setLoadingHealth(true);
     try {
-      const res = await fetch('/api/ai/health');
-      if (res.ok) {
-        const data: AIHealthStatus = await res.json();
-        setAiHealth(data);
-        setTestModeEnabled(data.testMode?.failureInjectionEnabled || false);
-        if (data.testMode?.simulatedFailureType) {
-          setSimulatedFailure(data.testMode.simulatedFailureType);
-        }
+      const data: AIHealthStatus = await api.getAiHealth();
+      setAiHealth(data);
+      setTestModeEnabled(data.testMode?.failureInjectionEnabled || false);
+      if (data.testMode?.simulatedFailureType) {
+        setSimulatedFailure(data.testMode.simulatedFailureType);
       }
     } catch (err) {
       console.error('Failed to fetch AI health:', err);
@@ -119,14 +117,13 @@ export const SettingsView: React.FC = () => {
 
   useEffect(() => {
     fetchAIHealth();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const handleSyncCatalog = async () => {
     setSyncingCatalog(true);
     setActionNotice(null);
     try {
-      const res = await fetch('/api/ai/sync-catalog', { method: 'POST' });
-      const data = await res.json();
+      const data = await api.syncAiCatalog();
       if (data.success) {
         setActionNotice(`Successfully synced OpenRouter catalog (${data.count} free models registered).`);
         await fetchAIHealth();
@@ -144,15 +141,9 @@ export const SettingsView: React.FC = () => {
     setUpdatingMode(true);
     setActionNotice(null);
     try {
-      const res = await fetch('/api/ai/routing-mode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode }),
-      });
-      if (res.ok) {
-        setActionNotice(`Routing mode updated to ${mode}.`);
-        await fetchAIHealth();
-      }
+      await api.setAiRoutingMode(mode);
+      setActionNotice(`Routing mode updated to ${mode}.`);
+      await fetchAIHealth();
     } catch (err: any) {
       setActionNotice(`Failed to update mode: ${err.message}`);
     } finally {
@@ -163,16 +154,10 @@ export const SettingsView: React.FC = () => {
   const handleToggleTestMode = async (enabled: boolean, failureType = simulatedFailure) => {
     setActionNotice(null);
     try {
-      const res = await fetch('/api/ai/test-mode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled, failureType }),
-      });
-      if (res.ok) {
-        setTestModeEnabled(enabled);
-        setActionNotice(`Failure simulation ${enabled ? `ENABLED (${failureType})` : 'DISABLED'}.`);
-        await fetchAIHealth();
-      }
+      await api.setAiTestMode(enabled, failureType);
+      setTestModeEnabled(enabled);
+      setActionNotice(`Failure simulation ${enabled ? `ENABLED (${failureType})` : 'DISABLED'}.`);
+      await fetchAIHealth();
     } catch (err: any) {
       setActionNotice(`Failed to toggle simulation: ${err.message}`);
     }
@@ -181,15 +166,9 @@ export const SettingsView: React.FC = () => {
   const handleResetHealth = async (modelId?: string) => {
     setActionNotice(null);
     try {
-      const res = await fetch('/api/ai/reset-health', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modelId }),
-      });
-      if (res.ok) {
-        setActionNotice('Quarantine and health counters successfully reset.');
-        await fetchAIHealth();
-      }
+      await api.resetAiHealth(modelId);
+      setActionNotice('Quarantine and health counters successfully reset.');
+      await fetchAIHealth();
     } catch (err: any) {
       setActionNotice(`Reset error: ${err.message}`);
     }
@@ -199,12 +178,7 @@ export const SettingsView: React.FC = () => {
     setPinging(true);
     setPingResult(null);
     try {
-      const res = await fetch('/api/ai/ping', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider }),
-      });
-      const data = await res.json();
+      const data = await api.pingAi(provider);
       setPingResult(data);
     } catch (err: any) {
       setPingResult({ healthy: false, latencyMs: 0, error: err.message });

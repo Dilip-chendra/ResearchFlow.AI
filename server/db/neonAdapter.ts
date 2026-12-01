@@ -24,6 +24,7 @@ export class NeonDatabaseAdapter {
   private sql: ReturnType<typeof neon> | null = null;
   private isInitialized = false;
   private schemaPromise: Promise<void> | null = null;
+  private lastSchemaErrorAt = 0;
 
   constructor() {
     const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
@@ -40,7 +41,11 @@ export class NeonDatabaseAdapter {
   }
 
   public isAvailable(): boolean {
-    return this.sql !== null;
+    if (!this.sql) return false;
+    if (!this.isInitialized && this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15000) {
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -48,6 +53,7 @@ export class NeonDatabaseAdapter {
    */
   public async ensureSchema(): Promise<void> {
     if (!this.sql || this.isInitialized) return;
+    if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15000) return;
     if (this.schemaPromise) return this.schemaPromise;
 
     this.schemaPromise = (async () => {
@@ -251,6 +257,19 @@ export class NeonDatabaseAdapter {
       `;
       await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
 
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS app_entities (
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          workspace_id TEXT,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted BOOLEAN DEFAULT FALSE,
+          data JSONB NOT NULL,
+          PRIMARY KEY (collection, id)
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_app_entities_updated ON app_entities(updated_at)`;
+
       // Ensure missing columns exist on existing tables if created prior to avatar customization
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS display_name TEXT`;
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
@@ -272,6 +291,7 @@ export class NeonDatabaseAdapter {
       logger.info('[NEON] PostgreSQL schema initialized successfully.');
     } catch (err: any) {
       logger.warn('[NEON] Error initializing PostgreSQL schema:', err.message);
+      this.lastSchemaErrorAt = Date.now();
       this.schemaPromise = null;
     }
   })();
@@ -1082,6 +1102,213 @@ export class NeonDatabaseAdapter {
         strategicDecisions: [],
         schedules: [],
       };
+    }
+  }
+
+  /**
+   * Upserts any domain entity into the unified app_entities table for durable persistence and cross-container sync.
+   */
+  public async upsertEntity(
+    collection: string,
+    id: string,
+    workspaceId: string | null,
+    data: any
+  ): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
+        VALUES (
+          ${collection},
+          ${id},
+          ${workspaceId},
+          NOW(),
+          FALSE,
+          ${JSON.stringify(data)}
+        )
+        ON CONFLICT (collection, id) DO UPDATE SET
+          workspace_id = EXCLUDED.workspace_id,
+          updated_at = NOW(),
+          deleted = FALSE,
+          data = EXCLUDED.data
+      `;
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed to upsert entity ${collection}/${id}:`, err?.message || err);
+    }
+  }
+
+  /**
+   * Tombstones an entity in app_entities so other serverless containers also remove it cleanly.
+   */
+  public async deleteEntity(collection: string, id: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
+        VALUES (${collection}, ${id}, NULL, NOW(), TRUE, '{}'::jsonb)
+        ON CONFLICT (collection, id) DO UPDATE SET
+          updated_at = NOW(),
+          deleted = TRUE
+      `;
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed to delete entity ${collection}/${id}:`, err?.message || err);
+    }
+  }
+
+  public async loadAllEntities(): Promise<Array<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }>> {
+    if (!this.sql) return [];
+    try {
+      await this.ensureSchema();
+      const rows = (await this.sql`
+        SELECT collection, id, workspace_id, deleted, updated_at, data
+        FROM app_entities
+        WHERE deleted = FALSE
+        ORDER BY updated_at ASC
+      `) as any[];
+      return rows.map((r: any) => ({
+        collection: r.collection,
+        id: r.id,
+        workspaceId: r.workspace_id || null,
+        deleted: Boolean(r.deleted),
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+        data: typeof r.data === 'string' ? JSON.parse(r.data) : r.data,
+      }));
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to load all entities from app_entities:', err?.message || err);
+      return [];
+    }
+  }
+
+  public async loadEntitiesUpdatedSince(sinceIso: string): Promise<Array<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }>> {
+    if (!this.sql) return [];
+    try {
+      await this.ensureSchema();
+      const rows = (await this.sql`
+        SELECT collection, id, workspace_id, deleted, updated_at, data
+        FROM app_entities
+        WHERE updated_at >= ${sinceIso}::timestamptz
+        ORDER BY updated_at ASC
+      `) as any[];
+      return rows.map((r: any) => ({
+        collection: r.collection,
+        id: r.id,
+        workspaceId: r.workspace_id || null,
+        deleted: Boolean(r.deleted),
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+        data: typeof r.data === 'string' ? JSON.parse(r.data) : r.data,
+      }));
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to load incremental entities:', err?.message || err);
+      return [];
+    }
+  }
+
+  public async getResearchJobBundle(jobId: string): Promise<{
+    job?: ResearchJob;
+    sources: ResearchSource[];
+    evidence: Evidence[];
+    campaignBrief?: CampaignBrief;
+    campaignAssets: CampaignAsset[];
+    tasks: ExecutionTask[];
+  }> {
+    if (!this.sql) {
+      return { sources: [], evidence: [], campaignAssets: [], tasks: [] };
+    }
+    try {
+      await this.ensureSchema();
+      const [jobRows, sourceRows, evidenceRows, briefRows, assetRows, taskRows] = (await Promise.all([
+        this.sql`SELECT data FROM app_research_jobs WHERE id = ${jobId}`,
+        this.sql`SELECT data FROM app_sources WHERE job_id = ${jobId}`,
+        this.sql`SELECT data FROM app_evidence WHERE job_id = ${jobId}`,
+        this.sql`SELECT data FROM app_campaign_briefs WHERE job_id = ${jobId}`,
+        this.sql`SELECT data FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
+        this.sql`SELECT data FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+      ])) as [any[], any[], any[], any[], any[], any[]];
+
+      const parseJson = (r: any) => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data);
+      return {
+        job: jobRows[0] ? parseJson(jobRows[0]) : undefined,
+        sources: sourceRows.map(parseJson),
+        evidence: evidenceRows.map(parseJson),
+        campaignBrief: briefRows[0] ? parseJson(briefRows[0]) : undefined,
+        campaignAssets: assetRows.map(parseJson),
+        tasks: taskRows.map(parseJson),
+      };
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed getResearchJobBundle(${jobId}):`, err?.message || err);
+      return { sources: [], evidence: [], campaignAssets: [], tasks: [] };
+    }
+  }
+
+  public async deleteResearchJobCascade(jobId: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await Promise.all([
+        this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
+        this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
+        this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
+        this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
+        this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
+        this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+        this.deleteEntity('research_jobs', jobId),
+      ]);
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed deleteResearchJobCascade(${jobId}):`, err?.message || err);
+    }
+  }
+
+  public async deleteCampaignBrief(id: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await Promise.all([
+        this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`,
+        this.deleteEntity('campaign_briefs', id),
+      ]);
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed deleteCampaignBrief(${id}):`, err?.message || err);
+    }
+  }
+
+  public async deleteExecutionTask(id: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await Promise.all([
+        this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`,
+        this.deleteEntity('tasks', id),
+      ]);
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed deleteExecutionTask(${id}):`, err?.message || err);
+    }
+  }
+
+  public async deleteSchedule(id: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await Promise.all([
+        this.sql`DELETE FROM app_schedules WHERE id = ${id}`,
+        this.deleteEntity('schedules', id),
+      ]);
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed deleteSchedule(${id}):`, err?.message || err);
+    }
+  }
+
+  public async deleteWorkspaceMember(id: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await Promise.all([
+        this.sql`DELETE FROM app_workspace_members WHERE id = ${id}`,
+        this.deleteEntity('members', id),
+      ]);
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed deleteWorkspaceMember(${id}):`, err?.message || err);
     }
   }
 }

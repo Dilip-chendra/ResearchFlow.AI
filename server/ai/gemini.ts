@@ -26,6 +26,7 @@ import { aiOrchestrator } from './orchestrator';
 import { geminiProvider } from './providers/geminiProvider';
 import { openRouterProvider } from './providers/openrouterProvider';
 import { logger } from '../utils/logger';
+import { extractAndParseJson } from '../utils/jsonParser';
 
 let aiClientInstance: GoogleGenAI | null = null;
 
@@ -41,6 +42,7 @@ export async function generateContentWithRetryAndFallback(params: {
   contents: any;
   config?: any;
   preferredModel?: string;
+  timeoutMs?: number;
 }): Promise<{ response: any; usedModel: string } | null> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -48,24 +50,37 @@ export async function generateContentWithRetryAndFallback(params: {
   }
 
   const ai = getGeminiClient();
-  const modelsToTry = [
-    params.preferredModel || 'gemini-3.6-flash',
-    'gemini-3.6-flash',
-  ];
+  const modelsToTry = Array.from(
+    new Set([
+      params.preferredModel || 'gemini-3-flash-preview',
+      'gemini-3-flash-preview',
+      'gemini-flash-latest',
+    ])
+  );
+  const timeoutMs = params.timeoutMs || 10000;
 
   for (const model of modelsToTry) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: params.contents,
-        config: params.config,
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Gemini request timed out after ${timeoutMs}ms`)), timeoutMs);
       });
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: params.contents,
+          config: params.config,
+        }),
+        timeoutPromise,
+      ]);
 
       if (response && (response.text || response.candidates?.length)) {
         return { response, usedModel: model };
       }
     } catch (err: any) {
       logger.warn(`Direct Gemini ${model} failed, trying fallback:`, err.message);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -984,7 +999,7 @@ Return the updated asset JSON structure matching the channel.`;
         evidenceItemsAnalyzed: 0,
         jobCountAnalyzed: 0,
         generatedAt: new Date().toISOString(),
-        model: 'GEMINI: gemini-3.7-flash',
+        model: 'GEMINI: gemini-3-flash-preview',
         sourceDomains: [],
       };
     }
@@ -2012,7 +2027,7 @@ Return strictly valid JSON matching this schema:
       });
 
       if (res?.response?.text) {
-        const parsed = JSON.parse(res.response.text.trim());
+        const parsed = extractAndParseJson<any>(res.response.text).data;
         const score = Math.max(0, Math.min(100, Number(parsed.vulnerabilityScore) || 35));
         const level = score > 70 ? 'CRITICAL' : score > 45 ? 'HIGH' : score > 25 ? 'MEDIUM' : 'LOW';
         return {
@@ -2118,7 +2133,7 @@ Generate JSON with:
       });
 
       if (res?.response?.text) {
-        const parsed = JSON.parse(res.response.text.trim());
+        const parsed = extractAndParseJson<any>(res.response.text).data;
         return {
           summary: parsed.summary || `Competitive playbook positioning against ${competitorName}.`,
           competitorStrengths: parsed.competitorStrengths || ['Legacy market share', 'Broad enterprise integrations'],

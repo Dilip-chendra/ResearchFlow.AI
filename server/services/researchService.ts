@@ -85,9 +85,9 @@ export const researchService = {
   },
 
   async runJob(jobId: string, workspaceId: string): Promise<ResearchJob> {
-    const job = db.getResearchJob(jobId, workspaceId) || db.getResearchJob(jobId);
+    const job = (await db.ensureResearchJobLoaded(jobId, workspaceId)) || (await db.ensureResearchJobLoaded(jobId));
     if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-    const resolvedWsId = workspaceId || job.workspaceId || 'ws_demo_sandbox';
+    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
 
     const startTime = Date.now();
     job.startedAt = new Date().toISOString();
@@ -120,12 +120,13 @@ export const researchService = {
         job.errorMessage = inputValidation.issues[0]?.message;
         db.saveResearchJob(job);
         db.recordAudit({
-          workspaceId,
+          workspaceId: resolvedWsId,
           researchJobId: jobId,
           eventType: 'validation_failed',
           summary: `Input validation failed for job ${jobId}`,
           details: { issues: inputValidation.issues },
         });
+        await db.flushNeonWrites();
         return job;
       }
 
@@ -241,6 +242,7 @@ export const researchService = {
         job.currentStepMessage = 'All research sources failed to return readable content.';
         job.errorMessage = 'Zero sources could be accessed. Check URLs and try again.';
         db.saveResearchJob(job);
+        await db.flushNeonWrites();
         return job;
       }
 
@@ -251,7 +253,7 @@ export const researchService = {
       job.evidenceCount = extractedEvidenceList.length;
       db.saveResearchJob(job);
 
-      const conflicts = conflictService.detectConflicts(jobId, workspaceId, extractedEvidenceList);
+      const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, extractedEvidenceList);
       job.conflictsCount = conflicts.length;
       db.saveResearchJob(job);
 
@@ -262,7 +264,7 @@ export const researchService = {
       db.saveResearchJob(job);
 
       // Retrieve past strategic decision learnings (Institutional Knowledge Engine)
-      const pastDecisions = db.getStrategicDecisions(workspaceId);
+      const pastDecisions = db.getStrategicDecisions(resolvedWsId);
       const institutionalLearnings = pastDecisions
         .filter(d => d.learningNotes || d.actualOutcome)
         .map(d => `[Decision: ${d.title} | Outcome: ${d.status}]: ${d.learningNotes || d.actualOutcome}`)
@@ -274,14 +276,14 @@ export const researchService = {
         campaignObjective: job.campaignObjective,
         targetAudience: job.targetAudience,
         evidenceList: extractedEvidenceList,
-        workspaceId,
+        workspaceId: resolvedWsId,
         institutionalLearnings,
       });
 
       const intelReport: IntelligenceReport = {
         id: `intel_${jobId}`,
         researchJobId: jobId,
-        workspaceId,
+        workspaceId: resolvedWsId,
         ...intelData,
         generatedAt: new Date().toISOString(),
       };
@@ -289,7 +291,7 @@ export const researchService = {
       job.intelligenceId = intelReport.id;
 
       db.recordAudit({
-        workspaceId,
+        workspaceId: resolvedWsId,
         researchJobId: jobId,
         eventType: 'intelligence_generated',
         summary: `Synthesized competitive intelligence with ${intelReport.findings.length} findings and ${intelReport.marketOpportunities.length} opportunities.`,
@@ -332,7 +334,7 @@ export const researchService = {
       const campaignBrief: CampaignBrief = {
         id: `brief_${jobId}`,
         researchJobId: jobId,
-        workspaceId,
+        workspaceId: resolvedWsId,
         ...briefData,
         qualityReview,
         validationReport,
@@ -346,7 +348,7 @@ export const researchService = {
       const linkedinAsset: CampaignAsset = {
         id: `asset_${jobId}_linkedin`,
         researchJobId: jobId,
-        workspaceId,
+        workspaceId: resolvedWsId,
         channel: 'LINKEDIN',
         title: 'LinkedIn Thought Leadership & Teardown Post',
         content: channelDrafts.linkedin,
@@ -361,7 +363,7 @@ export const researchService = {
       const emailAsset: CampaignAsset = {
         id: `asset_${jobId}_email`,
         researchJobId: jobId,
-        workspaceId,
+        workspaceId: resolvedWsId,
         channel: 'EMAIL',
         title: 'Cold Outreach & Nurture Sequence (3-Step Framework)',
         content: channelDrafts.email,
@@ -376,7 +378,7 @@ export const researchService = {
       const seoAsset: CampaignAsset = {
         id: `asset_${jobId}_seo`,
         researchJobId: jobId,
-        workspaceId,
+        workspaceId: resolvedWsId,
         channel: 'SEO',
         title: 'Long-Tail Comparison & High-Intent Guide',
         content: channelDrafts.seo,
@@ -388,7 +390,7 @@ export const researchService = {
       db.saveCampaignAsset(seoAsset);
 
       db.recordAudit({
-        workspaceId,
+        workspaceId: resolvedWsId,
         researchJobId: jobId,
         eventType: 'campaign_generated',
         summary: `Generated Campaign Brief and 3 Channel Drafts (LinkedIn, Email, SEO).`,
@@ -419,13 +421,14 @@ export const researchService = {
       db.saveResearchJob(job);
 
       db.recordAudit({
-        workspaceId,
+        workspaceId: resolvedWsId,
         researchJobId: jobId,
         eventType: 'review_started',
         summary: `Campaign brief ready for human approval (Duration: ${(durationMs / 1000).toFixed(1)}s)`,
         details: { briefId: campaignBrief.id, validationScore: briefValidation.score },
       });
 
+      await db.flushNeonWrites();
       return job;
     } catch (err: any) {
       logger.error(`Error in runJob for ${jobId}:`, err);
@@ -433,6 +436,7 @@ export const researchService = {
       job.currentStepMessage = `Job encountered an unexpected error: ${err.message}`;
       job.errorMessage = err.message;
       db.saveResearchJob(job);
+      await db.flushNeonWrites();
       return job;
     }
   },

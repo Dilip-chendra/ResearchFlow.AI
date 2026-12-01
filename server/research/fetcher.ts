@@ -76,12 +76,48 @@ export class HttpResearchTool implements IResearchTool {
 
       clearTimeout(timer);
 
-      if (response.ok) {
-        const html = await response.text();
-        const parsed = this.parseHtml(html, validUrl.toString(), response.status);
+      // Retry once on transient 429 rate limit
+      let activeResponse = response;
+      if (activeResponse.status === 429) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        activeResponse = await fetch(validUrl.toString(), {
+          headers: {
+            'User-Agent': 'ResearchFlowAI/1.0 (+https://researchflow.ai)',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+        }).catch(() => activeResponse);
+      }
+
+      if (activeResponse.ok) {
+        const html = await activeResponse.text();
+        const parsed = this.parseHtml(html, validUrl.toString(), activeResponse.status);
         if (parsed.success && parsed.wordCount > 40) {
           return parsed;
         }
+      }
+
+      // Wikipedia official REST summary API fallback if direct page fetch was throttled
+      if (validUrl.hostname.endsWith('wikipedia.org') && validUrl.pathname.startsWith('/wiki/')) {
+        try {
+          const slug = validUrl.pathname.replace(/^\/wiki\//, '');
+          const wikiApiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(decodeURIComponent(slug))}`, {
+            headers: { 'User-Agent': 'ResearchFlowAI/1.0 (+https://researchflow.ai)', Accept: 'application/json' },
+          });
+          if (wikiApiRes.ok) {
+            const wikiJson: any = await wikiApiRes.json();
+            const extractText = [wikiJson.description, wikiJson.extract].filter(Boolean).join('\n\n');
+            if (extractText.length > 50) {
+              return {
+                title: wikiJson.title || slug,
+                canonicalUrl: wikiJson.content_urls?.desktop?.page || validUrl.toString(),
+                rawTextSnippet: extractText.slice(0, this.maxContentLength),
+                wordCount: extractText.split(/\s+/).length,
+                httpStatus: 200,
+                success: true,
+              };
+            }
+          }
+        } catch {}
       }
 
       // If direct scrape was blocked (403, 401, JS-SPA empty content), try live Google Search Grounding
@@ -90,26 +126,26 @@ export class HttpResearchTool implements IResearchTool {
         return searchFallback;
       }
 
-      if (response.status === 401 || response.status === 403) {
+      if (activeResponse.status === 401 || activeResponse.status === 403) {
         return {
           title: `Access Protected (${validUrl.hostname})`,
           rawTextSnippet: '',
           wordCount: 0,
-          httpStatus: response.status,
+          httpStatus: activeResponse.status,
           success: false,
-          failureReason: response.status === 401 ? 'AUTH_REQUIRED' : 'BLOCKED',
-          errorMessage: `Source returned HTTP ${response.status}: Access restricted by anti-bot firewall.`,
+          failureReason: activeResponse.status === 401 ? 'AUTH_REQUIRED' : 'BLOCKED',
+          errorMessage: `Source returned HTTP ${activeResponse.status}: Access restricted by anti-bot firewall.`,
         };
       }
 
       return {
-        title: `${validUrl.hostname} (HTTP ${response.status})`,
+        title: `${validUrl.hostname} (HTTP ${activeResponse.status})`,
         rawTextSnippet: '',
         wordCount: 0,
-        httpStatus: response.status,
+        httpStatus: activeResponse.status,
         success: false,
         failureReason: 'UNREACHABLE',
-        errorMessage: `Source returned HTTP status ${response.status}.`,
+        errorMessage: `Source returned HTTP status ${activeResponse.status}.`,
       };
     } catch (err: any) {
       clearTimeout(timer);

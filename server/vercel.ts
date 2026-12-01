@@ -34,13 +34,14 @@ if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
   });
 }
 
-// Hydration guard middleware for all serverless API requests
-app.use(async (req, _res, next) => {
+// Hydration & incremental cross-container sync guard middleware for all serverless API requests
+app.use(async (_req, _res, next) => {
   if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
     try {
       await db.ensureHydrated();
+      await db.syncIncrementalFromNeon();
     } catch (err: any) {
-      logger.warn('[VERCEL] ensureHydrated middleware warning:', err?.message || err);
+      logger.warn('[VERCEL] syncIncrementalFromNeon middleware warning:', err?.message || err);
     }
   }
   next();

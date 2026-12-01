@@ -65,7 +65,7 @@ import {
 } from 'lucide-react';
 
 export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
-  const { activeWorkspace, addToast, refreshWorkspaces, setActiveView } = useWorkspace();
+  const { activeWorkspace, addToast, refreshWorkspaces, setActiveView, setSelectedJobId } = useWorkspace();
   const [jobData, setJobData] = useState<{
     job: ResearchJob;
     sources: ResearchSource[];
@@ -91,6 +91,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
   const [isRejecting, setIsRejecting] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [isRunning, setIsRunning] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Share & Review Modal States
@@ -105,8 +106,9 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
     setIsShareModalOpen(true);
   };
 
-  const loadJob = async () => {
+  const loadJob = async (attempt = 0) => {
     try {
+      setLoadError(null);
       const data = await api.getResearchJob(jobId);
       setJobData({
         job: data,
@@ -121,12 +123,17 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
         reviewAssignments: data.reviewAssignments || [],
       });
     } catch (err: any) {
-      addToast(err.message, 'error');
+      if (attempt === 0 && (err?.status === 404 || String(err?.message).toLowerCase().includes('not found'))) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        return loadJob(1);
+      }
+      setLoadError(err.message || 'Failed to load research job');
+      addToast(err.message || 'Failed to load research job', 'error');
     }
   };
 
   useEffect(() => {
-    loadJob();
+    loadJob(0);
   }, [jobId, activeWorkspace?.id]);
 
   // Polling when job is actively running
@@ -148,7 +155,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
       const interval = setInterval(async () => {
         try {
           const updated = await api.getResearchJob(jobId);
-          setJobData({
+          setJobData(prev => ({
             job: updated,
             sources: updated.sources || [],
             evidence: updated.evidence || [],
@@ -157,11 +164,13 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             campaignBrief: updated.campaignBrief,
             assets: updated.assets || [],
             tasks: updated.tasks || [],
-          });
+            shareLinks: updated.shareLinks ?? prev?.shareLinks ?? [],
+            reviewAssignments: updated.reviewAssignments ?? prev?.reviewAssignments ?? [],
+          }));
           if (!runningStatuses.includes(updated.status)) {
             setIsRunning(false);
             clearInterval(interval);
-            if (updated.status === 'completed') {
+            if (updated.status === 'completed' || updated.status === 'awaiting_review' || updated.status === 'partial') {
               titleManager.notifyHiddenEvent({
                 id: `job_${updated.id}_completed`,
                 label: 'Research Finished',
@@ -183,6 +192,33 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
       setIsRunning(false);
     }
   }, [jobData?.job?.status, jobId]);
+
+  if (loadError && !jobData) {
+    return (
+      <div className="p-8 text-center bg-white rounded-2xl border border-zinc-200 max-w-lg mx-auto mt-8 space-y-3">
+        <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
+        <h3 className="text-sm font-bold text-zinc-900">Unable to Load Research Job</h3>
+        <p className="text-xs text-zinc-600">{loadError}</p>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            onClick={() => loadJob(0)}
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+          >
+            Retry
+          </button>
+          <button
+            onClick={() => {
+              setSelectedJobId(null);
+              setActiveView('research');
+            }}
+            className="px-3 py-1.5 rounded-lg border border-zinc-300 text-zinc-700 text-xs font-semibold hover:bg-zinc-50"
+          >
+            ← Back to Research Runs
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!jobData) {
     return (

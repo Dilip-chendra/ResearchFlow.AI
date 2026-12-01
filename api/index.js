@@ -74,6 +74,7 @@ var init_neonAdapter = __esm({
         this.sql = null;
         this.isInitialized = false;
         this.schemaPromise = null;
+        this.lastSchemaErrorAt = 0;
         const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
         if (dbUrl) {
           try {
@@ -87,13 +88,18 @@ var init_neonAdapter = __esm({
         }
       }
       isAvailable() {
-        return this.sql !== null;
+        if (!this.sql) return false;
+        if (!this.isInitialized && this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15e3) {
+          return false;
+        }
+        return true;
       }
       /**
        * Initializes PostgreSQL schema tables if they do not exist.
        */
       async ensureSchema() {
         if (!this.sql || this.isInitialized) return;
+        if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15e3) return;
         if (this.schemaPromise) return this.schemaPromise;
         this.schemaPromise = (async () => {
           try {
@@ -279,6 +285,18 @@ var init_neonAdapter = __esm({
         )
       `;
             await this.sql`CREATE INDEX IF NOT EXISTS idx_schedules_ws ON app_schedules(workspace_id)`;
+            await this.sql`
+        CREATE TABLE IF NOT EXISTS app_entities (
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          workspace_id TEXT,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted BOOLEAN DEFAULT FALSE,
+          data JSONB NOT NULL,
+          PRIMARY KEY (collection, id)
+        )
+      `;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_app_entities_updated ON app_entities(updated_at)`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS display_name TEXT`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
@@ -296,6 +314,7 @@ var init_neonAdapter = __esm({
             logger.info("[NEON] PostgreSQL schema initialized successfully.");
           } catch (err) {
             logger.warn("[NEON] Error initializing PostgreSQL schema:", err.message);
+            this.lastSchemaErrorAt = Date.now();
             this.schemaPromise = null;
           }
         })();
@@ -1042,6 +1061,190 @@ var init_neonAdapter = __esm({
           };
         }
       }
+      /**
+       * Upserts any domain entity into the unified app_entities table for durable persistence and cross-container sync.
+       */
+      async upsertEntity(collection, id, workspaceId, data) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
+        VALUES (
+          ${collection},
+          ${id},
+          ${workspaceId},
+          NOW(),
+          FALSE,
+          ${JSON.stringify(data)}
+        )
+        ON CONFLICT (collection, id) DO UPDATE SET
+          workspace_id = EXCLUDED.workspace_id,
+          updated_at = NOW(),
+          deleted = FALSE,
+          data = EXCLUDED.data
+      `;
+        } catch (err) {
+          logger.warn(`[NEON] Failed to upsert entity ${collection}/${id}:`, err?.message || err);
+        }
+      }
+      /**
+       * Tombstones an entity in app_entities so other serverless containers also remove it cleanly.
+       */
+      async deleteEntity(collection, id) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
+        VALUES (${collection}, ${id}, NULL, NOW(), TRUE, '{}'::jsonb)
+        ON CONFLICT (collection, id) DO UPDATE SET
+          updated_at = NOW(),
+          deleted = TRUE
+      `;
+        } catch (err) {
+          logger.warn(`[NEON] Failed to delete entity ${collection}/${id}:`, err?.message || err);
+        }
+      }
+      async loadAllEntities() {
+        if (!this.sql) return [];
+        try {
+          await this.ensureSchema();
+          const rows = await this.sql`
+        SELECT collection, id, workspace_id, deleted, updated_at, data
+        FROM app_entities
+        WHERE deleted = FALSE
+        ORDER BY updated_at ASC
+      `;
+          return rows.map((r) => ({
+            collection: r.collection,
+            id: r.id,
+            workspaceId: r.workspace_id || null,
+            deleted: Boolean(r.deleted),
+            updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+            data: typeof r.data === "string" ? JSON.parse(r.data) : r.data
+          }));
+        } catch (err) {
+          logger.warn("[NEON] Failed to load all entities from app_entities:", err?.message || err);
+          return [];
+        }
+      }
+      async loadEntitiesUpdatedSince(sinceIso) {
+        if (!this.sql) return [];
+        try {
+          await this.ensureSchema();
+          const rows = await this.sql`
+        SELECT collection, id, workspace_id, deleted, updated_at, data
+        FROM app_entities
+        WHERE updated_at >= ${sinceIso}::timestamptz
+        ORDER BY updated_at ASC
+      `;
+          return rows.map((r) => ({
+            collection: r.collection,
+            id: r.id,
+            workspaceId: r.workspace_id || null,
+            deleted: Boolean(r.deleted),
+            updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+            data: typeof r.data === "string" ? JSON.parse(r.data) : r.data
+          }));
+        } catch (err) {
+          logger.warn("[NEON] Failed to load incremental entities:", err?.message || err);
+          return [];
+        }
+      }
+      async getResearchJobBundle(jobId) {
+        if (!this.sql) {
+          return { sources: [], evidence: [], campaignAssets: [], tasks: [] };
+        }
+        try {
+          await this.ensureSchema();
+          const [jobRows, sourceRows, evidenceRows, briefRows, assetRows, taskRows] = await Promise.all([
+            this.sql`SELECT data FROM app_research_jobs WHERE id = ${jobId}`,
+            this.sql`SELECT data FROM app_sources WHERE job_id = ${jobId}`,
+            this.sql`SELECT data FROM app_evidence WHERE job_id = ${jobId}`,
+            this.sql`SELECT data FROM app_campaign_briefs WHERE job_id = ${jobId}`,
+            this.sql`SELECT data FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
+            this.sql`SELECT data FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`
+          ]);
+          const parseJson = (r) => typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+          return {
+            job: jobRows[0] ? parseJson(jobRows[0]) : void 0,
+            sources: sourceRows.map(parseJson),
+            evidence: evidenceRows.map(parseJson),
+            campaignBrief: briefRows[0] ? parseJson(briefRows[0]) : void 0,
+            campaignAssets: assetRows.map(parseJson),
+            tasks: taskRows.map(parseJson)
+          };
+        } catch (err) {
+          logger.warn(`[NEON] Failed getResearchJobBundle(${jobId}):`, err?.message || err);
+          return { sources: [], evidence: [], campaignAssets: [], tasks: [] };
+        }
+      }
+      async deleteResearchJobCascade(jobId) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await Promise.all([
+            this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
+            this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
+            this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
+            this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
+            this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
+            this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+            this.deleteEntity("research_jobs", jobId)
+          ]);
+        } catch (err) {
+          logger.warn(`[NEON] Failed deleteResearchJobCascade(${jobId}):`, err?.message || err);
+        }
+      }
+      async deleteCampaignBrief(id) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await Promise.all([
+            this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`,
+            this.deleteEntity("campaign_briefs", id)
+          ]);
+        } catch (err) {
+          logger.warn(`[NEON] Failed deleteCampaignBrief(${id}):`, err?.message || err);
+        }
+      }
+      async deleteExecutionTask(id) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await Promise.all([
+            this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`,
+            this.deleteEntity("tasks", id)
+          ]);
+        } catch (err) {
+          logger.warn(`[NEON] Failed deleteExecutionTask(${id}):`, err?.message || err);
+        }
+      }
+      async deleteSchedule(id) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await Promise.all([
+            this.sql`DELETE FROM app_schedules WHERE id = ${id}`,
+            this.deleteEntity("schedules", id)
+          ]);
+        } catch (err) {
+          logger.warn(`[NEON] Failed deleteSchedule(${id}):`, err?.message || err);
+        }
+      }
+      async deleteWorkspaceMember(id) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await Promise.all([
+            this.sql`DELETE FROM app_workspace_members WHERE id = ${id}`,
+            this.deleteEntity("members", id)
+          ]);
+        } catch (err) {
+          logger.warn(`[NEON] Failed deleteWorkspaceMember(${id}):`, err?.message || err);
+        }
+      }
     };
     neonAdapter = new NeonDatabaseAdapter();
   }
@@ -1226,6 +1429,10 @@ var init_store = __esm({
         this.revokedTokens = /* @__PURE__ */ new Set();
         this.isHydrated = false;
         this.hydrationPromise = null;
+        this.pendingNeonWrites = /* @__PURE__ */ new Set();
+        this.lastNeonSyncAt = 0;
+        this.lastEntityCursorIso = "1970-01-01T00:00:00.000Z";
+        this.activeSyncPromise = null;
         const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
         const defaultDataDir = path.join(process.cwd(), "data");
         const writableDir = isServerless ? path.join("/tmp", "data") : defaultDataDir;
@@ -1275,6 +1482,292 @@ var init_store = __esm({
             logger.warn("[store] Background hydration from Neon caught error:", err?.message || err);
           });
         }
+      }
+      trackNeonWrite(promise, label = "neonWrite") {
+        const tracked = promise.catch((err) => {
+          logger.warn(`[store] Background ${label} to Neon failed:`, err?.message || err);
+        }).finally(() => {
+          this.pendingNeonWrites.delete(tracked);
+        });
+        this.pendingNeonWrites.add(tracked);
+      }
+      async flushNeonWrites() {
+        if (!neonAdapter.isAvailable() || this.pendingNeonWrites.size === 0) return;
+        const pending = Array.from(this.pendingNeonWrites);
+        let timer;
+        await Promise.race([
+          Promise.allSettled(pending),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, 5e3);
+          })
+        ]);
+        if (timer) clearTimeout(timer);
+      }
+      persistEntity(collection, id, workspaceId, data) {
+        if (!neonAdapter.isAvailable() || !id) return;
+        this.trackNeonWrite(neonAdapter.upsertEntity(collection, id, workspaceId, data), `upsertEntity:${collection}`);
+      }
+      removeEntity(collection, id) {
+        if (!neonAdapter.isAvailable() || !id) return;
+        this.trackNeonWrite(neonAdapter.deleteEntity(collection, id), `deleteEntity:${collection}`);
+      }
+      applyEntityRecord(rec) {
+        const { collection, id, deleted, data } = rec;
+        switch (collection) {
+          case "users":
+            if (deleted) this.users.delete(id);
+            else if (data) this.users.set(id, data);
+            break;
+          case "workspaces":
+            if (deleted) this.workspaces.delete(id);
+            else if (data) this.workspaces.set(id, data);
+            break;
+          case "members":
+            if (deleted) this.members.delete(id);
+            else if (data) this.members.set(id, data);
+            break;
+          case "research_jobs":
+            if (deleted) this.researchJobs.delete(id);
+            else if (data) this.researchJobs.set(id, data);
+            break;
+          case "sources":
+            if (deleted) this.sources.delete(id);
+            else if (data) this.sources.set(id, data);
+            break;
+          case "evidence":
+            if (deleted) this.evidence.delete(id);
+            else if (data) this.evidence.set(id, data);
+            break;
+          case "conflicts":
+            if (deleted) this.conflicts.delete(id);
+            else if (data) this.conflicts.set(id, data);
+            break;
+          case "intelligence":
+            if (deleted) this.intelligence.delete(id);
+            else if (data) this.intelligence.set(id, data);
+            break;
+          case "campaign_briefs":
+            if (deleted) this.campaignBriefs.delete(id);
+            else if (data) this.campaignBriefs.set(id, data);
+            break;
+          case "campaign_assets":
+            if (deleted) this.campaignAssets.delete(id);
+            else if (data) this.campaignAssets.set(id, data);
+            break;
+          case "tasks":
+            if (deleted) this.tasks.delete(id);
+            else if (data) this.tasks.set(id, data);
+            break;
+          case "audit_events":
+            if (!deleted && data && !this.auditEvents.some((e) => e.id === data.id)) {
+              this.auditEvents.unshift(data);
+              if (this.auditEvents.length > 500) this.auditEvents = this.auditEvents.slice(0, 500);
+            }
+            break;
+          case "evaluation_runs":
+            if (deleted) this.evaluationRuns.delete(id);
+            else if (data) this.evaluationRuns.set(id, data);
+            break;
+          case "share_links":
+            if (deleted) this.shareLinks.delete(id);
+            else if (data) this.shareLinks.set(id, data);
+            break;
+          case "review_assignments":
+            if (deleted) this.reviewAssignments.delete(id);
+            else if (data) this.reviewAssignments.set(id, data);
+            break;
+          case "approval_decisions":
+            if (deleted) this.approvalDecisions.delete(id);
+            else if (data) this.approvalDecisions.set(id, data);
+            break;
+          case "baseline_metrics":
+            if (deleted) this.baselineMetrics.delete(id);
+            else if (data) this.baselineMetrics.set(id, data);
+            break;
+          case "ai_runs":
+            if (!deleted && data && !this.aiRuns.some((r) => r.id === data.id)) {
+              this.aiRuns.unshift(data);
+              if (this.aiRuns.length > 500) this.aiRuns = this.aiRuns.slice(0, 500);
+            }
+            break;
+          case "templates":
+            if (deleted) this.templates.delete(id);
+            else if (data) this.templates.set(id, data);
+            break;
+          case "schedules":
+            if (deleted) this.schedules.delete(id);
+            else if (data) this.schedules.set(id, data);
+            break;
+          case "notifications":
+            if (deleted) this.notifications.delete(id);
+            else if (data) this.notifications.set(id, data);
+            break;
+          case "change_items":
+            if (deleted) this.changeItems.delete(id);
+            else if (data) this.changeItems.set(id, data);
+            break;
+          case "market_models":
+            if (deleted) this.marketModels.delete(id);
+            else if (data) this.marketModels.set(id, data);
+            break;
+          case "war_room_competitors":
+            if (deleted) this.warRoomCompetitors.delete(id);
+            else if (data) this.warRoomCompetitors.set(id, data);
+            break;
+          case "competitor_moves":
+            if (deleted) this.competitorMoves.delete(id);
+            else if (data) this.competitorMoves.set(id, data);
+            break;
+          case "product_gaps":
+            if (deleted) this.productGaps.delete(id);
+            else if (data) this.productGaps.set(id, data);
+            break;
+          case "demand_signals":
+            if (deleted) this.demandSignals.delete(id);
+            else if (data) this.demandSignals.set(id, data);
+            break;
+          case "market_opportunities":
+            if (deleted) this.marketOpportunities.delete(id);
+            else if (data) this.marketOpportunities.set(id, data);
+            break;
+          case "market_threats":
+            if (deleted) this.marketThreats.delete(id);
+            else if (data) this.marketThreats.set(id, data);
+            break;
+          case "war_room_recommendations":
+            if (deleted) this.warRoomRecommendations.delete(id);
+            else if (data) this.warRoomRecommendations.set(id, data);
+            break;
+          case "scenario_simulations":
+            if (deleted) this.scenarioSimulations.delete(id);
+            else if (data) this.scenarioSimulations.set(id, data);
+            break;
+          case "strategic_decisions":
+            if (deleted) this.strategicDecisions.delete(id);
+            else if (data) this.strategicDecisions.set(id, data);
+            break;
+          case "strategic_experiments":
+            if (deleted) this.strategicExperiments.delete(id);
+            else if (data) this.strategicExperiments.set(id, data);
+            break;
+          case "company_scorecards":
+            if (deleted) this.companyScorecards.delete(id);
+            else if (data) this.companyScorecards.set(id, data);
+            break;
+          case "executive_briefs":
+            if (deleted) this.executiveBriefs.delete(id);
+            else if (data) this.executiveBriefs.set(id, data);
+            break;
+          case "company_profiles":
+            if (deleted) this.companyProfiles.delete(id);
+            else if (data) this.companyProfiles.set(id, data);
+            break;
+          case "digital_properties":
+            if (deleted) this.digitalProperties.delete(id);
+            else if (data) this.digitalProperties.set(id, data);
+            break;
+          case "leadership_profiles":
+            if (deleted) this.leadershipProfiles.delete(id);
+            else if (data) this.leadershipProfiles.set(id, data);
+            break;
+          case "product_deep_profiles":
+            if (deleted) this.productDeepProfiles.delete(id);
+            else if (data) this.productDeepProfiles.set(id, data);
+            break;
+          case "customer_intelligence_profiles":
+            if (deleted) this.customerIntelligenceProfiles.delete(id);
+            else if (data) this.customerIntelligenceProfiles.set(id, data);
+            break;
+          case "business_intelligence_profiles":
+            if (deleted) this.businessIntelligenceProfiles.delete(id);
+            else if (data) this.businessIntelligenceProfiles.set(id, data);
+            break;
+          case "deep_crawl_jobs":
+            if (deleted) this.deepCrawlJobs.delete(id);
+            else if (data) this.deepCrawlJobs.set(id, data);
+            break;
+          case "user_fact_corrections":
+            if (deleted) this.userFactCorrections.delete(id);
+            else if (data) this.userFactCorrections.set(id, data);
+            break;
+          case "subscriptions":
+            if (deleted) this.subscriptions.delete(id);
+            else if (data) this.subscriptions.set(id, data);
+            break;
+          case "billing_orders":
+            if (deleted) this.billingOrders.delete(id);
+            else if (data) this.billingOrders.set(id, data);
+            break;
+          case "billing_transactions":
+            if (deleted) this.billingTransactions.delete(id);
+            else if (data) this.billingTransactions.set(id, data);
+            break;
+          case "webhook_events":
+            if (deleted) this.webhookEvents.delete(id);
+            else if (data) this.webhookEvents.set(id, data);
+            break;
+          case "quota_usages":
+            if (deleted) this.quotaUsages.delete(id);
+            else if (data) this.quotaUsages.set(id, data);
+            break;
+          case "byok_keys":
+            if (deleted) this.byokKeys.delete(id);
+            else if (data) this.byokKeys.set(id, data);
+            break;
+          case "workspace_ai_configs":
+            if (deleted) this.workspaceAIConfigs.delete(id);
+            else if (data) this.workspaceAIConfigs.set(id, data);
+            break;
+        }
+      }
+      async syncIncrementalFromNeon(force = false) {
+        if (!neonAdapter.isAvailable()) return;
+        if (!this.isHydrated) {
+          await this.ensureHydrated();
+        }
+        const now = Date.now();
+        if (!force && now - this.lastNeonSyncAt < 800) return;
+        if (this.activeSyncPromise) return this.activeSyncPromise;
+        this.activeSyncPromise = (async () => {
+          try {
+            const cursorMs = Math.max(0, new Date(this.lastEntityCursorIso).getTime() - 2e3);
+            const sinceIso = new Date(cursorMs).toISOString();
+            const updates = await neonAdapter.loadEntitiesUpdatedSince(sinceIso);
+            let latestMs = new Date(this.lastEntityCursorIso).getTime();
+            for (const rec of updates) {
+              this.applyEntityRecord(rec);
+              const recMs = new Date(rec.updatedAt).getTime();
+              if (recMs > latestMs) latestMs = recMs;
+            }
+            this.lastEntityCursorIso = new Date(latestMs).toISOString();
+            this.lastNeonSyncAt = Date.now();
+          } catch (err) {
+            logger.warn("[store] Incremental Neon sync warning:", err?.message || err);
+          } finally {
+            this.activeSyncPromise = null;
+          }
+        })();
+        return this.activeSyncPromise;
+      }
+      async ensureResearchJobLoaded(jobId, workspaceId) {
+        await this.ensureHydrated();
+        if (neonAdapter.isAvailable()) {
+          await this.syncIncrementalFromNeon(true);
+        }
+        let job = this.getResearchJob(jobId, workspaceId);
+        if (!job && neonAdapter.isAvailable()) {
+          const bundle = await neonAdapter.getResearchJobBundle(jobId);
+          if (bundle.job) {
+            this.researchJobs.set(bundle.job.id, bundle.job);
+            for (const s of bundle.sources) this.sources.set(s.id, s);
+            for (const e of bundle.evidence) this.evidence.set(e.id, e);
+            if (bundle.campaignBrief) this.campaignBriefs.set(bundle.campaignBrief.id, bundle.campaignBrief);
+            for (const a of bundle.campaignAssets) this.campaignAssets.set(a.id, a);
+            for (const t of bundle.tasks) this.tasks.set(t.id, t);
+            job = this.getResearchJob(jobId, workspaceId);
+          }
+        }
+        return job;
       }
       async ensureHydrated() {
         if (this.isHydrated) return;
@@ -1345,6 +1838,15 @@ var init_store = __esm({
           for (const sched of domain.schedules || []) {
             this.schedules.set(sched.id, sched);
           }
+          const extraEntities = await neonAdapter.loadAllEntities();
+          let maxUpdatedMs = Date.now() - 5e3;
+          for (const ent of extraEntities) {
+            this.applyEntityRecord(ent);
+            const ms = new Date(ent.updatedAt).getTime();
+            if (ms > maxUpdatedMs) maxUpdatedMs = ms;
+          }
+          this.lastEntityCursorIso = new Date(maxUpdatedMs).toISOString();
+          this.lastNeonSyncAt = Date.now();
           for (const [email, account] of this.userAccounts.entries()) {
             if (email.includes("@isolation.test") || email.includes("@search.test") || email.includes("@review.test") || email.includes(".test")) continue;
             const inNeon = records.accounts.some((a) => a.email.toLowerCase().trim() === email.toLowerCase().trim());
@@ -1689,9 +2191,8 @@ var init_store = __esm({
         const token = this.createSession(userId);
         this.saveToDiskSync();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveUserAndAccount(user, account).catch((err) => {
-            logger.warn("[store] Background saveUserAndAccount to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), "saveUserAndAccount");
+          this.persistEntity("users", user.id, null, user);
         }
         return { user, token };
       }
@@ -1827,18 +2328,16 @@ var init_store = __esm({
             member.avatarValue = user.avatarValue;
             member.avatarUrl = user.avatarUrl;
             this.members.set(memId, member);
+            this.persistEntity("members", memId, member.workspaceId, member);
           }
         }
         if (neonAdapter.isAvailable()) {
           if (account) {
-            neonAdapter.saveUserAndAccount(user, account).catch((err) => {
-              logger.warn("[store] Background saveUserAndAccount to Neon caught error:", err?.message || err);
-            });
+            this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), "saveUserAndAccount");
           } else {
-            neonAdapter.saveUser(user).catch((err) => {
-              logger.warn("[store] Background saveUser to Neon caught error:", err?.message || err);
-            });
+            this.trackNeonWrite(neonAdapter.saveUser(user), "saveUser");
           }
+          this.persistEntity("users", user.id, null, user);
         }
         this.saveToDiskSync();
         return user;
@@ -2026,20 +2525,6 @@ var init_store = __esm({
               return null;
             }
             let user = this.getUser(payload.uid);
-            if (user) {
-              if (payload.displayName) user.displayName = payload.displayName;
-              if (payload.name) user.name = payload.name;
-              if (payload.avatarType && payload.avatarType !== "IMAGE") {
-                user.avatarType = payload.avatarType;
-                user.avatarValue = payload.avatarValue !== void 0 ? payload.avatarValue : user.avatarValue;
-                if (payload.avatarType === "INITIALS" && !user.avatarValue) {
-                  user.avatarValue = this.computeInitials(user.name || user.displayName);
-                }
-              } else if (payload.avatarType === "IMAGE") {
-                user.avatarType = "IMAGE";
-              }
-              this.users.set(user.id, user);
-            }
             if (!user) {
               const displayName = payload.displayName || payload.name || (payload.email ? payload.email.split("@")[0] : "User");
               const avatarType = payload.avatarType || "INITIALS";
@@ -2352,9 +2837,8 @@ var init_store = __esm({
         });
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveWorkspace(workspace).catch((err) => {
-            logger.warn("[store] Background saveWorkspace to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveWorkspace(workspace), "saveWorkspace");
+          this.persistEntity("workspaces", workspace.id, workspace.id, workspace);
         }
         return workspace;
       }
@@ -2362,9 +2846,8 @@ var init_store = __esm({
         this.workspaces.set(workspace.id, workspace);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveWorkspace(workspace).catch((err) => {
-            logger.warn("[store] Background saveWorkspace to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveWorkspace(workspace), "saveWorkspace");
+          this.persistEntity("workspaces", workspace.id, workspace.id, workspace);
         }
         return workspace;
       }
@@ -2387,9 +2870,8 @@ var init_store = __esm({
         this.researchJobs.set(job.id, job);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveResearchJob(job).catch((err) => {
-            logger.warn("[store] Background saveResearchJob to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveResearchJob(job), "saveResearchJob");
+          this.persistEntity("research_jobs", job.id, job.workspaceId, job);
         }
         return job;
       }
@@ -2402,9 +2884,8 @@ var init_store = __esm({
           this.researchJobs.set(jobId, job);
           this.scheduleSave();
           if (neonAdapter.isAvailable()) {
-            neonAdapter.saveResearchJob(job).catch((err) => {
-              logger.warn("[store] Background saveResearchJob to Neon failed:", err?.message || err);
-            });
+            this.trackNeonWrite(neonAdapter.saveResearchJob(job), "saveResearchJob");
+            this.persistEntity("research_jobs", job.id, job.workspaceId, job);
           }
         }
       }
@@ -2413,21 +2894,45 @@ var init_store = __esm({
         if (!job || job.workspaceId !== workspaceId) return false;
         this.researchJobs.delete(id);
         for (const [sId, s] of this.sources.entries()) {
-          if (s.jobId === id) this.sources.delete(sId);
+          if (s.jobId === id) {
+            this.sources.delete(sId);
+            this.removeEntity("sources", sId);
+          }
         }
         for (const [eId, e] of this.evidence.entries()) {
-          if (e.researchJobId === id) this.evidence.delete(eId);
+          if (e.researchJobId === id) {
+            this.evidence.delete(eId);
+            this.removeEntity("evidence", eId);
+          }
         }
         for (const [cId, c] of this.conflicts.entries()) {
-          if (c.researchJobId === id) this.conflicts.delete(cId);
+          if (c.researchJobId === id) {
+            this.conflicts.delete(cId);
+            this.removeEntity("conflicts", cId);
+          }
         }
-        this.intelligence.delete(job.intelligenceId || "");
-        this.campaignBriefs.delete(job.briefId || "");
+        if (job.intelligenceId) {
+          this.intelligence.delete(job.intelligenceId);
+          this.removeEntity("intelligence", job.intelligenceId);
+        }
+        if (job.briefId) {
+          this.campaignBriefs.delete(job.briefId);
+          this.removeEntity("campaign_briefs", job.briefId);
+        }
         for (const [aId, a] of this.campaignAssets.entries()) {
-          if (a.researchJobId === id) this.campaignAssets.delete(aId);
+          if (a.researchJobId === id) {
+            this.campaignAssets.delete(aId);
+            this.removeEntity("campaign_assets", aId);
+          }
         }
         for (const [tId, t] of this.tasks.entries()) {
-          if (t.researchJobId === id) this.tasks.delete(tId);
+          if (t.researchJobId === id) {
+            this.tasks.delete(tId);
+            this.removeEntity("tasks", tId);
+          }
+        }
+        if (neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.deleteResearchJobCascade(id), "deleteResearchJobCascade");
         }
         this.scheduleSave();
         return true;
@@ -2437,9 +2942,8 @@ var init_store = __esm({
         this.sources.set(source.id, source);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveSource(source).catch((err) => {
-            logger.warn("[store] Background saveSource to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveSource(source), "saveSource");
+          this.persistEntity("sources", source.id, source.workspaceId || null, source);
         }
         return source;
       }
@@ -2454,9 +2958,8 @@ var init_store = __esm({
         this.evidence.set(evidence.id, evidence);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveEvidence(evidence).catch((err) => {
-            logger.warn("[store] Background saveEvidence to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveEvidence(evidence), "saveEvidence");
+          this.persistEntity("evidence", evidence.id, evidence.workspaceId || null, evidence);
         }
         return evidence;
       }
@@ -2473,20 +2976,26 @@ var init_store = __esm({
       saveConflict(conflict) {
         this.conflicts.set(conflict.id, conflict);
         this.scheduleSave();
+        this.persistEntity("conflicts", conflict.id, conflict.workspaceId || null, conflict);
         return conflict;
       }
       listConflicts(jobId) {
         return Array.from(this.conflicts.values()).filter((c) => c.researchJobId === jobId);
       }
+      listConflictsForWorkspace(workspaceId) {
+        return Array.from(this.conflicts.values()).filter((c) => c.workspaceId === workspaceId);
+      }
       updateConflict(conflict) {
         this.conflicts.set(conflict.id, conflict);
         this.scheduleSave();
+        this.persistEntity("conflicts", conflict.id, conflict.workspaceId || null, conflict);
         return conflict;
       }
       // Intelligence
       saveIntelligence(report) {
         this.intelligence.set(report.id, report);
         this.scheduleSave();
+        this.persistEntity("intelligence", report.id, report.workspaceId || null, report);
         return report;
       }
       getIntelligence(id) {
@@ -2500,9 +3009,8 @@ var init_store = __esm({
         this.campaignBriefs.set(brief.id, brief);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveCampaignBrief(brief).catch((err) => {
-            logger.warn("[store] Background saveCampaignBrief to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), "saveCampaignBrief");
+          this.persistEntity("campaign_briefs", brief.id, brief.workspaceId || null, brief);
         }
         return brief;
       }
@@ -2528,15 +3036,19 @@ var init_store = __esm({
         this.campaignBriefs.set(brief.id, brief);
         this.saveToDiskSync();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveCampaignBrief(brief).catch((err) => {
-            logger.warn("[store] Background saveCampaignBrief to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), "saveCampaignBrief");
+          this.persistEntity("campaign_briefs", brief.id, brief.workspaceId || null, brief);
         }
         return brief;
       }
       deleteCampaignBrief(id) {
         const res = this.campaignBriefs.delete(id);
-        if (res) this.saveToDiskSync();
+        if (res) {
+          this.saveToDiskSync();
+          if (neonAdapter.isAvailable()) {
+            this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id), "deleteCampaignBrief");
+          }
+        }
         return res;
       }
       // Assets
@@ -2544,9 +3056,8 @@ var init_store = __esm({
         this.campaignAssets.set(asset.id, asset);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveCampaignAsset(asset).catch((err) => {
-            logger.warn("[store] Background saveCampaignAsset to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveCampaignAsset(asset), "saveCampaignAsset");
+          this.persistEntity("campaign_assets", asset.id, asset.workspaceId || null, asset);
         }
         return asset;
       }
@@ -2561,9 +3072,8 @@ var init_store = __esm({
         this.tasks.set(task.id, task);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveExecutionTask(task).catch((err) => {
-            logger.warn("[store] Background saveExecutionTask to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveExecutionTask(task), "saveExecutionTask");
+          this.persistEntity("tasks", task.id, task.workspaceId || null, task);
         }
         return task;
       }
@@ -2577,9 +3087,8 @@ var init_store = __esm({
         this.tasks.set(task.id, task);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveExecutionTask(task).catch((err) => {
-            logger.warn("[store] Background saveExecutionTask to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveExecutionTask(task), "saveExecutionTask");
+          this.persistEntity("tasks", task.id, task.workspaceId || null, task);
         }
         return task;
       }
@@ -2591,7 +3100,12 @@ var init_store = __esm({
       }
       deleteTask(id) {
         const res = this.tasks.delete(id);
-        if (res) this.scheduleSave();
+        if (res) {
+          this.scheduleSave();
+          if (neonAdapter.isAvailable()) {
+            this.trackNeonWrite(neonAdapter.deleteExecutionTask(id), "deleteExecutionTask");
+          }
+        }
         return res;
       }
       // Audit Log
@@ -2607,6 +3121,7 @@ var init_store = __esm({
         }
         logger.audit(record.eventType, record.summary, record.details);
         this.scheduleSave();
+        this.persistEntity("audit_events", record.id, record.workspaceId || null, record);
         return record;
       }
       logAuditEvent(event) {
@@ -2627,6 +3142,7 @@ var init_store = __esm({
       saveEvaluationRun(run) {
         this.evaluationRuns.set(run.id, run);
         this.scheduleSave();
+        this.persistEntity("evaluation_runs", run.id, null, run);
         return run;
       }
       listEvaluationRuns() {
@@ -2645,9 +3161,8 @@ var init_store = __esm({
         this.members.set(member.id, member);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveMember(member).catch((err) => {
-            logger.warn("[store] Background saveMember to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveMember(member), "saveMember");
+          this.persistEntity("members", member.id, member.workspaceId, member);
         }
         return member;
       }
@@ -2655,6 +3170,7 @@ var init_store = __esm({
       createShareLink(link) {
         this.shareLinks.set(link.id, link);
         this.scheduleSave();
+        this.persistEntity("share_links", link.id, link.workspaceId || null, link);
         return link;
       }
       getShareLink(id) {
@@ -2672,6 +3188,7 @@ var init_store = __esm({
         link.isActive = false;
         this.shareLinks.set(id, link);
         this.scheduleSave();
+        this.persistEntity("share_links", link.id, link.workspaceId || null, link);
         return true;
       }
       incrementShareLinkViews(id) {
@@ -2681,12 +3198,14 @@ var init_store = __esm({
           link.lastViewedAt = (/* @__PURE__ */ new Date()).toISOString();
           this.shareLinks.set(id, link);
           this.scheduleSave();
+          this.persistEntity("share_links", link.id, link.workspaceId || null, link);
         }
       }
       // Research Review Assignments
       createReviewAssignment(assignment) {
         this.reviewAssignments.set(assignment.id, assignment);
         this.scheduleSave();
+        this.persistEntity("review_assignments", assignment.id, assignment.workspaceId || null, assignment);
         return assignment;
       }
       getReviewAssignment(id) {
@@ -2705,11 +3224,15 @@ var init_store = __esm({
         };
         this.reviewAssignments.set(id, updated);
         this.scheduleSave();
+        this.persistEntity("review_assignments", updated.id, updated.workspaceId || null, updated);
         return updated;
       }
       deleteReviewAssignment(id) {
         const res = this.reviewAssignments.delete(id);
-        if (res) this.scheduleSave();
+        if (res) {
+          this.scheduleSave();
+          this.removeEntity("review_assignments", id);
+        }
         return res;
       }
       // Baseline
@@ -2719,11 +3242,13 @@ var init_store = __esm({
         const metric = { ...DEFAULT_BASELINE, id: `bm_${Date.now()}`, workspaceId };
         this.baselineMetrics.set(metric.id, metric);
         this.scheduleSave();
+        this.persistEntity("baseline_metrics", metric.id, workspaceId, metric);
         return metric;
       }
       updateBaselineMetric(metric) {
         this.baselineMetrics.set(metric.id, metric);
         this.scheduleSave();
+        this.persistEntity("baseline_metrics", metric.id, metric.workspaceId || null, metric);
         return metric;
       }
       // AI Orchestration Runs
@@ -2733,6 +3258,7 @@ var init_store = __esm({
           this.aiRuns = this.aiRuns.slice(0, 500);
         }
         this.scheduleSave();
+        this.persistEntity("ai_runs", run.id, run.workspaceId || null, run);
         return run;
       }
       listAIRuns(workspaceId, limit = 50) {
@@ -2771,6 +3297,10 @@ var init_store = __esm({
           isRead: false
         });
         this.scheduleSave();
+        if (neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.saveMember(member), "saveMember");
+          this.persistEntity("members", member.id, member.workspaceId, member);
+        }
         return member;
       }
       deleteMember(memberId, workspaceId) {
@@ -2778,6 +3308,9 @@ var init_store = __esm({
         if (!member || member.workspaceId !== workspaceId) return false;
         this.members.delete(memberId);
         this.scheduleSave();
+        if (neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.deleteWorkspaceMember(memberId), "deleteWorkspaceMember");
+        }
         return true;
       }
       // ----------------------------------------------------
@@ -2794,13 +3327,17 @@ var init_store = __esm({
       saveTemplate(template) {
         this.templates.set(template.id, template);
         this.scheduleSave();
+        this.persistEntity("templates", template.id, template.workspaceId, template);
         return template;
       }
       deleteTemplate(id, workspaceId) {
         const t = this.templates.get(id);
         if (!t || t.workspaceId !== workspaceId) return false;
         const res = this.templates.delete(id);
-        if (res) this.scheduleSave();
+        if (res) {
+          this.scheduleSave();
+          this.removeEntity("templates", id);
+        }
         return res;
       }
       // ----------------------------------------------------
@@ -2818,9 +3355,8 @@ var init_store = __esm({
         this.schedules.set(schedule.id, schedule);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveSchedule(schedule).catch((err) => {
-            logger.warn("[store] Failed to save schedule to Neon:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveSchedule(schedule), "saveSchedule");
+          this.persistEntity("schedules", schedule.id, schedule.workspaceId, schedule);
         }
         return schedule;
       }
@@ -2828,7 +3364,12 @@ var init_store = __esm({
         const s = this.schedules.get(id);
         if (!s || s.workspaceId !== workspaceId) return false;
         const res = this.schedules.delete(id);
-        if (res) this.scheduleSave();
+        if (res) {
+          this.scheduleSave();
+          if (neonAdapter.isAvailable()) {
+            this.trackNeonWrite(neonAdapter.deleteSchedule(id), "deleteSchedule");
+          }
+        }
         return res;
       }
       // ----------------------------------------------------
@@ -2845,6 +3386,7 @@ var init_store = __esm({
         };
         this.notifications.set(item.id, item);
         this.scheduleSave();
+        this.persistEntity("notifications", item.id, item.workspaceId, item);
         return item;
       }
       markNotificationRead(id, workspaceId) {
@@ -2853,6 +3395,7 @@ var init_store = __esm({
         notif.isRead = true;
         this.notifications.set(id, notif);
         this.scheduleSave();
+        this.persistEntity("notifications", notif.id, notif.workspaceId, notif);
         return true;
       }
       markAllNotificationsRead(workspaceId, userId) {
@@ -2860,6 +3403,7 @@ var init_store = __esm({
           if (notif.workspaceId === workspaceId && (!notif.userId || !userId || notif.userId === userId)) {
             notif.isRead = true;
             this.notifications.set(id, notif);
+            this.persistEntity("notifications", notif.id, notif.workspaceId, notif);
           }
         }
         this.scheduleSave();
@@ -2874,9 +3418,8 @@ var init_store = __esm({
         this.changeItems.set(item.id, item);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveChangeItem(item).catch((err) => {
-            logger.warn("[store] Failed to save change item to Neon:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveChangeItem(item), "saveChangeItem");
+          this.persistEntity("change_items", item.id, item.workspaceId, item);
         }
         return item;
       }
@@ -2949,6 +3492,7 @@ var init_store = __esm({
       recordApprovalDecision(decision) {
         this.approvalDecisions.set(decision.id, decision);
         this.scheduleSave();
+        this.persistEntity("approval_decisions", decision.id, decision.workspaceId, decision);
         return decision;
       }
       listApprovalDecisions(workspaceId) {
@@ -2979,14 +3523,13 @@ var init_store = __esm({
           parentJobId: original.id,
           createdBy
         };
-        this.researchJobs.set(newJobId, cloned);
+        this.saveResearchJob(cloned);
         this.recordAudit({
           workspaceId,
           researchJobId: newJobId,
           eventType: "research_created",
           summary: `Duplicated research job "${original.businessName}" -> "${cloned.businessName}"`
         });
-        this.scheduleSave();
         return cloned;
       }
       archiveResearchJob(id, workspaceId, isArchived = true) {
@@ -2994,8 +3537,7 @@ var init_store = __esm({
         if (!job) return void 0;
         job.isArchived = isArchived;
         job.status = isArchived ? "archived" : "draft";
-        this.researchJobs.set(id, job);
-        this.scheduleSave();
+        this.saveResearchJob(job);
         return job;
       }
       calculateResearchHealth(jobId, workspaceId) {
@@ -3602,6 +4144,7 @@ var init_store = __esm({
       saveMarketModel(model) {
         this.marketModels.set(model.id, model);
         this.scheduleSave();
+        this.persistEntity("market_models", model.id, model.workspaceId, model);
         return model;
       }
       // Competitors
@@ -3617,11 +4160,15 @@ var init_store = __esm({
       saveWarRoomCompetitor(comp) {
         this.warRoomCompetitors.set(comp.id, comp);
         this.scheduleSave();
+        this.persistEntity("war_room_competitors", comp.id, comp.workspaceId, comp);
         return comp;
       }
       deleteWarRoomCompetitor(id) {
         const res = this.warRoomCompetitors.delete(id);
-        if (res) this.scheduleSave();
+        if (res) {
+          this.scheduleSave();
+          this.removeEntity("war_room_competitors", id);
+        }
         return res;
       }
       // Moves
@@ -3634,6 +4181,7 @@ var init_store = __esm({
       saveCompetitorMove(move) {
         this.competitorMoves.set(move.id, move);
         this.scheduleSave();
+        this.persistEntity("competitor_moves", move.id, move.workspaceId, move);
         return move;
       }
       // Product Gaps
@@ -3646,6 +4194,7 @@ var init_store = __esm({
       saveProductGap(gap) {
         this.productGaps.set(gap.id, gap);
         this.scheduleSave();
+        this.persistEntity("product_gaps", gap.id, gap.workspaceId, gap);
         return gap;
       }
       // Customer Demand Signals
@@ -3655,6 +4204,7 @@ var init_store = __esm({
       saveCustomerDemandSignal(signal) {
         this.demandSignals.set(signal.id, signal);
         this.scheduleSave();
+        this.persistEntity("demand_signals", signal.id, signal.workspaceId, signal);
         return signal;
       }
       // Opportunities
@@ -3667,6 +4217,7 @@ var init_store = __esm({
       saveMarketOpportunity(opp) {
         this.marketOpportunities.set(opp.id, opp);
         this.scheduleSave();
+        this.persistEntity("market_opportunities", opp.id, opp.workspaceId, opp);
         return opp;
       }
       // Threats
@@ -3680,6 +4231,7 @@ var init_store = __esm({
       saveMarketThreat(threat) {
         this.marketThreats.set(threat.id, threat);
         this.scheduleSave();
+        this.persistEntity("market_threats", threat.id, threat.workspaceId, threat);
         return threat;
       }
       // Recommendations
@@ -3692,6 +4244,7 @@ var init_store = __esm({
       saveWarRoomRecommendation(rec) {
         this.warRoomRecommendations.set(rec.id, rec);
         this.scheduleSave();
+        this.persistEntity("war_room_recommendations", rec.id, rec.workspaceId, rec);
         return rec;
       }
       // Scenarios
@@ -3701,6 +4254,7 @@ var init_store = __esm({
       saveScenarioSimulation(sim) {
         this.scenarioSimulations.set(sim.id, sim);
         this.scheduleSave();
+        this.persistEntity("scenario_simulations", sim.id, sim.workspaceId, sim);
         return sim;
       }
       // Decisions
@@ -3714,9 +4268,8 @@ var init_store = __esm({
         this.strategicDecisions.set(decision.id, decision);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveStrategicDecision(decision).catch((err) => {
-            logger.warn("[store] Failed to save strategic decision to Neon:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveStrategicDecision(decision), "saveStrategicDecision");
+          this.persistEntity("strategic_decisions", decision.id, decision.workspaceId, decision);
         }
         return decision;
       }
@@ -3730,6 +4283,7 @@ var init_store = __esm({
       saveStrategicExperiment(exp) {
         this.strategicExperiments.set(exp.id, exp);
         this.scheduleSave();
+        this.persistEntity("strategic_experiments", exp.id, exp.workspaceId, exp);
         return exp;
       }
       // Scorecard
@@ -3739,6 +4293,7 @@ var init_store = __esm({
       saveCompanyScorecard(scorecard) {
         this.companyScorecards.set(scorecard.workspaceId, scorecard);
         this.scheduleSave();
+        this.persistEntity("company_scorecards", scorecard.workspaceId, scorecard.workspaceId, scorecard);
         return scorecard;
       }
       // Executive Brief
@@ -3748,6 +4303,7 @@ var init_store = __esm({
       saveExecutiveBrief(brief) {
         this.executiveBriefs.set(brief.workspaceId, brief);
         this.scheduleSave();
+        this.persistEntity("executive_briefs", brief.workspaceId, brief.workspaceId, brief);
         return brief;
       }
       // ==========================================
@@ -4127,6 +4683,7 @@ var init_store = __esm({
         profile.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.companyProfiles.set(profile.workspaceId, profile);
         this.scheduleSave();
+        this.persistEntity("company_profiles", profile.workspaceId, profile.workspaceId, profile);
         return profile;
       }
       // Digital Properties
@@ -4141,6 +4698,7 @@ var init_store = __esm({
         prop.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.digitalProperties.set(prop.id, prop);
         this.scheduleSave();
+        this.persistEntity("digital_properties", prop.id, prop.workspaceId, prop);
         return prop;
       }
       deleteDigitalProperty(workspaceId, id) {
@@ -4148,6 +4706,7 @@ var init_store = __esm({
         if (prop && prop.workspaceId === workspaceId) {
           this.digitalProperties.delete(id);
           this.scheduleSave();
+          this.removeEntity("digital_properties", id);
           return true;
         }
         return false;
@@ -4160,6 +4719,7 @@ var init_store = __esm({
         profile.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.leadershipProfiles.set(profile.id, profile);
         this.scheduleSave();
+        this.persistEntity("leadership_profiles", profile.id, profile.workspaceId, profile);
         return profile;
       }
       deleteLeadershipProfile(workspaceId, id) {
@@ -4167,6 +4727,7 @@ var init_store = __esm({
         if (profile && profile.workspaceId === workspaceId) {
           this.leadershipProfiles.delete(id);
           this.scheduleSave();
+          this.removeEntity("leadership_profiles", id);
           return true;
         }
         return false;
@@ -4179,6 +4740,7 @@ var init_store = __esm({
         product.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.productDeepProfiles.set(product.id, product);
         this.scheduleSave();
+        this.persistEntity("product_deep_profiles", product.id, product.workspaceId, product);
         return product;
       }
       deleteProductDeepProfile(workspaceId, id) {
@@ -4186,6 +4748,7 @@ var init_store = __esm({
         if (prod && prod.workspaceId === workspaceId) {
           this.productDeepProfiles.delete(id);
           this.scheduleSave();
+          this.removeEntity("product_deep_profiles", id);
           return true;
         }
         return false;
@@ -4198,6 +4761,7 @@ var init_store = __esm({
         profile.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         this.customerIntelligenceProfiles.set(profile.workspaceId, profile);
         this.scheduleSave();
+        this.persistEntity("customer_intelligence_profiles", profile.workspaceId, profile.workspaceId, profile);
         return profile;
       }
       // Business Intelligence Profile (8 Dimensions)
@@ -4207,6 +4771,7 @@ var init_store = __esm({
       saveBusinessIntelligenceProfile(profile) {
         this.businessIntelligenceProfiles.set(profile.workspaceId, profile);
         this.scheduleSave();
+        this.persistEntity("business_intelligence_profiles", profile.workspaceId, profile.workspaceId, profile);
         return profile;
       }
       // Deep Crawl Jobs
@@ -4220,6 +4785,7 @@ var init_store = __esm({
       saveDeepCrawlJob(job) {
         this.deepCrawlJobs.set(job.id, job);
         this.scheduleSave();
+        this.persistEntity("deep_crawl_jobs", job.id, job.workspaceId, job);
         return job;
       }
       // User Fact Corrections
@@ -4229,6 +4795,7 @@ var init_store = __esm({
       saveUserFactCorrection(correction) {
         this.userFactCorrections.set(correction.id, correction);
         this.scheduleSave();
+        this.persistEntity("user_fact_corrections", correction.id, correction.workspaceId, correction);
         return correction;
       }
       // ---------------------------------------------------------------------------
@@ -4262,9 +4829,8 @@ var init_store = __esm({
         this.subscriptions.set(subscription.workspaceId, subscription);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveSubscription(subscription).catch((err) => {
-            logger.warn("[store] Background saveSubscription to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveSubscription(subscription), "saveSubscription");
+          this.persistEntity("subscriptions", subscription.workspaceId, subscription.workspaceId, subscription);
         }
         return subscription;
       }
@@ -4279,9 +4845,8 @@ var init_store = __esm({
         this.subscriptions.set(workspaceId, updated);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveSubscription(updated).catch((err) => {
-            logger.warn("[store] Background saveSubscription to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveSubscription(updated), "saveSubscription");
+          this.persistEntity("subscriptions", updated.workspaceId, updated.workspaceId, updated);
         }
         return updated;
       }
@@ -4289,6 +4854,7 @@ var init_store = __esm({
       createBillingOrder(order) {
         this.billingOrders.set(order.id, order);
         this.scheduleSave();
+        this.persistEntity("billing_orders", order.id, order.workspaceId, order);
         return order;
       }
       getBillingOrder(orderId) {
@@ -4304,6 +4870,7 @@ var init_store = __esm({
         if (paidAt) order.paidAt = paidAt;
         this.billingOrders.set(orderId, order);
         this.scheduleSave();
+        this.persistEntity("billing_orders", order.id, order.workspaceId, order);
         return order;
       }
       listBillingOrders(workspaceId) {
@@ -4312,6 +4879,7 @@ var init_store = __esm({
       createBillingTransaction(tx) {
         this.billingTransactions.set(tx.id, tx);
         this.scheduleSave();
+        this.persistEntity("billing_transactions", tx.id, tx.workspaceId, tx);
         return tx;
       }
       listBillingTransactions(workspaceId) {
@@ -4319,8 +4887,10 @@ var init_store = __esm({
       }
       // Webhooks
       saveWebhookEvent(record) {
-        this.webhookEvents.set(record.eventId || record.id, record);
+        const id = record.eventId || record.id;
+        this.webhookEvents.set(id, record);
         this.scheduleSave();
+        this.persistEntity("webhook_events", id, null, record);
         return record;
       }
       getWebhookEvent(eventId) {
@@ -4347,17 +4917,20 @@ var init_store = __esm({
       }
       recordQuotaUsage(workspaceId, delta) {
         const month = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+        const key = `${workspaceId}_${month}`;
         const usage = this.getQuotaUsage(workspaceId, month);
-        if (delta.runs) usage.researchRunsUsed += delta.runs;
-        if (delta.crawls) usage.competitorCrawlsUsed += delta.crawls;
-        if (delta.tokens) usage.aiTokensUsed += delta.tokens;
+        if (delta.runs) usage.researchRunsUsed = Math.max(0, usage.researchRunsUsed + delta.runs);
+        if (delta.crawls) usage.competitorCrawlsUsed = Math.max(0, usage.competitorCrawlsUsed + delta.crawls);
+        if (delta.tokens) usage.aiTokensUsed = Math.max(0, usage.aiTokensUsed + delta.tokens);
         usage.lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
-        this.quotaUsages.set(`${workspaceId}_${month}`, usage);
+        this.quotaUsages.set(key, usage);
         this.scheduleSave();
+        this.persistEntity("quota_usages", key, workspaceId, usage);
         return usage;
       }
       resetMonthlyQuota(workspaceId, periodMonth) {
         const month = periodMonth || (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+        const key = `${workspaceId}_${month}`;
         const usage = {
           workspaceId,
           periodMonth: month,
@@ -4366,8 +4939,9 @@ var init_store = __esm({
           aiTokensUsed: 0,
           lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
         };
-        this.quotaUsages.set(`${workspaceId}_${month}`, usage);
+        this.quotaUsages.set(key, usage);
         this.scheduleSave();
+        this.persistEntity("quota_usages", key, workspaceId, usage);
         return usage;
       }
       // ---------------------------------------------------------------------------
@@ -4378,9 +4952,8 @@ var init_store = __esm({
         this.byokKeys.set(key, record);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveBYOKKey(record).catch((err) => {
-            logger.warn("[store] Background saveBYOKKey to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveBYOKKey(record), "saveBYOKKey");
+          this.persistEntity("byok_keys", key, record.workspaceId, record);
         }
         return record;
       }
@@ -4395,9 +4968,8 @@ var init_store = __esm({
         const deleted = this.byokKeys.delete(key);
         if (deleted) this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.deleteBYOKKey(workspaceId, provider).catch((err) => {
-            logger.warn("[store] Background deleteBYOKKey to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.deleteBYOKKey(workspaceId, provider), "deleteBYOKKey");
+          this.removeEntity("byok_keys", key);
         }
         return deleted;
       }
@@ -4426,9 +4998,8 @@ var init_store = __esm({
         this.workspaceAIConfigs.set(workspaceId, updated);
         this.scheduleSave();
         if (neonAdapter.isAvailable()) {
-          neonAdapter.saveWorkspaceAIConfig(updated).catch((err) => {
-            logger.warn("[store] Background saveWorkspaceAIConfig to Neon failed:", err?.message || err);
-          });
+          this.trackNeonWrite(neonAdapter.saveWorkspaceAIConfig(updated), "saveWorkspaceAIConfig");
+          this.persistEntity("workspace_ai_configs", workspaceId, workspaceId, updated);
         }
         return updated;
       }
@@ -5295,8 +5866,8 @@ IMPORTANT: You must respond ONLY with valid JSON. Do not include introductory te
             const latencyMs = Date.now() - startTime;
             const isTimeout = err.name === "AbortError" || err.message?.includes("timeout") || err.message?.includes("aborted");
             const failureCategory = isTimeout ? "TIMEOUT" : "NETWORK_ERROR";
-            if (attempt < maxRetries) {
-              const jitterMs = 400 + Math.random() * 400;
+            if (!isTimeout && attempt < maxRetries) {
+              const jitterMs = 300 + Math.random() * 300;
               await new Promise((resolve) => setTimeout(resolve, jitterMs));
               continue;
             }
@@ -5395,7 +5966,7 @@ var init_geminiProvider = __esm({
       constructor() {
         this.name = "gemini";
         this.aiClient = null;
-        this.defaultModel = "gemini-3.6-flash";
+        this.defaultModel = "gemini-3-flash-preview";
       }
       getClient(customKey) {
         const key = customKey || process.env.GEMINI_API_KEY;
@@ -5449,7 +6020,7 @@ var init_geminiProvider = __esm({
             prompt: 'Return json: {"status":"healthy"}',
             temperature: 0.1,
             maxTokens: 50,
-            timeoutMs: 15e3
+            timeoutMs: 12e3
           }, true, key);
           const latencyMs = Date.now() - start;
           if (res.success) {
@@ -5487,10 +6058,11 @@ var init_geminiProvider = __esm({
             config.responseSchema = options.schema;
           }
         }
-        const timeoutMs = options.timeoutMs || 9e4;
-        const timeoutPromise = new Promise(
-          (_, reject) => setTimeout(() => reject(new Error(`Gemini API request timed out after ${timeoutMs}ms`)), timeoutMs)
-        );
+        const timeoutMs = options.timeoutMs || 3e4;
+        let timer;
+        const timeoutPromise = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Gemini API request timed out after ${timeoutMs}ms`)), timeoutMs);
+        });
         try {
           const response = await Promise.race([
             client.models.generateContent({
@@ -5535,12 +6107,21 @@ var init_geminiProvider = __esm({
             failureCategory,
             errorMessage: `Gemini API error: ${err.message}`
           };
+        } finally {
+          if (timer) clearTimeout(timer);
         }
       }
       mapModelName(model) {
-        if (model.includes("3.6") || model === "gemini-3.6-flash") return "gemini-3.6-flash";
-        if (model.includes("3.7")) return "gemini-3.7-flash";
-        if (model.includes("flash")) return "gemini-3.6-flash";
+        const clean = (model || "").trim();
+        if (!clean || clean.includes("3.6") || clean.includes("3.7")) {
+          return this.defaultModel;
+        }
+        if (clean === "gemini-3-flash-preview" || clean === "gemini-flash-latest" || clean === "gemini-flash-lite-latest" || clean === "gemini-3.1-pro-preview" || clean === "gemini-3.1-flash-lite" || clean.startsWith("gemini-2.") || clean.startsWith("gemini-3")) {
+          return clean;
+        }
+        if (clean.includes("lite")) return "gemini-flash-lite-latest";
+        if (clean.includes("pro")) return "gemini-3.1-pro-preview";
+        if (clean.includes("flash")) return this.defaultModel;
         return this.defaultModel;
       }
       categorizeGeminiError(err) {
@@ -5724,6 +6305,7 @@ var init_orchestrator = __esm({
     AIOrchestrator = class {
       constructor() {
         this.routingMode = "BALANCED";
+        this.geminiCooldowns = /* @__PURE__ */ new Map();
         this.testMode = {
           failureInjectionEnabled: false
         };
@@ -5843,7 +6425,12 @@ var init_orchestrator = __esm({
           summary: `AI routing initiated for task ${options.taskType} across candidate chain [${candidateChain.slice(0, 3).join(", ")}...]`,
           details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain }
         });
+        const maxLoopBudgetMs = Math.max((options.timeoutPerModelMs || 6e3) * 2, 12e3);
         for (let i = 0; i < candidateChain.length; i++) {
+          if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
+            logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
+            break;
+          }
           const modelId = candidateChain[i];
           attemptsCount++;
           fallbackChainUsed.push(modelId);
@@ -5871,7 +6458,7 @@ var init_orchestrator = __esm({
                 schema: options.schema,
                 temperature: options.temperature ?? 0.2,
                 workspaceId,
-                timeoutMs: options.timeoutPerModelMs || 12e3
+                timeoutMs: options.timeoutPerModelMs || 6e3
               });
             } else if (isGeminiModel && geminiProvider.isConfigured()) {
               res = await geminiProvider.generateStructured(modelId, {
@@ -5881,7 +6468,7 @@ var init_orchestrator = __esm({
                 schema: options.schema,
                 temperature: options.temperature ?? 0.2,
                 workspaceId,
-                timeoutMs: options.timeoutPerModelMs || 12e3
+                timeoutMs: options.timeoutPerModelMs || 6e3
               });
             } else {
               continue;
@@ -5909,6 +6496,13 @@ var init_orchestrator = __esm({
                 lastError = `Schema validation failed: missing ${validated.missingFields.join(", ")}`;
               }
             } else {
+              if (isGeminiModel) {
+                if (res.failureCategory === "RATE_LIMIT") {
+                  this.geminiCooldowns.set(modelId, Date.now() + 3e5);
+                } else if (res.failureCategory === "PROVIDER_UNAVAILABLE") {
+                  this.geminiCooldowns.set(modelId, Date.now() + 6e4);
+                }
+              }
               lastError = res.errorMessage || `Model ${modelId} failed with category ${res.failureCategory || "UNKNOWN"}`;
               db.recordAudit({
                 workspaceId,
@@ -5977,6 +6571,15 @@ var init_orchestrator = __esm({
           error: lastError
         };
       }
+      isGeminiAvailable(modelId) {
+        const until = this.geminiCooldowns.get(modelId);
+        if (!until) return true;
+        if (Date.now() >= until) {
+          this.geminiCooldowns.delete(modelId);
+          return true;
+        }
+        return false;
+      }
       buildCandidateChain(options) {
         if (options.customFallbackModels && options.customFallbackModels.length > 0) {
           return options.customFallbackModels;
@@ -5984,30 +6587,30 @@ var init_orchestrator = __esm({
         const chain = [];
         const hasGemini = geminiProvider.isConfigured();
         const hasOpenRouter = openRouterProvider.isConfigured();
+        const activeGemini = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-flash-latest"].filter((m) => this.isGeminiAvailable(m));
         if (this.routingMode === "BALANCED") {
-          if (hasGemini) {
-            chain.push("gemini-3.6-flash");
-            chain.push("gemini-3.7-flash");
+          if (hasGemini && activeGemini.length > 0) {
+            chain.push(...activeGemini.slice(0, 2));
           }
           if (hasOpenRouter) {
             const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
-            chain.push(...freeModels.slice(0, 3));
+            chain.push(...freeModels.slice(0, 2));
           }
         } else if (this.routingMode === "FREE_ONLY") {
           if (hasOpenRouter) {
             const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
             chain.push(...freeModels.slice(0, 3));
           }
-          if (hasGemini) {
-            chain.push("gemini-3.6-flash", "gemini-3.7-flash");
+          if (hasGemini && activeGemini.length > 0) {
+            chain.push(...activeGemini.slice(0, 2));
           }
         } else {
           if (options.preferredModel) chain.push(options.preferredModel);
-          if (hasGemini) chain.push("gemini-3.6-flash");
+          if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
           if (hasOpenRouter) chain.push("openrouter/free");
         }
         if (chain.length === 0) {
-          chain.push("gemini-3.6-flash", "openrouter/free");
+          chain.push("gemini-3-flash-preview", "openrouter/free");
         }
         return Array.from(new Set(chain));
       }
@@ -6018,7 +6621,7 @@ var init_orchestrator = __esm({
         const missing = [];
         switch (taskType) {
           case "RESEARCH_EXTRACTION":
-            if (!Array.isArray(data) && !Array.isArray(data.evidence) && !Array.isArray(data.items)) {
+            if (!Array.isArray(data) && !Array.isArray(data.evidence) && !Array.isArray(data.items) && !Array.isArray(data.competitors)) {
               missing.push("evidence_array");
             }
             break;
@@ -6059,22 +6662,35 @@ async function generateContentWithRetryAndFallback(params) {
     return null;
   }
   const ai = getGeminiClient();
-  const modelsToTry = [
-    params.preferredModel || "gemini-3.6-flash",
-    "gemini-3.6-flash"
-  ];
+  const modelsToTry = Array.from(
+    /* @__PURE__ */ new Set([
+      params.preferredModel || "gemini-3-flash-preview",
+      "gemini-3-flash-preview",
+      "gemini-flash-latest"
+    ])
+  );
+  const timeoutMs = params.timeoutMs || 1e4;
   for (const model of modelsToTry) {
+    let timer;
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: params.contents,
-        config: params.config
+      const timeoutPromise = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Gemini request timed out after ${timeoutMs}ms`)), timeoutMs);
       });
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: params.contents,
+          config: params.config
+        }),
+        timeoutPromise
+      ]);
       if (response && (response.text || response.candidates?.length)) {
         return { response, usedModel: model };
       }
     } catch (err) {
       logger.warn(`Direct Gemini ${model} failed, trying fallback:`, err.message);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   return null;
@@ -6084,6 +6700,7 @@ var init_gemini = __esm({
   "server/ai/gemini.ts"() {
     init_orchestrator();
     init_logger();
+    init_jsonParser();
     aiClientInstance = null;
     aiService = {
       /**
@@ -6844,7 +7461,7 @@ Return the updated asset JSON structure matching the channel.`;
             evidenceItemsAnalyzed: 0,
             jobCountAnalyzed: 0,
             generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-            model: "GEMINI: gemini-3.7-flash",
+            model: "GEMINI: gemini-3-flash-preview",
             sourceDomains: []
           };
         }
@@ -7695,7 +8312,7 @@ Return strictly valid JSON matching this schema:
             config: { responseMimeType: "application/json" }
           });
           if (res?.response?.text) {
-            const parsed = JSON.parse(res.response.text.trim());
+            const parsed = extractAndParseJson(res.response.text).data;
             const score = Math.max(0, Math.min(100, Number(parsed.vulnerabilityScore) || 35));
             const level = score > 70 ? "CRITICAL" : score > 45 ? "HIGH" : score > 25 ? "MEDIUM" : "LOW";
             return {
@@ -7782,7 +8399,7 @@ Generate JSON with:
             config: { responseMimeType: "application/json" }
           });
           if (res?.response?.text) {
-            const parsed = JSON.parse(res.response.text.trim());
+            const parsed = extractAndParseJson(res.response.text).data;
             return {
               summary: parsed.summary || `Competitive playbook positioning against ${competitorName}.`,
               competitorStrengths: parsed.competitorStrengths || ["Legacy market share", "Broad enterprise integrations"],
@@ -7939,36 +8556,69 @@ var init_fetcher = __esm({
             }
           });
           clearTimeout(timer);
-          if (response.ok) {
-            const html = await response.text();
-            const parsed = this.parseHtml(html, validUrl.toString(), response.status);
+          let activeResponse = response;
+          if (activeResponse.status === 429) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            activeResponse = await fetch(validUrl.toString(), {
+              headers: {
+                "User-Agent": "ResearchFlowAI/1.0 (+https://researchflow.ai)",
+                Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+              }
+            }).catch(() => activeResponse);
+          }
+          if (activeResponse.ok) {
+            const html = await activeResponse.text();
+            const parsed = this.parseHtml(html, validUrl.toString(), activeResponse.status);
             if (parsed.success && parsed.wordCount > 40) {
               return parsed;
+            }
+          }
+          if (validUrl.hostname.endsWith("wikipedia.org") && validUrl.pathname.startsWith("/wiki/")) {
+            try {
+              const slug = validUrl.pathname.replace(/^\/wiki\//, "");
+              const wikiApiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(decodeURIComponent(slug))}`, {
+                headers: { "User-Agent": "ResearchFlowAI/1.0 (+https://researchflow.ai)", Accept: "application/json" }
+              });
+              if (wikiApiRes.ok) {
+                const wikiJson = await wikiApiRes.json();
+                const extractText = [wikiJson.description, wikiJson.extract].filter(Boolean).join("\n\n");
+                if (extractText.length > 50) {
+                  return {
+                    title: wikiJson.title || slug,
+                    canonicalUrl: wikiJson.content_urls?.desktop?.page || validUrl.toString(),
+                    rawTextSnippet: extractText.slice(0, this.maxContentLength),
+                    wordCount: extractText.split(/\s+/).length,
+                    httpStatus: 200,
+                    success: true
+                  };
+                }
+              }
+            } catch {
             }
           }
           const searchFallback = await this.fetchViaGoogleSearch(validUrl.toString(), businessContext);
           if (searchFallback.success) {
             return searchFallback;
           }
-          if (response.status === 401 || response.status === 403) {
+          if (activeResponse.status === 401 || activeResponse.status === 403) {
             return {
               title: `Access Protected (${validUrl.hostname})`,
               rawTextSnippet: "",
               wordCount: 0,
-              httpStatus: response.status,
+              httpStatus: activeResponse.status,
               success: false,
-              failureReason: response.status === 401 ? "AUTH_REQUIRED" : "BLOCKED",
-              errorMessage: `Source returned HTTP ${response.status}: Access restricted by anti-bot firewall.`
+              failureReason: activeResponse.status === 401 ? "AUTH_REQUIRED" : "BLOCKED",
+              errorMessage: `Source returned HTTP ${activeResponse.status}: Access restricted by anti-bot firewall.`
             };
           }
           return {
-            title: `${validUrl.hostname} (HTTP ${response.status})`,
+            title: `${validUrl.hostname} (HTTP ${activeResponse.status})`,
             rawTextSnippet: "",
             wordCount: 0,
-            httpStatus: response.status,
+            httpStatus: activeResponse.status,
             success: false,
             failureReason: "UNREACHABLE",
-            errorMessage: `Source returned HTTP status ${response.status}.`
+            errorMessage: `Source returned HTTP status ${activeResponse.status}.`
           };
         } catch (err) {
           clearTimeout(timer);
@@ -8442,9 +9092,9 @@ var init_researchService = __esm({
         return job;
       },
       async runJob(jobId, workspaceId) {
-        const job = db.getResearchJob(jobId, workspaceId) || db.getResearchJob(jobId);
+        const job = await db.ensureResearchJobLoaded(jobId, workspaceId) || await db.ensureResearchJobLoaded(jobId);
         if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-        const resolvedWsId = workspaceId || job.workspaceId || "ws_demo_sandbox";
+        const resolvedWsId = job.workspaceId || workspaceId || "ws_demo_sandbox";
         const startTime = Date.now();
         job.startedAt = (/* @__PURE__ */ new Date()).toISOString();
         job.status = "validating";
@@ -8472,12 +9122,13 @@ var init_researchService = __esm({
             job.errorMessage = inputValidation.issues[0]?.message;
             db.saveResearchJob(job);
             db.recordAudit({
-              workspaceId,
+              workspaceId: resolvedWsId,
               researchJobId: jobId,
               eventType: "validation_failed",
               summary: `Input validation failed for job ${jobId}`,
               details: { issues: inputValidation.issues }
             });
+            await db.flushNeonWrites();
             return job;
           }
           const sources = db.listSources(jobId);
@@ -8572,6 +9223,7 @@ var init_researchService = __esm({
             job.currentStepMessage = "All research sources failed to return readable content.";
             job.errorMessage = "Zero sources could be accessed. Check URLs and try again.";
             db.saveResearchJob(job);
+            await db.flushNeonWrites();
             return job;
           }
           job.status = "normalizing";
@@ -8579,14 +9231,14 @@ var init_researchService = __esm({
           job.progressPercent = 55;
           job.evidenceCount = extractedEvidenceList.length;
           db.saveResearchJob(job);
-          const conflicts = conflictService.detectConflicts(jobId, workspaceId, extractedEvidenceList);
+          const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, extractedEvidenceList);
           job.conflictsCount = conflicts.length;
           db.saveResearchJob(job);
           job.status = "analyzing";
           job.currentStepMessage = "Synthesizing competitive intelligence, positioning gaps, and opportunities...";
           job.progressPercent = 70;
           db.saveResearchJob(job);
-          const pastDecisions = db.getStrategicDecisions(workspaceId);
+          const pastDecisions = db.getStrategicDecisions(resolvedWsId);
           const institutionalLearnings = pastDecisions.filter((d) => d.learningNotes || d.actualOutcome).map((d) => `[Decision: ${d.title} | Outcome: ${d.status}]: ${d.learningNotes || d.actualOutcome}`).slice(0, 5);
           const intelData = await aiService.synthesizeIntelligence({
             businessName: job.businessName,
@@ -8594,20 +9246,20 @@ var init_researchService = __esm({
             campaignObjective: job.campaignObjective,
             targetAudience: job.targetAudience,
             evidenceList: extractedEvidenceList,
-            workspaceId,
+            workspaceId: resolvedWsId,
             institutionalLearnings
           });
           const intelReport = {
             id: `intel_${jobId}`,
             researchJobId: jobId,
-            workspaceId,
+            workspaceId: resolvedWsId,
             ...intelData,
             generatedAt: (/* @__PURE__ */ new Date()).toISOString()
           };
           db.saveIntelligence(intelReport);
           job.intelligenceId = intelReport.id;
           db.recordAudit({
-            workspaceId,
+            workspaceId: resolvedWsId,
             researchJobId: jobId,
             eventType: "intelligence_generated",
             summary: `Synthesized competitive intelligence with ${intelReport.findings.length} findings and ${intelReport.marketOpportunities.length} opportunities.`
@@ -8643,7 +9295,7 @@ var init_researchService = __esm({
           const campaignBrief = {
             id: `brief_${jobId}`,
             researchJobId: jobId,
-            workspaceId,
+            workspaceId: resolvedWsId,
             ...briefData,
             qualityReview,
             validationReport,
@@ -8655,7 +9307,7 @@ var init_researchService = __esm({
           const linkedinAsset = {
             id: `asset_${jobId}_linkedin`,
             researchJobId: jobId,
-            workspaceId,
+            workspaceId: resolvedWsId,
             channel: "LINKEDIN",
             title: "LinkedIn Thought Leadership & Teardown Post",
             content: channelDrafts.linkedin,
@@ -8668,7 +9320,7 @@ var init_researchService = __esm({
           const emailAsset = {
             id: `asset_${jobId}_email`,
             researchJobId: jobId,
-            workspaceId,
+            workspaceId: resolvedWsId,
             channel: "EMAIL",
             title: "Cold Outreach & Nurture Sequence (3-Step Framework)",
             content: channelDrafts.email,
@@ -8681,7 +9333,7 @@ var init_researchService = __esm({
           const seoAsset = {
             id: `asset_${jobId}_seo`,
             researchJobId: jobId,
-            workspaceId,
+            workspaceId: resolvedWsId,
             channel: "SEO",
             title: "Long-Tail Comparison & High-Intent Guide",
             content: channelDrafts.seo,
@@ -8692,7 +9344,7 @@ var init_researchService = __esm({
           };
           db.saveCampaignAsset(seoAsset);
           db.recordAudit({
-            workspaceId,
+            workspaceId: resolvedWsId,
             researchJobId: jobId,
             eventType: "campaign_generated",
             summary: `Generated Campaign Brief and 3 Channel Drafts (LinkedIn, Email, SEO).`
@@ -8715,12 +9367,13 @@ var init_researchService = __esm({
           }
           db.saveResearchJob(job);
           db.recordAudit({
-            workspaceId,
+            workspaceId: resolvedWsId,
             researchJobId: jobId,
             eventType: "review_started",
             summary: `Campaign brief ready for human approval (Duration: ${(durationMs / 1e3).toFixed(1)}s)`,
             details: { briefId: campaignBrief.id, validationScore: briefValidation.score }
           });
+          await db.flushNeonWrites();
           return job;
         } catch (err) {
           logger.error(`Error in runJob for ${jobId}:`, err);
@@ -8728,6 +9381,7 @@ var init_researchService = __esm({
           job.currentStepMessage = `Job encountered an unexpected error: ${err.message}`;
           job.errorMessage = err.message;
           db.saveResearchJob(job);
+          await db.flushNeonWrites();
           return job;
         }
       },
@@ -9178,9 +9832,13 @@ var init_evaluationService = __esm({
       },
       async runAllTestCases(workspaceId = "ws_default_prod") {
         const results = [];
-        for (const tc of EVALUATION_TEST_CASES) {
-          const res = await this.runSingleTestCase(tc.code, workspaceId);
-          results.push(res);
+        const batchSize = 4;
+        for (let i = 0; i < EVALUATION_TEST_CASES.length; i += batchSize) {
+          const batch = EVALUATION_TEST_CASES.slice(i, i + batchSize);
+          const batchResults = await Promise.all(
+            batch.map((tc) => this.runSingleTestCase(tc.code, workspaceId))
+          );
+          results.push(...batchResults);
         }
         return results;
       },
@@ -9637,8 +10295,8 @@ async function runAllTests() {
         facts: ["Pricing is $49/mo with 99.9% uptime SLA."]
       })
     );
-    if (!result.data || !Array.isArray(result.data.facts)) {
-      throw new Error("AI Orchestrator did not return valid facts array");
+    if (!result.data || !Array.isArray(result.data.facts) && !Array.isArray(result.data.evidence) && !Array.isArray(result.data.items)) {
+      throw new Error("AI Orchestrator did not return valid facts/evidence array");
     }
   });
   await test("Evaluation Suite", "12 Reliability test cases (TC01-TC12) execute with scorecards", async () => {
@@ -10106,21 +10764,21 @@ var DEFAULT_PLANS = [
     description: "Explore verified market intelligence and test research pipelines for early experiments.",
     badge: "Free Forever",
     features: [
-      "2 Deep Market Research Runs / month",
-      "5 Competitor Crawl Pages / month",
-      "50,000 Managed AI Tokens / month",
-      "Basic Evidence Collection & Fact Extraction",
-      "Bring Your Own Key (BYOK) Allowed",
-      "Community Support"
+      "5 Deep Market Research Runs / month",
+      "25 Competitor Crawl Pages / month",
+      "100,000 Managed AI Tokens / month",
+      "Market War Room & Cross-Source Evidence",
+      "Export Markdown, CSV & JSON Briefs",
+      "Bring Your Own Key (BYOK) Allowed"
     ],
     quotas: {
-      monthlyResearchRuns: 2,
-      monthlyCompetitorCrawls: 5,
-      monthlyAITokens: 5e4,
-      maxConcurrentJobs: 1,
-      maxCompetitorUniverse: 3,
-      warRoomAccess: false,
-      exportReports: false,
+      monthlyResearchRuns: 5,
+      monthlyCompetitorCrawls: 25,
+      monthlyAITokens: 1e5,
+      maxConcurrentJobs: 2,
+      maxCompetitorUniverse: 5,
+      warRoomAccess: true,
+      exportReports: true,
       byokAllowed: true,
       priorityRouting: false,
       customIntegrations: false
@@ -14121,7 +14779,30 @@ var EmailService = class {
 var emailService = new EmailService();
 
 // server/api/routes.ts
+init_jsonParser();
 var apiRouter = Router();
+apiRouter.use(async (req, res, next) => {
+  try {
+    await db.ensureHydrated();
+    if (req.method !== "OPTIONS") {
+      await db.syncIncrementalFromNeon();
+    }
+  } catch (err) {
+    logger.warn("[API] Middleware sync warning:", err?.message || err);
+  }
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    const origJson = res.json.bind(res);
+    let flushed = false;
+    res.json = ((body) => {
+      if (flushed) return origJson(body);
+      flushed = true;
+      db.flushNeonWrites().catch(() => {
+      }).finally(() => origJson(body));
+      return res;
+    });
+  }
+  next();
+});
 function getAuthUser(req) {
   const authHeader = req.headers["authorization"] || "";
   const tokenFromHeader = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : req.headers["x-session-token"];
@@ -14678,7 +15359,7 @@ Return STRICT JSON only matching this format:
         systemInstruction: "You are an expert market research analyst. Output valid JSON only.",
         preferredProvider: "gemini"
       });
-      const parsed = JSON.parse(result.output);
+      const parsed = extractAndParseJson(result.output).data;
       if (Array.isArray(parsed.competitors)) {
         competitors = parsed.competitors;
       } else if (Array.isArray(parsed)) {
@@ -14729,7 +15410,7 @@ Return STRICT JSON only matching this format:
     res.status(500).json({ error: "Failed to discover competitors." });
   }
 });
-apiRouter.post("/research/jobs", (req, res) => {
+apiRouter.post("/research/jobs", async (req, res) => {
   const wsId = getWorkspaceId(req);
   const {
     businessName,
@@ -14739,6 +15420,13 @@ apiRouter.post("/research/jobs", (req, res) => {
     competitorUrls,
     additionalUrls
   } = req.body;
+  if (!businessName || !String(businessName).trim()) {
+    return res.status(400).json({ error: "Business name is required." });
+  }
+  const allUrls = [...competitorUrls || [], ...additionalUrls || []].filter(Boolean);
+  if (allUrls.length === 0) {
+    return res.status(400).json({ error: "At least one competitor or research URL is required." });
+  }
   const entitlementCheck = entitlementEngine.check(wsId, "RESEARCH_RUN", 1);
   if (!entitlementCheck.allowed) {
     return res.status(402).json({
@@ -14758,25 +15446,26 @@ apiRouter.post("/research/jobs", (req, res) => {
   try {
     const job = researchService.createJob(
       {
-        businessName,
-        businessDescription,
-        campaignObjective,
-        targetAudience,
+        businessName: String(businessName).trim(),
+        businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
+        campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
+        targetAudience: targetAudience || "Target buyers and decision makers",
         competitorUrls: competitorUrls || [],
         additionalUrls: additionalUrls || []
       },
       wsId
     );
     entitlementEngine.consume(wsId, "RESEARCH_RUN", 1);
+    await db.flushNeonWrites();
     res.json(job);
   } catch (err) {
     logger.error("Failed to create research job", err);
     res.status(400).json({ error: err.message });
   }
 });
-apiRouter.get("/research/jobs/:id", (req, res) => {
+apiRouter.get("/research/jobs/:id", async (req, res) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
+  const job = await db.ensureResearchJobLoaded(req.params.id, wsId);
   if (!job) return res.status(404).json({ error: "Research job not found" });
   const sources = db.listSources(job.id);
   const evidence = db.listEvidence(job.id);
@@ -14804,16 +15493,22 @@ apiRouter.post("/research/jobs/:id/run", async (req, res) => {
   const wsId = getWorkspaceId(req);
   try {
     const job = await researchService.runJob(req.params.id, wsId);
+    if (job.status === "failed" && job.evidenceCount === 0) {
+      db.recordQuotaUsage(job.workspaceId || wsId, { runs: -1 });
+    }
+    await db.flushNeonWrites();
     res.json(job);
   } catch (err) {
     logger.error(`Failed to run research job ${req.params.id}`, err);
-    res.status(500).json({ error: err.message });
+    res.status(err?.message?.includes("not found") ? 404 : 500).json({ error: err.message });
   }
 });
-apiRouter.delete("/research/jobs/:id", (req, res) => {
+apiRouter.delete("/research/jobs/:id", async (req, res) => {
   const wsId = getWorkspaceId(req);
+  await db.ensureResearchJobLoaded(req.params.id, wsId);
   const ok = db.deleteResearchJob(req.params.id, wsId);
   if (!ok) return res.status(404).json({ error: "Job not found" });
+  await db.flushNeonWrites();
   res.json({ success: true });
 });
 apiRouter.get("/research/jobs/:id/sources", (req, res) => {
@@ -15017,7 +15712,7 @@ apiRouter.get("/research/insights/summary", async (req, res) => {
   const workspace = db.getWorkspace(wsId);
   const jobs = db.listResearchJobs(wsId);
   const evidenceList = db.listAllEvidenceForWorkspace(wsId);
-  const conflicts = db.listConflicts(wsId);
+  const conflicts = db.listConflictsForWorkspace(wsId);
   const targetBusinessName = workspace?.businessName || jobs[0]?.businessName || workspace?.name || "Your Business";
   const targetDescription = workspace?.description || jobs[0]?.businessDescription || "Market intelligence and strategic positioning workspace.";
   const targetAudience = workspace?.targetAudience || jobs[0]?.targetAudience || "Target audience and market decision makers";
@@ -15042,7 +15737,7 @@ apiRouter.post("/research/insights/summary/regenerate", async (req, res) => {
   const workspace = db.getWorkspace(wsId);
   const jobs = db.listResearchJobs(wsId);
   const evidenceList = db.listAllEvidenceForWorkspace(wsId);
-  const conflicts = db.listConflicts(wsId);
+  const conflicts = db.listConflictsForWorkspace(wsId);
   const targetBusinessName = workspace?.businessName || jobs[0]?.businessName || workspace?.name || "Your Business";
   const targetDescription = workspace?.description || jobs[0]?.businessDescription || "Market intelligence and strategic positioning workspace.";
   const targetAudience = workspace?.targetAudience || jobs[0]?.targetAudience || "Target audience and market decision makers";
@@ -15461,10 +16156,10 @@ apiRouter.post("/ai/ping", async (req, res) => {
   const { provider, modelId } = req.body;
   try {
     if (provider === "gemini") {
-      const ping2 = await geminiProvider.healthCheck(modelId);
+      const ping2 = await geminiProvider.healthCheck(void 0, modelId);
       return res.json(ping2);
     }
-    const ping = await openRouterProvider.healthCheck(modelId || "openrouter/free");
+    const ping = await openRouterProvider.healthCheck(void 0, modelId || "openrouter/free");
     return res.json(ping);
   } catch (err) {
     res.status(500).json({ healthy: false, latencyMs: 0, error: err.message });
@@ -16061,7 +16756,7 @@ apiRouter.get("/campaigns", (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-apiRouter.get("/campaigns/:id", (req, res) => {
+apiRouter.get("/campaigns/:id", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
   try {
     let brief = db.getCampaignBrief(req.params.id);
@@ -16074,10 +16769,10 @@ apiRouter.get("/campaigns/:id", (req, res) => {
     if (brief.workspaceId && brief.workspaceId !== wsId) {
       return res.status(403).json({ error: "Unauthorized: Campaign belongs to a different workspace" });
     }
-    const job = db.getResearchJob(brief.researchJobId, wsId);
+    const job = await db.ensureResearchJobLoaded(brief.researchJobId, wsId);
     const assets = db.listCampaignAssets(brief.researchJobId);
     const evidence = db.listEvidence(brief.researchJobId);
-    const intel = db.getIntelligence(brief.researchJobId);
+    const intel = db.getIntelligenceByJobId(brief.researchJobId);
     res.json({
       campaign: brief,
       job,
@@ -16431,12 +17126,12 @@ apiRouter.post("/campaigns/:id/red-team", async (req, res) => {
     if (!brief || brief.workspaceId !== wsId) {
       return res.status(404).json({ error: "Campaign brief not found" });
     }
-    const job = db.getResearchJob(brief.researchJobId, wsId);
+    const job = await db.ensureResearchJobLoaded(brief.researchJobId, wsId);
     if (!job) {
       return res.status(404).json({ error: "Associated research job not found" });
     }
     const evidence = db.listEvidence(job.id);
-    const intel = db.getIntelligence(job.id);
+    const intel = db.getIntelligenceByJobId(job.id);
     const simulation = await geminiAIService.generateRedTeamAnalysis({
       businessName: job.businessName,
       targetAudience: job.targetAudience,
@@ -16467,13 +17162,13 @@ apiRouter.post("/intelligence/:jobId/battlecard", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
   const jobId = req.params.jobId;
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: "Research job not found" });
     }
     const competitorName = req.body.competitorName || job.businessName;
     const evidence = db.listEvidence(job.id);
-    const intel = db.getIntelligence(job.id);
+    const intel = db.getIntelligenceByJobId(job.id);
     const battlecard = await geminiAIService.generateBattlecard({
       competitorName,
       targetAudience: job.targetAudience,
@@ -16503,7 +17198,7 @@ apiRouter.get("/intelligence/:jobId/matrix", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
   const jobId = req.params.jobId;
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: "Research job not found" });
     }
@@ -16528,7 +17223,7 @@ apiRouter.post("/intelligence/:jobId/matrix/recalculate", async (req, res) => {
   const jobId = req.params.jobId;
   const { xAxisLabel, yAxisLabel } = req.body;
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: "Research job not found" });
     }
@@ -16550,11 +17245,11 @@ apiRouter.get("/intelligence/:jobId/audio-briefing", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
   const jobId = req.params.jobId;
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: "Research job not found" });
     }
-    const intel = db.getIntelligence(jobId);
+    const intel = db.getIntelligenceByJobId(jobId);
     const brief = db.getCampaignBriefByJobId(jobId);
     const evidence = db.listEvidence(jobId);
     const scriptSections = [
@@ -17414,12 +18109,13 @@ if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
     logger.warn("[VERCEL] Cold boot hydration caught error:", err?.message || err);
   });
 }
-app.use(async (req, _res, next) => {
+app.use(async (_req, _res, next) => {
   if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
     try {
       await db.ensureHydrated();
+      await db.syncIncrementalFromNeon();
     } catch (err) {
-      logger.warn("[VERCEL] ensureHydrated middleware warning:", err?.message || err);
+      logger.warn("[VERCEL] syncIncrementalFromNeon middleware warning:", err?.message || err);
     }
   }
   next();

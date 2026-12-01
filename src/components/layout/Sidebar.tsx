@@ -52,7 +52,7 @@ export const Sidebar: React.FC = () => {
     { id: 'intelligence', label: 'Competitor Matrix', icon: BrainCircuit },
     { id: 'campaigns', label: 'Campaign Briefs', icon: Megaphone },
     { id: 'tasks', label: 'Action Tasks', icon: CheckSquare },
-    { id: 'evaluation', label: 'Quality Benchmark', icon: TestTube2, badge: '15 TCs' },
+    { id: 'evaluation', label: 'Quality Benchmark', icon: TestTube2, badge: '12 TCs' },
     { id: 'audit', label: 'Audit Log', icon: History },
     { id: 'pricing', label: 'Pricing & Plans', icon: CreditCard },
     { id: 'settings', label: 'Settings', icon: Settings },

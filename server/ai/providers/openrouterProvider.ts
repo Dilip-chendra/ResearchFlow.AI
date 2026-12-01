@@ -225,8 +225,8 @@ export class OpenRouterProvider implements AIProvider {
         const isTimeout = err.name === 'AbortError' || err.message?.includes('timeout') || err.message?.includes('aborted');
         const failureCategory: FailureCategory = isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR';
 
-        if (attempt < maxRetries) {
-          const jitterMs = 400 + Math.random() * 400;
+        if (!isTimeout && attempt < maxRetries) {
+          const jitterMs = 300 + Math.random() * 300;
           await new Promise(resolve => setTimeout(resolve, jitterMs));
           continue;
         }

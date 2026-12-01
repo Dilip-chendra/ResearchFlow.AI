@@ -21,16 +21,8 @@ export const EvidenceExplorerView: React.FC = () => {
   const loadEvidence = async () => {
     try {
       setLoading(true);
-      const jobs = await api.getResearchJobs();
-      const allEvidence: Evidence[] = [];
-
-      for (const j of jobs) {
-        const full = await api.getResearchJob(j.id);
-        if (full.evidence) {
-          allEvidence.push(...full.evidence);
-        }
-      }
-      setEvidence(allEvidence);
+      const allEvidence = await api.getAllEvidence();
+      setEvidence(allEvidence || []);
     } catch (err: any) {
       addToast(err.message, 'error');
     } finally {

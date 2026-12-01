@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { api } from '../../lib/api';
 import { VoiceDictationSection } from './VoiceDictationSection';
@@ -78,6 +78,14 @@ export const NewResearchModal: React.FC = () => {
   const [activeDictationTarget, setActiveDictationTarget] = useState<
     'businessDescription' | 'campaignObjective' | 'targetAudience' | 'notes'
   >('notes');
+
+  useEffect(() => {
+    if (isNewResearchModalOpen && activeWorkspace) {
+      if (activeWorkspace.businessName) setBusinessName(activeWorkspace.businessName);
+      if (activeWorkspace.description) setBusinessDescription(activeWorkspace.description);
+      if (activeWorkspace.targetAudience) setTargetAudience(activeWorkspace.targetAudience);
+    }
+  }, [isNewResearchModalOpen, activeWorkspace?.id]);
 
   if (!isNewResearchModalOpen) return null;
 
@@ -366,12 +374,13 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
       setSelectedJobId(job.id);
       setActiveView('research');
 
-      // Auto trigger execution
-      api.runResearchJob(job.id).catch(err => {
-        console.error('Job run error:', err);
-      });
-
-      refreshWorkspaces();
+      // Auto trigger execution and surface any error cleanly
+      api.runResearchJob(job.id)
+        .then(() => refreshWorkspaces())
+        .catch(err => {
+          console.error('Job run error:', err);
+          addToast(err?.message || 'Research pipeline encountered an error', 'error');
+        });
     } catch (err: any) {
       setValidationError(err.message || 'Failed to initialize research job.');
     } finally {

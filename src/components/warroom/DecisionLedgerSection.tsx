@@ -29,7 +29,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
   onNavigateToTasks,
   onNavigateToCampaigns,
 }) => {
-  const { addToast } = useWorkspace();
+  const { activeWorkspace, addToast } = useWorkspace();
   const [decisions, setDecisions] = useState<StrategicDecision[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -43,7 +43,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
 
   useEffect(() => {
     loadDecisions();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const loadDecisions = async () => {
     try {

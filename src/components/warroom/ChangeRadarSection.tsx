@@ -27,7 +27,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
   onRefreshOverview,
   onNavigateToTasks,
 }) => {
-  const { addToast } = useWorkspace();
+  const { activeWorkspace, addToast } = useWorkspace();
   const [items, setItems] = useState<CompetitiveChangeItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filterType, setFilterType] = useState<string>('ALL');
@@ -43,7 +43,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
 
   useEffect(() => {
     loadRadar();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const loadRadar = async () => {
     try {

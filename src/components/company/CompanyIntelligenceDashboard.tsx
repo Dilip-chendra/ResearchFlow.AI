@@ -41,7 +41,7 @@ import { AddPropertyModal } from './AddPropertyModal';
 import { CompanyIntelligenceWizard } from './CompanyIntelligenceWizard';
 
 export const CompanyIntelligenceDashboard: React.FC = () => {
-  const { addToast } = useWorkspace();
+  const { activeWorkspace, addToast } = useWorkspace();
   const [isWizardMode, setIsWizardMode] = useState(false);
   const [activeTab, setActiveTab] = useState<'8d' | 'footprint' | 'product' | 'customer' | 'telemetry' | 'corrections'>('8d');
   const [isLoading, setIsLoading] = useState(true);
@@ -92,13 +92,13 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
 
   useEffect(() => {
     loadAllData();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const handleTriggerCrawl = async () => {
     try {
       setIsCrawling(true);
       addToast('Launching deep multi-source crawl across digital footprint...', 'info');
-      const res = await api.triggerDeepCrawl({ maxPageBudget: 25, maxDepth: 2 });
+      const res = await api.triggerDeepCrawl({ maxPageBudget: 10, maxDepth: 2 });
       if (res?.job) {
         addToast(`Crawl completed: analyzed ${res.job.pagesAnalyzed} pages.`, 'success');
         await loadAllData();

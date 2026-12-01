@@ -20,8 +20,36 @@ import { aiGateway } from '../ai/gateway';
 import { User, Workspace, ActionableTaskItem, ExecutionTask, JobStatus, AIProviderType } from '../types';
 import { signalMonitoringService } from '../services/signalMonitoringService';
 import { emailService } from '../services/emailService';
+import { extractAndParseJson } from '../utils/jsonParser';
 
 export const apiRouter = Router();
+
+// Ensure Neon hydration/incremental sync on API requests and flush Neon writes before responding to mutations
+apiRouter.use(async (req, res, next) => {
+  try {
+    await db.ensureHydrated();
+    if (req.method !== 'OPTIONS') {
+      await db.syncIncrementalFromNeon();
+    }
+  } catch (err: any) {
+    logger.warn('[API] Middleware sync warning:', err?.message || err);
+  }
+
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const origJson = res.json.bind(res);
+    let flushed = false;
+    res.json = ((body?: any) => {
+      if (flushed) return origJson(body);
+      flushed = true;
+      db.flushNeonWrites()
+        .catch(() => {})
+        .finally(() => origJson(body));
+      return res;
+    }) as any;
+  }
+
+  next();
+});
 
 // Helper to extract authenticated user from Request
 export function getAuthUser(req: Request): User | null {
@@ -702,7 +730,7 @@ Return STRICT JSON only matching this format:
         preferredProvider: 'gemini',
       });
 
-      const parsed = JSON.parse(result.output);
+      const parsed = extractAndParseJson<any>(result.output).data;
       if (Array.isArray(parsed.competitors)) {
         competitors = parsed.competitors;
       } else if (Array.isArray(parsed)) {
@@ -761,7 +789,7 @@ Return STRICT JSON only matching this format:
   }
 });
 
-apiRouter.post('/research/jobs', (req: Request, res: Response) => {
+apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
   const {
     businessName,
@@ -771,6 +799,14 @@ apiRouter.post('/research/jobs', (req: Request, res: Response) => {
     competitorUrls,
     additionalUrls,
   } = req.body;
+
+  if (!businessName || !String(businessName).trim()) {
+    return res.status(400).json({ error: 'Business name is required.' });
+  }
+  const allUrls = [...(competitorUrls || []), ...(additionalUrls || [])].filter(Boolean);
+  if (allUrls.length === 0) {
+    return res.status(400).json({ error: 'At least one competitor or research URL is required.' });
+  }
 
   // Enforce SaaS Subscription Quota
   const entitlementCheck = entitlementEngine.check(wsId, 'RESEARCH_RUN', 1);
@@ -793,10 +829,10 @@ apiRouter.post('/research/jobs', (req: Request, res: Response) => {
   try {
     const job = researchService.createJob(
       {
-        businessName,
-        businessDescription,
-        campaignObjective,
-        targetAudience,
+        businessName: String(businessName).trim(),
+        businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
+        campaignObjective: campaignObjective || 'Identify competitive positioning and GTM opportunities',
+        targetAudience: targetAudience || 'Target buyers and decision makers',
         competitorUrls: competitorUrls || [],
         additionalUrls: additionalUrls || [],
       },
@@ -804,6 +840,7 @@ apiRouter.post('/research/jobs', (req: Request, res: Response) => {
     );
     // Deduct run from quota
     entitlementEngine.consume(wsId, 'RESEARCH_RUN', 1);
+    await db.flushNeonWrites();
     res.json(job);
   } catch (err: any) {
     logger.error('Failed to create research job', err);
@@ -811,9 +848,9 @@ apiRouter.post('/research/jobs', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.get('/research/jobs/:id', (req: Request, res: Response) => {
+apiRouter.get('/research/jobs/:id', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
+  const job = await db.ensureResearchJobLoaded(req.params.id, wsId);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
   // Include related counts and objects
@@ -844,19 +881,25 @@ apiRouter.get('/research/jobs/:id', (req: Request, res: Response) => {
 apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
   try {
-    // Run asynchronously or await
     const job = await researchService.runJob(req.params.id, wsId);
+    if (job.status === 'failed' && job.evidenceCount === 0) {
+      // Do not burn a monthly run quota when all sources failed or validation blocked the run
+      db.recordQuotaUsage(job.workspaceId || wsId, { runs: -1 });
+    }
+    await db.flushNeonWrites();
     res.json(job);
   } catch (err: any) {
     logger.error(`Failed to run research job ${req.params.id}`, err);
-    res.status(500).json({ error: err.message });
+    res.status(err?.message?.includes('not found') ? 404 : 500).json({ error: err.message });
   }
 });
 
-apiRouter.delete('/research/jobs/:id', (req: Request, res: Response) => {
+apiRouter.delete('/research/jobs/:id', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  await db.ensureResearchJobLoaded(req.params.id, wsId);
   const ok = db.deleteResearchJob(req.params.id, wsId);
   if (!ok) return res.status(404).json({ error: 'Job not found' });
+  await db.flushNeonWrites();
   res.json({ success: true });
 });
 
@@ -1114,7 +1157,7 @@ apiRouter.get('/research/insights/summary', async (req: Request, res: Response) 
   const workspace = db.getWorkspace(wsId);
   const jobs = db.listResearchJobs(wsId);
   const evidenceList = db.listAllEvidenceForWorkspace(wsId);
-  const conflicts = db.listConflicts(wsId);
+  const conflicts = db.listConflictsForWorkspace(wsId);
 
   const targetBusinessName = workspace?.businessName || jobs[0]?.businessName || workspace?.name || 'Your Business';
   const targetDescription = workspace?.description || jobs[0]?.businessDescription || 'Market intelligence and strategic positioning workspace.';
@@ -1142,7 +1185,7 @@ apiRouter.post('/research/insights/summary/regenerate', async (req: Request, res
   const workspace = db.getWorkspace(wsId);
   const jobs = db.listResearchJobs(wsId);
   const evidenceList = db.listAllEvidenceForWorkspace(wsId);
-  const conflicts = db.listConflicts(wsId);
+  const conflicts = db.listConflictsForWorkspace(wsId);
 
   const targetBusinessName = workspace?.businessName || jobs[0]?.businessName || workspace?.name || 'Your Business';
   const targetDescription = workspace?.description || jobs[0]?.businessDescription || 'Market intelligence and strategic positioning workspace.';
@@ -1633,10 +1676,10 @@ apiRouter.post('/ai/ping', async (req: Request, res: Response) => {
   const { provider, modelId } = req.body;
   try {
     if (provider === 'gemini') {
-      const ping = await geminiProvider.healthCheck(modelId);
+      const ping = await geminiProvider.healthCheck(undefined, modelId);
       return res.json(ping);
     }
-    const ping = await openRouterProvider.healthCheck(modelId || 'openrouter/free');
+    const ping = await openRouterProvider.healthCheck(undefined, modelId || 'openrouter/free');
     return res.json(ping);
   } catch (err: any) {
     res.status(500).json({ healthy: false, latencyMs: 0, error: err.message });
@@ -2359,7 +2402,7 @@ apiRouter.get('/campaigns', (req: Request, res: Response) => {
 /**
  * Get full campaign workspace details by ID
  */
-apiRouter.get('/campaigns/:id', (req: Request, res: Response) => {
+apiRouter.get('/campaigns/:id', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req, res);
   try {
     let brief = db.getCampaignBrief(req.params.id);
@@ -2376,10 +2419,10 @@ apiRouter.get('/campaigns/:id', (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Unauthorized: Campaign belongs to a different workspace' });
     }
 
-    const job = db.getResearchJob(brief.researchJobId, wsId);
+    const job = await db.ensureResearchJobLoaded(brief.researchJobId, wsId);
     const assets = db.listCampaignAssets(brief.researchJobId);
     const evidence = db.listEvidence(brief.researchJobId);
-    const intel = db.getIntelligence(brief.researchJobId);
+    const intel = db.getIntelligenceByJobId(brief.researchJobId);
 
     res.json({
       campaign: brief,
@@ -2772,13 +2815,13 @@ apiRouter.post('/campaigns/:id/red-team', async (req: Request, res: Response) =>
       return res.status(404).json({ error: 'Campaign brief not found' });
     }
 
-    const job = db.getResearchJob(brief.researchJobId, wsId);
+    const job = await db.ensureResearchJobLoaded(brief.researchJobId, wsId);
     if (!job) {
       return res.status(404).json({ error: 'Associated research job not found' });
     }
 
     const evidence = db.listEvidence(job.id);
-    const intel = db.getIntelligence(job.id);
+    const intel = db.getIntelligenceByJobId(job.id);
 
     const simulation = await geminiAIService.generateRedTeamAnalysis({
       businessName: job.businessName,
@@ -2818,14 +2861,14 @@ apiRouter.post('/intelligence/:jobId/battlecard', async (req: Request, res: Resp
   const jobId = req.params.jobId;
 
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: 'Research job not found' });
     }
 
     const competitorName = req.body.competitorName || job.businessName;
     const evidence = db.listEvidence(job.id);
-    const intel = db.getIntelligence(job.id);
+    const intel = db.getIntelligenceByJobId(job.id);
 
     const battlecard = await geminiAIService.generateBattlecard({
       competitorName,
@@ -2864,7 +2907,7 @@ apiRouter.get('/intelligence/:jobId/matrix', async (req: Request, res: Response)
   const jobId = req.params.jobId;
 
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: 'Research job not found' });
     }
@@ -2895,7 +2938,7 @@ apiRouter.post('/intelligence/:jobId/matrix/recalculate', async (req: Request, r
   const { xAxisLabel, yAxisLabel } = req.body;
 
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: 'Research job not found' });
     }
@@ -2925,12 +2968,12 @@ apiRouter.get('/intelligence/:jobId/audio-briefing', async (req: Request, res: R
   const jobId = req.params.jobId;
 
   try {
-    const job = db.getResearchJob(jobId, wsId);
+    const job = await db.ensureResearchJobLoaded(jobId, wsId);
     if (!job) {
       return res.status(404).json({ error: 'Research job not found' });
     }
 
-    const intel = db.getIntelligence(jobId);
+    const intel = db.getIntelligenceByJobId(jobId);
     const brief = db.getCampaignBriefByJobId(jobId);
     const evidence = db.listEvidence(jobId);
 

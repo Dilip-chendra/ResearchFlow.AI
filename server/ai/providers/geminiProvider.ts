@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger';
 export class GeminiProvider implements AIProvider {
   public readonly name = 'gemini' as const;
   private aiClient: GoogleGenAI | null = null;
-  private readonly defaultModel = 'gemini-3.6-flash';
+  private readonly defaultModel = 'gemini-3-flash-preview';
 
   private getClient(customKey?: string): GoogleGenAI | null {
     const key = customKey || process.env.GEMINI_API_KEY;
@@ -77,7 +77,7 @@ export class GeminiProvider implements AIProvider {
         prompt: 'Return json: {"status":"healthy"}',
         temperature: 0.1,
         maxTokens: 50,
-        timeoutMs: 15000,
+        timeoutMs: 12000,
       }, true, key);
       const latencyMs = Date.now() - start;
       if (res.success) {
@@ -126,10 +126,11 @@ export class GeminiProvider implements AIProvider {
       }
     }
 
-    const timeoutMs = options.timeoutMs || 90000;
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`Gemini API request timed out after ${timeoutMs}ms`)), timeoutMs)
-    );
+    const timeoutMs = options.timeoutMs || 30000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Gemini API request timed out after ${timeoutMs}ms`)), timeoutMs);
+    });
 
     try {
       const response = await Promise.race([
@@ -179,13 +180,30 @@ export class GeminiProvider implements AIProvider {
         failureCategory,
         errorMessage: `Gemini API error: ${err.message}`,
       };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
   private mapModelName(model: string): string {
-    if (model.includes('3.6') || model === 'gemini-3.6-flash') return 'gemini-3.6-flash';
-    if (model.includes('3.7')) return 'gemini-3.7-flash';
-    if (model.includes('flash')) return 'gemini-3.6-flash';
+    const clean = (model || '').trim();
+    if (!clean || clean.includes('3.6') || clean.includes('3.7')) {
+      return this.defaultModel;
+    }
+    if (
+      clean === 'gemini-3-flash-preview' ||
+      clean === 'gemini-flash-latest' ||
+      clean === 'gemini-flash-lite-latest' ||
+      clean === 'gemini-3.1-pro-preview' ||
+      clean === 'gemini-3.1-flash-lite' ||
+      clean.startsWith('gemini-2.') ||
+      clean.startsWith('gemini-3')
+    ) {
+      return clean;
+    }
+    if (clean.includes('lite')) return 'gemini-flash-lite-latest';
+    if (clean.includes('pro')) return 'gemini-3.1-pro-preview';
+    if (clean.includes('flash')) return this.defaultModel;
     return this.defaultModel;
   }
 

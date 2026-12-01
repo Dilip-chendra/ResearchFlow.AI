@@ -21,6 +21,7 @@ import {
 
 export const BillingSettingsTab: React.FC = () => {
   const {
+    activeWorkspace,
     subscription,
     subscriptionPlan,
     quotaUsage,
@@ -49,7 +50,7 @@ export const BillingSettingsTab: React.FC = () => {
 
   useEffect(() => {
     fetchTransactions();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const handleRefresh = async () => {
     setRefreshing(true);

@@ -21,6 +21,7 @@ import { logger } from '../utils/logger';
 
 export class AIOrchestrator {
   private routingMode: AIRoutingMode = 'BALANCED';
+  private geminiCooldowns: Map<string, number> = new Map();
   private testMode: {
     failureInjectionEnabled: boolean;
     simulatedFailureType?: FailureCategory;
@@ -178,8 +179,14 @@ export class AIOrchestrator {
       details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain },
     });
 
-    // 3. Iterate through candidate chain
+    // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless 60s hangs)
+    const maxLoopBudgetMs = Math.max((options.timeoutPerModelMs || 6000) * 2, 12000);
     for (let i = 0; i < candidateChain.length; i++) {
+      if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
+        logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
+        break;
+      }
+
       const modelId = candidateChain[i];
       attemptsCount++;
       fallbackChainUsed.push(modelId);
@@ -212,7 +219,7 @@ export class AIOrchestrator {
             schema: options.schema,
             temperature: options.temperature ?? 0.2,
             workspaceId,
-            timeoutMs: options.timeoutPerModelMs || 12000,
+            timeoutMs: options.timeoutPerModelMs || 6000,
           });
         } else if (isGeminiModel && geminiProvider.isConfigured()) {
           res = await geminiProvider.generateStructured<T>(modelId, {
@@ -222,7 +229,7 @@ export class AIOrchestrator {
             schema: options.schema,
             temperature: options.temperature ?? 0.2,
             workspaceId,
-            timeoutMs: options.timeoutPerModelMs || 12000,
+            timeoutMs: options.timeoutPerModelMs || 6000,
           });
         } else {
           // Provider not configured, skip
@@ -255,6 +262,13 @@ export class AIOrchestrator {
             lastError = `Schema validation failed: missing ${validated.missingFields.join(', ')}`;
           }
         } else {
+          if (isGeminiModel) {
+            if (res.failureCategory === 'RATE_LIMIT') {
+              this.geminiCooldowns.set(modelId, Date.now() + 300000);
+            } else if (res.failureCategory === 'PROVIDER_UNAVAILABLE') {
+              this.geminiCooldowns.set(modelId, Date.now() + 60000);
+            }
+          }
           lastError = res.errorMessage || `Model ${modelId} failed with category ${res.failureCategory || 'UNKNOWN'}`;
           db.recordAudit({
             workspaceId,
@@ -333,6 +347,16 @@ export class AIOrchestrator {
     };
   }
 
+  private isGeminiAvailable(modelId: string): boolean {
+    const until = this.geminiCooldowns.get(modelId);
+    if (!until) return true;
+    if (Date.now() >= until) {
+      this.geminiCooldowns.delete(modelId);
+      return true;
+    }
+    return false;
+  }
+
   private buildCandidateChain(options: AIOrchestrationOptions): string[] {
     if (options.customFallbackModels && options.customFallbackModels.length > 0) {
       return options.customFallbackModels;
@@ -341,32 +365,33 @@ export class AIOrchestrator {
     const chain: string[] = [];
     const hasGemini = geminiProvider.isConfigured();
     const hasOpenRouter = openRouterProvider.isConfigured();
+    const activeGemini = ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-flash-latest']
+      .filter(m => this.isGeminiAvailable(m));
 
     if (this.routingMode === 'BALANCED') {
-      if (hasGemini) {
-        chain.push('gemini-3.6-flash');
-        chain.push('gemini-3.7-flash');
+      if (hasGemini && activeGemini.length > 0) {
+        chain.push(...activeGemini.slice(0, 2));
       }
       if (hasOpenRouter) {
         const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
-        chain.push(...freeModels.slice(0, 3));
+        chain.push(...freeModels.slice(0, 2));
       }
     } else if (this.routingMode === 'FREE_ONLY') {
       if (hasOpenRouter) {
         const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
         chain.push(...freeModels.slice(0, 3));
       }
-      if (hasGemini) {
-        chain.push('gemini-3.6-flash', 'gemini-3.7-flash');
+      if (hasGemini && activeGemini.length > 0) {
+        chain.push(...activeGemini.slice(0, 2));
       }
     } else {
       if (options.preferredModel) chain.push(options.preferredModel);
-      if (hasGemini) chain.push('gemini-3.6-flash');
+      if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
       if (hasOpenRouter) chain.push('openrouter/free');
     }
 
     if (chain.length === 0) {
-      chain.push('gemini-3.6-flash', 'openrouter/free');
+      chain.push('gemini-3-flash-preview', 'openrouter/free');
     }
 
     return Array.from(new Set(chain));
@@ -381,7 +406,12 @@ export class AIOrchestrator {
 
     switch (taskType) {
       case 'RESEARCH_EXTRACTION':
-        if (!Array.isArray(data) && !Array.isArray(data.evidence) && !Array.isArray(data.items)) {
+        if (
+          !Array.isArray(data) &&
+          !Array.isArray(data.evidence) &&
+          !Array.isArray(data.items) &&
+          !Array.isArray(data.competitors)
+        ) {
           missing.push('evidence_array');
         }
         break;

@@ -207,9 +207,14 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
     }
   };
 
-  const handleExport = (format: 'markdown' | 'json') => {
+  const handleExport = async (format: 'markdown' | 'json') => {
     if (!campaign) return;
-    window.open(`/api/campaigns/${campaign.id}/export?format=${format}`, '_blank');
+    try {
+      await api.exportCampaign(campaign.id, format);
+      addToast(`Exported campaign brief (${format.toUpperCase()})`, 'success');
+    } catch (err: any) {
+      addToast(err.message || 'Export failed', 'error');
+    }
   };
 
   if (loading) {

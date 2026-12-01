@@ -59,12 +59,13 @@ const PROVIDER_METADATA: Record<
   },
   GEMINI: {
     name: 'Google Gemini',
-    description: 'Gemini 2.0 Flash and 1.5 Pro via Google AI Studio API.',
+    description: 'Gemini 3 Flash Preview and Flash Latest via Google AI Studio API.',
     docsUrl: 'https://aistudio.google.com/app/apikey',
     keyPlaceholder: 'AIzaSy...',
     models: [
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Fast Multi-Modal)', badge: 'Default' },
-      { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro (Deep Context)' },
+      { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (Fast & Current)', badge: 'Default' },
+      { id: 'gemini-flash-latest', label: 'Gemini Flash Latest (Auto-Updated)' },
+      { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview (Deep Reasoning)' },
     ],
   },
   OPENROUTER: {
@@ -73,6 +74,7 @@ const PROVIDER_METADATA: Record<
     docsUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-v1-...',
     models: [
+      { id: 'openrouter/free', label: 'OpenRouter Free Auto-Router', badge: 'Free' },
       { id: 'google/gemini-2.0-flash-001', label: 'Gemini 2.0 Flash (OpenRouter)' },
       { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet (OpenRouter)' },
       { id: 'openai/gpt-4o-mini', label: 'GPT-4o mini (OpenRouter)' },
@@ -81,7 +83,7 @@ const PROVIDER_METADATA: Record<
 };
 
 export const AIProvidersSettingsTab: React.FC = () => {
-  const { addToast } = useWorkspace();
+  const { activeWorkspace, addToast } = useWorkspace();
 
   const [keys, setKeys] = useState<BYOKPublicSummary[]>([]);
   const [config, setConfig] = useState<WorkspaceAIConfig | null>(null);
@@ -123,7 +125,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const handleTestConnection = async () => {
     if (!inputApiKey.trim()) {

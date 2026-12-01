@@ -77,12 +77,13 @@ const setStorageItem = (key: string, value: string | null) => {
   }
 };
 
-let currentWorkspaceId = 'ws_demo_sandbox';
+let currentWorkspaceId = getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
 let currentAuthToken: string | null = getStorageItem('rf_auth_token');
 let currentDemoMode = getStorageItem('rf_demo_mode') === 'true';
 
-export function setActiveWorkspaceHeader(workspaceId: string) {
-  currentWorkspaceId = workspaceId;
+export function setActiveWorkspaceHeader(workspaceId: string | null) {
+  currentWorkspaceId = workspaceId || 'ws_demo_sandbox';
+  setStorageItem('rf_workspace_id', workspaceId);
 }
 
 export function setAuthToken(token: string | null) {
@@ -125,7 +126,12 @@ async function request<T>(endpoint: string, options: RequestInit & { timeoutMs?:
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({ error: response.statusText }));
-      throw new Error(errorBody.error || `HTTP error ${response.status}`);
+      const msg = errorBody.message || errorBody.error || `HTTP error ${response.status}`;
+      const err: any = new Error(msg);
+      err.status = response.status;
+      err.code = errorBody.code;
+      err.details = errorBody.details;
+      throw err;
     }
 
     return await response.json();
@@ -708,5 +714,56 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(updates),
     }),
+
+  // AI Orchestration & Diagnostics
+  getAiHealth: () => request<any>('/api/ai/health'),
+  syncAiCatalog: () => request<{ success: boolean; count?: number; error?: string }>('/api/ai/sync-catalog', { method: 'POST' }),
+  setAiRoutingMode: (mode: string) =>
+    request<{ success: boolean; mode: string }>('/api/ai/routing-mode', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+  setAiTestMode: (enabled: boolean, failureType?: string) =>
+    request<{ success: boolean; testMode: any }>('/api/ai/test-mode', {
+      method: 'POST',
+      body: JSON.stringify({ enabled, failureType }),
+    }),
+  resetAiHealth: (modelId?: string) =>
+    request<{ success: boolean; health: any }>('/api/ai/reset-health', {
+      method: 'POST',
+      body: JSON.stringify({ modelId }),
+    }),
+  pingAi: (provider: 'openrouter' | 'gemini', modelId?: string) =>
+    request<{ healthy: boolean; latencyMs: number; error?: string }>('/api/ai/ping', {
+      method: 'POST',
+      body: JSON.stringify({ provider, modelId }),
+    }),
+
+  // Authenticated Campaign Export
+  exportCampaign: async (campaignId: string, format: 'markdown' | 'json') => {
+    const token = currentAuthToken || getStorageItem('rf_auth_token');
+    const demoMode = currentDemoMode || getStorageItem('rf_demo_mode') === 'true';
+    const wsId = currentWorkspaceId || getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/export?format=${format}`, {
+      headers: {
+        'x-workspace-id': wsId,
+        ...(demoMode ? { 'x-demo-mode': 'true' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(errorBody.message || errorBody.error || `Export failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `campaign-${campaignId}.${format === 'json' ? 'json' : 'md'}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 };
 

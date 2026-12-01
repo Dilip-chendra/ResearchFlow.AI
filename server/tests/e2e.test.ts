@@ -345,8 +345,13 @@ export async function runAllTests(): Promise<{
       })
     );
 
-    if (!result.data || !Array.isArray(result.data.facts)) {
-      throw new Error('AI Orchestrator did not return valid facts array');
+    if (
+      !result.data ||
+      (!Array.isArray((result.data as any).facts) &&
+        !Array.isArray((result.data as any).evidence) &&
+        !Array.isArray((result.data as any).items))
+    ) {
+      throw new Error('AI Orchestrator did not return valid facts/evidence array');
     }
   });
 

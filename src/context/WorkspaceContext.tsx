@@ -282,8 +282,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setIsAuthenticated(true);
         setWorkspaces(data.workspaces || []);
         if (data.workspaces && data.workspaces.length > 0) {
-          const current = activeWorkspace
-            ? data.workspaces.find(w => w.id === activeWorkspace.id) || data.workspaces[0]
+          const savedWsId = (() => {
+            try { return localStorage.getItem('rf_workspace_id'); } catch { return null; }
+          })();
+          const preferredId = activeWorkspace?.id || savedWsId;
+          const current = preferredId
+            ? data.workspaces.find(w => w.id === preferredId) || data.workspaces[0]
             : data.workspaces[0];
           setActiveWorkspaceState(current);
           setActiveWorkspaceHeader(current.id);
@@ -440,6 +444,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // continue logout locally
     }
     setAuthToken(null);
+    setActiveWorkspaceHeader(null);
     setDemoModeHeader(false);
     setIsDemoMode(false);
     setUser(null);
@@ -603,8 +608,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   useEffect(() => {
-    refreshWorkspaces();
-    refreshSubscription();
+    const hasSession =
+      typeof localStorage !== 'undefined' &&
+      (Boolean(localStorage.getItem('rf_auth_token')) || localStorage.getItem('rf_demo_mode') === 'true');
+    if (hasSession) {
+      refreshWorkspaces();
+      refreshSubscription();
+    } else {
+      setIsLoading(false);
+    }
   }, [refreshSubscription]);
 
   return (
