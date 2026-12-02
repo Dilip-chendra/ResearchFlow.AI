@@ -136,7 +136,13 @@ export interface Evidence {
   reviewNotes?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  canonicalHash?: string;
+  duplicateOfId?: string;
+  sourceTrustScore?: number;
+  freshnessScore?: number;
 }
+
+export type ConflictClassification = 'CONCURRENT_CONTRADICTION' | 'TEMPORAL_STATE_CHANGE' | 'AMBIGUOUS_SCOPE';
 
 export interface ConflictItem {
   id: string;
@@ -146,12 +152,17 @@ export interface ConflictItem {
   description: string;
   severity: ConflictSeverity;
   status: ConflictStatus;
+  classification?: ConflictClassification;
+  timeSpanHours?: number;
+  winningSourceReason?: string;
   conflictingValues: {
     sourceId: string;
     sourceUrl: string;
     sourceTitle: string;
     value: string;
     evidenceId: string;
+    retrievedAt?: string;
+    sourceTrustScore?: number;
   }[];
   resolutionNotes?: string;
   detectedAt: string;
@@ -1709,5 +1720,309 @@ export interface WorkspaceAIConfig {
   lastTestedAt?: string;
   updatedAt: string;
 }
+
+// ============================================================================
+// PROPRIETARY MOAT ARCHITECTURE: RIG, TMM, EIE, ODE, DIL & BENCHMARK TYPES
+// ============================================================================
+
+export type RIGEpistemicStatus = 'FACT' | 'INFERENCE' | 'HYPOTHESIS';
+
+export type RIGEntityType =
+  | 'COMPANY'
+  | 'COMPETITOR'
+  | 'PRODUCT'
+  | 'FEATURE'
+  | 'CUSTOMER_SEGMENT'
+  | 'MARKET'
+  | 'INDUSTRY_TREND'
+  | 'PRICING_CHANGE'
+  | 'PRODUCT_LAUNCH'
+  | 'PARTNERSHIP'
+  | 'HIRING_SIGNAL'
+  | 'FUNDING_SIGNAL'
+  | 'TECHNOLOGY_CHANGE'
+  | 'OPPORTUNITY'
+  | 'THREAT'
+  | 'EVIDENCE_SOURCE'
+  | 'CLAIM'
+  | 'DECISION'
+  | 'ACTION'
+  | 'OUTCOME';
+
+export type RIGRelationType =
+  | 'COMPETES_WITH'
+  | 'OFFERS_PRODUCT'
+  | 'HAS_FEATURE'
+  | 'TARGETS_SEGMENT'
+  | 'OPERATES_IN'
+  | 'AFFECTS_SEGMENT'
+  | 'EXPERIENCED_CHANGE'
+  | 'SUPPORTED_BY'
+  | 'CONTRADICTS'
+  | 'SUPERSEDES'
+  | 'DUPLICATE_OF'
+  | 'DERIVES_OPPORTUNITY'
+  | 'POSES_THREAT'
+  | 'INFORMED_DECISION'
+  | 'EXECUTED_ACTION'
+  | 'PRODUCED_OUTCOME'
+  | 'RELATES_TO';
+
+export interface IntelligenceEntityNode {
+  id: string;
+  workspaceId: string;
+  entityType: RIGEntityType;
+  canonicalKey: string;
+  label: string;
+  summary: string;
+  attributes: Record<string, any>;
+  epistemicStatus: RIGEpistemicStatus;
+  confidenceScore: number; // Heuristic confidence 0-100 (NOT statistical probability)
+  confidenceBand: ConfidenceLevel;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  lastVerifiedAt: string;
+  sourceIds: string[];
+  evidenceIds: string[];
+  aliases: string[];
+  observationCount: number;
+  freshnessScore: number; // 0-100 decay score
+  isStale: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IntelligenceEdge {
+  id: string;
+  workspaceId: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  relationType: RIGRelationType;
+  weight: number; // 0-1
+  epistemicStatus: RIGEpistemicStatus;
+  confidenceScore: number; // Heuristic 0-100
+  supportingEvidenceIds: string[];
+  observationId?: string;
+  metadata?: Record<string, any>;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketObservation {
+  id: string;
+  workspaceId: string;
+  entityNodeId: string;
+  entityLabel: string;
+  entityType: RIGEntityType;
+  fieldChanged: string;
+  previousState: any;
+  newState: any;
+  changeSummary: string;
+  sourceId?: string;
+  sourceUrl?: string;
+  sourceTitle?: string;
+  evidenceId?: string;
+  firstObservedAt: string;
+  publishedAt?: string;
+  lastVerifiedAt: string;
+  confidenceScore: number;
+  epistemicStatus: RIGEpistemicStatus;
+  verificationState: 'OBSERVED' | 'VERIFIED' | 'SUPERSEDED' | 'DISPUTED';
+  recordedAt: string;
+}
+
+export type SourceAuthorityType =
+  | 'FIRST_PARTY_VENDOR'
+  | 'PRICING_OR_DOCS'
+  | 'NEWS_OR_PR'
+  | 'USER_REVIEW'
+  | 'SOCIAL_DISCUSSION'
+  | 'AI_INFERENCE'
+  | 'UNKNOWN';
+
+export interface SourceQualityProfile {
+  id: string;
+  workspaceId: string;
+  domain: string;
+  sourceType: SourceAuthorityType;
+  baseTrustScore: number; // 0-100 heuristic score
+  verificationCount: number;
+  conflictCount: number;
+  conflictRate: number; // 0-1
+  avgFreshnessDays: number;
+  lastAuditedAt: string;
+}
+
+export interface KnowledgeGapItem {
+  id: string;
+  workspaceId: string;
+  relatedEntityId?: string;
+  relatedEntityLabel?: string;
+  topic: string;
+  gapDescription: string;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
+  epistemicImpact: string;
+  recommendedVerificationQuery: string;
+  status: 'OPEN' | 'RESOLVED';
+  detectedAt: string;
+  resolvedAt?: string;
+}
+
+export interface EvidenceQualityEvaluation {
+  totalEvidence: number;
+  uniqueClaimsCount: number;
+  duplicatesCollapsedCount: number;
+  verifiedCount: number;
+  staleCount: number;
+  avgTrustScore: number;
+  avgFreshnessScore: number;
+  conflictBreakdown: {
+    concurrentContradictions: number;
+    temporalStateChanges: number;
+    ambiguousScopes: number;
+    resolvedCount: number;
+  };
+  knowledgeGaps: KnowledgeGapItem[];
+  sourceProfiles: SourceQualityProfile[];
+}
+
+export interface CompetitorHistoryComparison {
+  competitorId: string;
+  competitorName: string;
+  entityNodeId?: string;
+  fromTimestamp: string;
+  toTimestamp: string;
+  totalObservations: number;
+  changedFields: {
+    field: string;
+    previousValue: any;
+    currentValue: any;
+    observedAt: string;
+    sourceUrl?: string;
+    confidenceScore: number;
+  }[];
+  recentMoves: CompetitorMove[];
+  timeline: MarketObservation[];
+}
+
+export interface StructuredOpportunityBrief {
+  id: string;
+  workspaceId: string;
+  title: string;
+  category: MarketOpportunity['category'];
+  epistemicStatus: RIGEpistemicStatus;
+  confidenceScore: number; // Heuristic score 0-100
+  observedFacts: string[];
+  analyticalInferences: string[];
+  unvalidatedHypotheses: string[];
+  missingInformation: string[];
+  supportingNodeIds: string[];
+  supportingEvidenceIds: string[];
+  targetSegment: string;
+  problemSeverity: 'ACUTE_CRITICAL' | 'FREQUENT_PAIN' | 'MODERATE_FRICTION';
+  cheapestValidationExperiment: string;
+  falsificationCriteria: string;
+  generatedAt: string;
+}
+
+export interface OutcomeRetrievalMatch {
+  decisionId: string;
+  title: string;
+  decisionType: StrategicDecision['decisionType'];
+  status: StrategicDecision['status'];
+  targetOutcome: string;
+  actualOutcome: string;
+  learningNotes?: string;
+  similarityScore: number; // 0-1
+  matchedTerms: string[];
+  confidenceAdjustment: number; // -20 to +15 heuristic adjustment
+  outcomeDeltaScore: number; // -1 to +1 (-1 failed, 0 mixed, +1 exceeded/succeeded)
+  decidedAt: string;
+  outcomeEvaluatedAt?: string;
+}
+
+export interface RankedSignalItem {
+  id: string;
+  title: string;
+  competitorName: string;
+  changeType: string;
+  significance: ChangeSignificance;
+  noveltyScore: number; // 0-100
+  sourceQualityScore: number; // 0-100
+  evidenceStrengthScore: number; // 0-100
+  recencyScore: number; // 0-100
+  objectiveRelevanceScore: number; // 0-100
+  compositeRankScore: number; // Weighted heuristic 0-100
+  isNoiseFiltered: boolean;
+  detectedAt: string;
+  sourceUrl: string;
+}
+
+export interface IntelligenceCenterOverview {
+  workspaceId: string;
+  workspaceName: string;
+  measuredAt: string;
+  compoundingMetrics: {
+    entitiesCount: number;
+    edgesCount: number;
+    observationsCount: number;
+    sourcesCount: number;
+    uniqueClaimsCount: number;
+    duplicatesCollapsedCount: number;
+    openKnowledgeGapsCount: number;
+    unresolvedConflictsCount: number;
+    evaluatedDecisionsCount: number;
+    successfulDecisionsCount: number;
+    avgConfidenceScore: number;
+    avgFreshnessScore: number;
+    evidenceGroundedRatio: number; // 0-100
+  };
+  graph: {
+    nodes: IntelligenceEntityNode[];
+    edges: IntelligenceEdge[];
+  };
+  recentTimeline: MarketObservation[];
+  evidenceQuality: EvidenceQualityEvaluation;
+  structuredOpportunities: StructuredOpportunityBrief[];
+  decisionIntelligence: {
+    totalDecisions: number;
+    evaluatedDecisions: number;
+    successCount: number;
+    mixedCount: number;
+    failedCount: number;
+    avgOutcomeDeltaScore: number;
+    topLessons: OutcomeRetrievalMatch[];
+    activeFeedbackPrompts: string[];
+  };
+  rankedSignals: RankedSignalItem[];
+}
+
+export interface MoatBenchmarkMetrics {
+  runId: string;
+  executedAt: string;
+  datasetSize: number;
+  extractionProvenanceAccuracy: number; // 0-1
+  duplicateDetectionPrecision: number; // 0-1
+  duplicateDetectionRecall: number; // 0-1
+  contradictionDetectionAccuracy: number; // 0-1
+  temporalShiftClassificationAccuracy: number; // 0-1
+  entityResolutionAccuracy: number; // 0-1
+  outcomeRetrievalRelevanceAt3: number; // 0-1
+  signalNoiseFilteringAccuracy: number; // 0-1
+  overallCompositeScore: number; // 0-100
+  caseResults: {
+    caseId: string;
+    category: string;
+    description: string;
+    passed: boolean;
+    expected: string;
+    actual: string;
+  }[];
+  methodologyNotes: string[];
+}
+
 
 

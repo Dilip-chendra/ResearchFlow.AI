@@ -19,6 +19,7 @@ import {
   Target,
   Building2,
   CreditCard,
+  Network,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { BrandLogo } from '../brand/BrandLogo';
@@ -47,6 +48,7 @@ export const Sidebar: React.FC = () => {
     { id: 'overview', label: 'Market Dashboard', icon: LayoutDashboard },
     { id: 'company', label: 'Company Intelligence', icon: Building2, badge: 'Verified' },
     { id: 'war-room', label: 'Market War Room', icon: Target, badge: 'Strategic' },
+    { id: 'advantage', label: 'Advantage Graph', icon: Network, badge: 'RIG Moat' },
     { id: 'research', label: 'Research Runs', icon: Search },
     { id: 'evidence', label: 'Verified Evidence', icon: Database },
     { id: 'intelligence', label: 'Competitor Matrix', icon: BrainCircuit },

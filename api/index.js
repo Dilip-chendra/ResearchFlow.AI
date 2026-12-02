@@ -310,6 +310,64 @@ var init_neonAdapter = __esm({
             await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
             await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
             await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+            await this.sql`
+        CREATE TABLE IF NOT EXISTS rig_nodes (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          canonical_key TEXT NOT NULL,
+          label TEXT NOT NULL,
+          confidence_score DOUBLE PRECISION DEFAULT 50,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted BOOLEAN DEFAULT FALSE,
+          data JSONB NOT NULL
+        )
+      `;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_rig_nodes_ws_key ON rig_nodes(workspace_id, entity_type, canonical_key)`;
+            await this.sql`
+        CREATE TABLE IF NOT EXISTS rig_edges (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          source_node_id TEXT NOT NULL,
+          target_node_id TEXT NOT NULL,
+          relation_type TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted BOOLEAN DEFAULT FALSE,
+          data JSONB NOT NULL
+        )
+      `;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_rig_edges_ws_src_tgt ON rig_edges(workspace_id, source_node_id, target_node_id)`;
+            await this.sql`
+        CREATE TABLE IF NOT EXISTS tmm_observations (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          entity_node_id TEXT NOT NULL,
+          field_changed TEXT NOT NULL,
+          recorded_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_tmm_obs_ws_entity ON tmm_observations(workspace_id, entity_node_id, recorded_at DESC)`;
+            await this.sql`
+        CREATE TABLE IF NOT EXISTS eie_knowledge_gaps (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_eie_gaps_ws ON eie_knowledge_gaps(workspace_id, status)`;
+            await this.sql`
+        CREATE TABLE IF NOT EXISTS eie_source_profiles (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          domain TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_eie_sources_ws ON eie_source_profiles(workspace_id, domain)`;
             this.isInitialized = true;
             logger.info("[NEON] PostgreSQL schema initialized successfully.");
           } catch (err) {
@@ -1245,6 +1303,74 @@ var init_neonAdapter = __esm({
           logger.warn(`[NEON] Failed deleteWorkspaceMember(${id}):`, err?.message || err);
         }
       }
+      async execNeonWrite(label, fn) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await fn();
+        } catch (err) {
+          logger.warn(`[NEON] Failed ${label}:`, err?.message || err);
+        }
+      }
+      saveRigNode(node) {
+        return this.execNeonWrite(`saveRigNode(${node.id})`, async () => {
+          await this.sql`
+        INSERT INTO rig_nodes (id, workspace_id, entity_type, canonical_key, label, confidence_score, updated_at, deleted, data)
+        VALUES (${node.id}, ${node.workspaceId}, ${node.entityType}, ${node.canonicalKey}, ${node.label}, ${node.confidenceScore}, ${node.updatedAt}, false, ${JSON.stringify(node)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          label = EXCLUDED.label,
+          confidence_score = EXCLUDED.confidence_score,
+          updated_at = EXCLUDED.updated_at,
+          deleted = false,
+          data = EXCLUDED.data
+      `;
+        });
+      }
+      saveRigEdge(edge) {
+        return this.execNeonWrite(`saveRigEdge(${edge.id})`, async () => {
+          await this.sql`
+        INSERT INTO rig_edges (id, workspace_id, source_node_id, target_node_id, relation_type, updated_at, deleted, data)
+        VALUES (${edge.id}, ${edge.workspaceId}, ${edge.sourceNodeId}, ${edge.targetNodeId}, ${edge.relationType}, ${edge.updatedAt}, false, ${JSON.stringify(edge)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          updated_at = EXCLUDED.updated_at,
+          deleted = false,
+          data = EXCLUDED.data
+      `;
+        });
+      }
+      saveTmmObservation(obs) {
+        return this.execNeonWrite(`saveTmmObservation(${obs.id})`, async () => {
+          await this.sql`
+        INSERT INTO tmm_observations (id, workspace_id, entity_node_id, field_changed, recorded_at, data)
+        VALUES (${obs.id}, ${obs.workspaceId}, ${obs.entityNodeId}, ${obs.fieldChanged}, ${obs.recordedAt}, ${JSON.stringify(obs)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          data = EXCLUDED.data
+      `;
+        });
+      }
+      saveKnowledgeGap(gap) {
+        return this.execNeonWrite(`saveKnowledgeGap(${gap.id})`, async () => {
+          await this.sql`
+        INSERT INTO eie_knowledge_gaps (id, workspace_id, status, updated_at, data)
+        VALUES (${gap.id}, ${gap.workspaceId}, ${gap.status}, ${gap.resolvedAt || gap.detectedAt}, ${JSON.stringify(gap)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          updated_at = EXCLUDED.updated_at,
+          data = EXCLUDED.data
+      `;
+        });
+      }
+      saveSourceQualityProfile(profile) {
+        return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
+          await this.sql`
+        INSERT INTO eie_source_profiles (id, workspace_id, domain, updated_at, data)
+        VALUES (${profile.id}, ${profile.workspaceId}, ${profile.domain}, ${profile.lastAuditedAt}, ${JSON.stringify(profile)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          updated_at = EXCLUDED.updated_at,
+          data = EXCLUDED.data
+      `;
+        });
+      }
     };
     neonAdapter = new NeonDatabaseAdapter();
   }
@@ -1426,6 +1552,11 @@ var init_store = __esm({
         this.quotaUsages = /* @__PURE__ */ new Map();
         this.byokKeys = /* @__PURE__ */ new Map();
         this.workspaceAIConfigs = /* @__PURE__ */ new Map();
+        this.rigNodes = /* @__PURE__ */ new Map();
+        this.rigEdges = /* @__PURE__ */ new Map();
+        this.tmmObservations = /* @__PURE__ */ new Map();
+        this.sourceQualityProfiles = /* @__PURE__ */ new Map();
+        this.knowledgeGaps = /* @__PURE__ */ new Map();
         this.revokedTokens = /* @__PURE__ */ new Set();
         this.isHydrated = false;
         this.hydrationPromise = null;
@@ -1718,6 +1849,26 @@ var init_store = __esm({
             if (deleted) this.workspaceAIConfigs.delete(id);
             else if (data) this.workspaceAIConfigs.set(id, data);
             break;
+          case "rig_nodes":
+            if (deleted) this.rigNodes.delete(id);
+            else if (data) this.rigNodes.set(id, data);
+            break;
+          case "rig_edges":
+            if (deleted) this.rigEdges.delete(id);
+            else if (data) this.rigEdges.set(id, data);
+            break;
+          case "tmm_observations":
+            if (deleted) this.tmmObservations.delete(id);
+            else if (data) this.tmmObservations.set(id, data);
+            break;
+          case "source_quality_profiles":
+            if (deleted) this.sourceQualityProfiles.delete(id);
+            else if (data) this.sourceQualityProfiles.set(id, data);
+            break;
+          case "knowledge_gaps":
+            if (deleted) this.knowledgeGaps.delete(id);
+            else if (data) this.knowledgeGaps.set(id, data);
+            break;
         }
       }
       async syncIncrementalFromNeon(force = false) {
@@ -1973,6 +2124,11 @@ var init_store = __esm({
           if (parsed.quotaUsages) this.quotaUsages = new Map(parsed.quotaUsages);
           if (parsed.byokKeys) this.byokKeys = new Map(parsed.byokKeys);
           if (parsed.workspaceAIConfigs) this.workspaceAIConfigs = new Map(parsed.workspaceAIConfigs);
+          if (parsed.rigNodes) this.rigNodes = new Map(parsed.rigNodes);
+          if (parsed.rigEdges) this.rigEdges = new Map(parsed.rigEdges);
+          if (parsed.tmmObservations) this.tmmObservations = new Map(parsed.tmmObservations);
+          if (parsed.sourceQualityProfiles) this.sourceQualityProfiles = new Map(parsed.sourceQualityProfiles);
+          if (parsed.knowledgeGaps) this.knowledgeGaps = new Map(parsed.knowledgeGaps);
           for (const [uid, user] of this.users.entries()) {
             if (user.avatarUrl?.includes("images.unsplash.com/photo-1534528741775-53994a69daeb")) {
               user.avatarUrl = "";
@@ -2065,7 +2221,12 @@ var init_store = __esm({
             webhookEvents: Array.from(this.webhookEvents.entries()),
             quotaUsages: Array.from(this.quotaUsages.entries()),
             byokKeys: Array.from(this.byokKeys.entries()),
-            workspaceAIConfigs: Array.from(this.workspaceAIConfigs.entries())
+            workspaceAIConfigs: Array.from(this.workspaceAIConfigs.entries()),
+            rigNodes: Array.from(this.rigNodes.entries()),
+            rigEdges: Array.from(this.rigEdges.entries()),
+            tmmObservations: Array.from(this.tmmObservations.entries()),
+            sourceQualityProfiles: Array.from(this.sourceQualityProfiles.entries()),
+            knowledgeGaps: Array.from(this.knowledgeGaps.entries())
           };
           const dataDir = path.dirname(this.dataFilePath);
           if (!fs.existsSync(dataDir)) {
@@ -5002,6 +5163,69 @@ var init_store = __esm({
           this.persistEntity("workspace_ai_configs", workspaceId, workspaceId, updated);
         }
         return updated;
+      }
+      // ---------------------------------------------------------------------------
+      // Proprietary Moat Infrastructure: RIG, TMM, EIE Persistence & Queries
+      // ---------------------------------------------------------------------------
+      upsertScopedRecord(map, collection, record, neonSave) {
+        map.set(record.id, record);
+        this.scheduleSave();
+        if (neonAdapter.isAvailable()) {
+          if (neonSave) this.trackNeonWrite(neonSave(record), `save:${collection}`);
+          this.persistEntity(collection, record.id, record.workspaceId, record);
+        }
+        return record;
+      }
+      saveRigNode(node) {
+        return this.upsertScopedRecord(this.rigNodes, "rig_nodes", node, (r) => neonAdapter.saveRigNode(r));
+      }
+      getRigNode(id, workspaceId) {
+        const node = this.rigNodes.get(id);
+        if (!node) return void 0;
+        if (workspaceId && node.workspaceId !== workspaceId) return void 0;
+        return node;
+      }
+      findRigNodeByCanonicalKey(workspaceId, entityType, canonicalKey) {
+        for (const node of this.rigNodes.values()) {
+          if (node.workspaceId === workspaceId && node.entityType === entityType && node.canonicalKey === canonicalKey) {
+            return node;
+          }
+        }
+        return void 0;
+      }
+      listRigNodes(workspaceId, entityType) {
+        return Array.from(this.rigNodes.values()).filter((n) => n.workspaceId === workspaceId && (!entityType || n.entityType === entityType)).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      }
+      saveRigEdge(edge) {
+        return this.upsertScopedRecord(this.rigEdges, "rig_edges", edge, (r) => neonAdapter.saveRigEdge(r));
+      }
+      listRigEdges(workspaceId, nodeId) {
+        return Array.from(this.rigEdges.values()).filter(
+          (e) => e.workspaceId === workspaceId && (!nodeId || e.sourceNodeId === nodeId || e.targetNodeId === nodeId)
+        ).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      }
+      saveTmmObservation(obs) {
+        return this.upsertScopedRecord(this.tmmObservations, "tmm_observations", obs, (r) => neonAdapter.saveTmmObservation(r));
+      }
+      listTmmObservations(workspaceId, entityNodeId, limit = 200) {
+        return Array.from(this.tmmObservations.values()).filter((o) => o.workspaceId === workspaceId && (!entityNodeId || o.entityNodeId === entityNodeId)).sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()).slice(0, limit);
+      }
+      saveSourceQualityProfile(profile) {
+        return this.upsertScopedRecord(
+          this.sourceQualityProfiles,
+          "source_quality_profiles",
+          profile,
+          (r) => neonAdapter.saveSourceQualityProfile(r)
+        );
+      }
+      listSourceQualityProfiles(workspaceId) {
+        return Array.from(this.sourceQualityProfiles.values()).filter((p) => p.workspaceId === workspaceId).sort((a, b) => b.baseTrustScore - a.baseTrustScore);
+      }
+      saveKnowledgeGap(gap) {
+        return this.upsertScopedRecord(this.knowledgeGaps, "knowledge_gaps", gap, (r) => neonAdapter.saveKnowledgeGap(r));
+      }
+      listKnowledgeGaps(workspaceId, status) {
+        return Array.from(this.knowledgeGaps.values()).filter((g) => g.workspaceId === workspaceId && (!status || g.status === status)).sort((a, b) => new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime());
       }
     };
     db = new PersistentDatabaseStore();
@@ -8747,30 +8971,459 @@ ${cleaned}`;
   }
 });
 
+// server/services/evidenceIntelligenceEngine.ts
+import crypto2 from "crypto";
+function normalizeClaimText(text) {
+  return (text || "").toLowerCase().replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function tokenizeNormalized(text) {
+  return normalizeClaimText(text).split(" ").filter((t) => t.length > 2 && !STOP_WORDS.has(t));
+}
+function computeTokenJaccard(a, b) {
+  const setA = new Set(tokenizeNormalized(a));
+  const setB = new Set(tokenizeNormalized(b));
+  if (setA.size === 0 && setB.size === 0) return 1;
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let intersection = 0;
+  for (const token of setA) {
+    if (setB.has(token)) intersection++;
+  }
+  const union = setA.size + setB.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+function computeCanonicalHash(category, claim) {
+  const tokens = Array.from(new Set(tokenizeNormalized(claim))).sort().join("|");
+  return crypto2.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
+}
+function extractDomain(url) {
+  if (!url) return "internal-inference";
+  try {
+    return new URL(url.startsWith("http") ? url : `https://${url}`).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "unknown-domain";
+  }
+}
+function classifySourceAuthority(url, claimType) {
+  if (claimType === "INFERRED_SYNTHESIS") {
+    return { sourceType: "AI_INFERENCE", baseTrustScore: 48 };
+  }
+  const lower = (url || "").toLowerCase();
+  if (!lower || lower === "internal-inference") {
+    return { sourceType: "UNKNOWN", baseTrustScore: 45 };
+  }
+  if (lower.includes("/pricing") || lower.includes("/plans") || lower.includes("docs.") || lower.includes("/docs")) {
+    return { sourceType: "PRICING_OR_DOCS", baseTrustScore: 88 };
+  }
+  if (/(g2\.com|trustradius\.com|capterra\.com|gartner\.com|producthunt\.com)/.test(lower)) {
+    return { sourceType: "USER_REVIEW", baseTrustScore: 68 };
+  }
+  if (/(reddit\.com|news\.ycombinator\.com|x\.com|twitter\.com|linkedin\.com)/.test(lower)) {
+    return { sourceType: "SOCIAL_DISCUSSION", baseTrustScore: 52 };
+  }
+  if (/(reuters\.com|techcrunch\.com|bloomberg\.com|prnewswire\.com|businesswire\.com|forbes\.com)/.test(lower)) {
+    return { sourceType: "NEWS_OR_PR", baseTrustScore: 76 };
+  }
+  return { sourceType: "FIRST_PARTY_VENDOR", baseTrustScore: 80 };
+}
+function computeFreshnessScore(timestampIso, category, nowMs = Date.now()) {
+  if (!timestampIso) {
+    return { freshnessScore: 40, ageDays: 90, isStale: true };
+  }
+  const ts = new Date(timestampIso).getTime();
+  if (!Number.isFinite(ts)) {
+    return { freshnessScore: 40, ageDays: 90, isStale: true };
+  }
+  const ageDays = Math.max(0, (nowMs - ts) / (1e3 * 60 * 60 * 24));
+  const halfLifeDays = category === "pricing" || category === "features" ? 45 : 90;
+  const decay = Math.exp(-Math.LN2 * ageDays / halfLifeDays);
+  const freshnessScore = Math.max(10, Math.min(100, Math.round(decay * 100)));
+  return {
+    freshnessScore,
+    ageDays: Math.round(ageDays * 10) / 10,
+    isStale: freshnessScore < 45
+  };
+}
+function classifyConflictVsTemporalShift(input) {
+  const authA = classifySourceAuthority(input.sourceUrlA, input.claimTypeA);
+  const authB = classifySourceAuthority(input.sourceUrlB, input.claimTypeB);
+  const msA = input.retrievedAtA ? new Date(input.retrievedAtA).getTime() : NaN;
+  const msB = input.retrievedAtB ? new Date(input.retrievedAtB).getTime() : NaN;
+  const timeSpanHours = Number.isFinite(msA) && Number.isFinite(msB) ? Math.round(Math.abs(msA - msB) / (1e3 * 60 * 60) * 10) / 10 : 0;
+  const domainA = extractDomain(input.sourceUrlA);
+  const domainB = extractDomain(input.sourceUrlB);
+  const scopeText = `${input.valueA} ${input.valueB}`.toLowerCase();
+  const hasMixedPlanScope = /(free trial|freemium|starter|pro plan|enterprise|annual|monthly)/.test(scopeText) && /(enterprise|custom|seat|annual)/.test(scopeText) && domainA !== domainB;
+  let classification = "CONCURRENT_CONTRADICTION";
+  if (timeSpanHours >= 24 * 7 || domainA === domainB && timeSpanHours >= 12) {
+    classification = "TEMPORAL_STATE_CHANGE";
+  } else if (hasMixedPlanScope) {
+    classification = "AMBIGUOUS_SCOPE";
+  }
+  let winningSourceReason = "Equal heuristic authority; preserve both claims until human review.";
+  if (classification === "TEMPORAL_STATE_CHANGE") {
+    const newerLabel = msB >= msA ? input.sourceUrlB || domainB : input.sourceUrlA || domainA;
+    winningSourceReason = `Temporal shift detected across ${timeSpanHours}h span; newer observation (${newerLabel}) supersedes older baseline while preserving history.`;
+  } else if (Math.abs(authA.baseTrustScore - authB.baseTrustScore) >= 8) {
+    const winner = authA.baseTrustScore > authB.baseTrustScore ? `${domainA} (${authA.sourceType}, trust ${authA.baseTrustScore})` : `${domainB} (${authB.sourceType}, trust ${authB.baseTrustScore})`;
+    winningSourceReason = `Higher source authority heuristic favors ${winner}, though conflicting value remains preserved for audit.`;
+  } else if (classification === "AMBIGUOUS_SCOPE") {
+    winningSourceReason = "Conflicting figures may reference different tiers or billing intervals (e.g., trial vs annual enterprise).";
+  }
+  return {
+    classification,
+    timeSpanHours,
+    trustScoreA: authA.baseTrustScore,
+    trustScoreB: authB.baseTrustScore,
+    winningSourceReason
+  };
+}
+var STOP_WORDS, evidenceIntelligenceEngine;
+var init_evidenceIntelligenceEngine = __esm({
+  "server/services/evidenceIntelligenceEngine.ts"() {
+    init_store();
+    STOP_WORDS = /* @__PURE__ */ new Set([
+      "the",
+      "and",
+      "for",
+      "with",
+      "that",
+      "this",
+      "from",
+      "into",
+      "are",
+      "was",
+      "were",
+      "have",
+      "has",
+      "had",
+      "its",
+      "their",
+      "about",
+      "can",
+      "will",
+      "your",
+      "our",
+      "per",
+      "offers",
+      "offer",
+      "includes",
+      "include",
+      "provides",
+      "provide",
+      "using",
+      "based"
+    ]);
+    evidenceIntelligenceEngine = {
+      /**
+       * Annotates Evidence records with canonical hashes, source trust heuristics, and freshness decay,
+       * and links near-duplicate claims without erasing provenance.
+       */
+      enrichAndDeduplicateEvidence(evidenceList, nowMs = Date.now()) {
+        const canonicalByHash = /* @__PURE__ */ new Map();
+        const uniqueEvidence = [];
+        const duplicatesCollapsed = [];
+        const ordered = [...evidenceList].sort((a, b) => {
+          const trustA = classifySourceAuthority(a.sourceUrl, a.claimType).baseTrustScore + (a.isVerified ? 10 : 0);
+          const trustB = classifySourceAuthority(b.sourceUrl, b.claimType).baseTrustScore + (b.isVerified ? 10 : 0);
+          if (trustB !== trustA) return trustB - trustA;
+          return new Date(b.retrievedAt).getTime() - new Date(a.retrievedAt).getTime();
+        });
+        for (const item of ordered) {
+          const auth = classifySourceAuthority(item.sourceUrl, item.claimType);
+          const fresh = computeFreshnessScore(item.retrievedAt, item.category, nowMs);
+          const hash = computeCanonicalHash(item.category, item.claim);
+          item.canonicalHash = hash;
+          item.sourceTrustScore = auth.baseTrustScore;
+          item.freshnessScore = fresh.freshnessScore;
+          const exactMatch = canonicalByHash.get(hash);
+          if (exactMatch && exactMatch.id !== item.id) {
+            item.duplicateOfId = exactMatch.id;
+            duplicatesCollapsed.push({
+              duplicateId: item.id,
+              canonicalId: exactMatch.id,
+              reason: `Exact normalized claim token hash match (${hash})`
+            });
+            continue;
+          }
+          let nearDuplicate;
+          let bestSim = 0;
+          for (const candidate of uniqueEvidence) {
+            if (candidate.category !== item.category) continue;
+            const sim = computeTokenJaccard(candidate.claim, item.claim);
+            if (sim >= 0.78 && sim > bestSim) {
+              const numsA = (candidate.claim.match(/\$?\d+(?:[.,]\d+)?/g) || []).join(",");
+              const numsB = (item.claim.match(/\$?\d+(?:[.,]\d+)?/g) || []).join(",");
+              if (numsA === numsB) {
+                bestSim = sim;
+                nearDuplicate = candidate;
+              }
+            }
+          }
+          if (nearDuplicate) {
+            item.duplicateOfId = nearDuplicate.id;
+            duplicatesCollapsed.push({
+              duplicateId: item.id,
+              canonicalId: nearDuplicate.id,
+              reason: `Token Jaccard overlap ${Math.round(bestSim * 100)}% in category "${item.category}"`
+            });
+            continue;
+          }
+          item.duplicateOfId = void 0;
+          canonicalByHash.set(hash, item);
+          uniqueEvidence.push(item);
+        }
+        return { uniqueEvidence, duplicatesCollapsed };
+      },
+      /**
+       * Builds and persists domain-level SourceQualityProfiles for a workspace.
+       */
+      refreshSourceQualityProfiles(workspaceId, nowMs = Date.now()) {
+        const evidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+        const conflicts = db.listConflictsForWorkspace(workspaceId);
+        const conflictCountByDomain = /* @__PURE__ */ new Map();
+        for (const conflict of conflicts) {
+          for (const val of conflict.conflictingValues || []) {
+            const domain = extractDomain(val.sourceUrl);
+            conflictCountByDomain.set(domain, (conflictCountByDomain.get(domain) || 0) + 1);
+          }
+        }
+        const byDomain = /* @__PURE__ */ new Map();
+        for (const ev of evidenceList) {
+          const domain = extractDomain(ev.sourceUrl);
+          const auth = classifySourceAuthority(ev.sourceUrl, ev.claimType);
+          const existing = byDomain.get(domain);
+          if (!existing) {
+            byDomain.set(domain, { items: [ev], sourceType: auth.sourceType, baseTrust: auth.baseTrustScore });
+          } else {
+            existing.items.push(ev);
+          }
+        }
+        const profiles = [];
+        for (const [domain, bucket] of byDomain.entries()) {
+          const total = bucket.items.length;
+          const verified = bucket.items.filter((i) => i.isVerified || i.reviewStatus === "APPROVED").length;
+          const conflictCount = conflictCountByDomain.get(domain) || 0;
+          const avgAgeDays = total === 0 ? 0 : Math.round(
+            bucket.items.reduce((acc, ev) => acc + computeFreshnessScore(ev.retrievedAt, ev.category, nowMs).ageDays, 0) / total * 10
+          ) / 10;
+          const conflictRate = total === 0 ? 0 : Math.min(1, Math.round(conflictCount / total * 100) / 100);
+          const adjustedTrust = Math.max(
+            15,
+            Math.min(100, Math.round(bucket.baseTrust + Math.min(10, verified * 2) - conflictRate * 20))
+          );
+          const profile = {
+            id: `srcprof_${workspaceId}_${domain.replace(/[^a-z0-9]/g, "_")}`,
+            workspaceId,
+            domain,
+            sourceType: bucket.sourceType,
+            baseTrustScore: adjustedTrust,
+            verificationCount: verified,
+            conflictCount,
+            conflictRate,
+            avgFreshnessDays: avgAgeDays,
+            lastAuditedAt: new Date(nowMs).toISOString()
+          };
+          db.saveSourceQualityProfile(profile);
+          profiles.push(profile);
+        }
+        return profiles.sort((a, b) => b.baseTrustScore - a.baseTrustScore);
+      },
+      /**
+       * Detects missing evidence, ungrounded recommendations, stale competitor profiles,
+       * and unresolved contradictions across a workspace.
+       */
+      detectKnowledgeGaps(workspaceId, nowMs = Date.now()) {
+        const existingById = new Map(db.listKnowledgeGaps(workspaceId).map((g) => [g.id, g]));
+        const activeGaps = [];
+        const saveOrReuse = (keySuffix, draft) => {
+          const id = `gap_${workspaceId}_${keySuffix.replace(/[^a-z0-9_]/gi, "_").slice(0, 48)}`;
+          const existing = existingById.get(id);
+          if (existing && existing.status === "RESOLVED") return;
+          const gap = {
+            id,
+            workspaceId,
+            ...draft,
+            status: "OPEN",
+            detectedAt: existing?.detectedAt || new Date(nowMs).toISOString()
+          };
+          db.saveKnowledgeGap(gap);
+          activeGaps.push(gap);
+        };
+        const evidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+        const competitors = db.getWarRoomCompetitors(workspaceId).filter((c) => c.status === "CONFIRMED");
+        const rigNodes = db.listRigNodes(workspaceId);
+        for (const comp of competitors) {
+          const compNameLower = comp.name.toLowerCase();
+          const pricingEvidence = evidenceList.filter(
+            (ev) => (ev.category || "").toLowerCase() === "pricing" && (comp.evidenceIds.includes(ev.id) || ev.claim.toLowerCase().includes(compNameLower) || ev.sourceUrl.toLowerCase().includes(extractDomain(comp.website)))
+          );
+          if (pricingEvidence.length === 0) {
+            const compNode = rigNodes.find(
+              (n) => n.entityType === "COMPETITOR" && n.label.toLowerCase() === compNameLower
+            );
+            saveOrReuse(`pricing_${comp.id}`, {
+              relatedEntityId: compNode?.id || comp.id,
+              relatedEntityLabel: comp.name,
+              topic: `Missing Verified Pricing for ${comp.name}`,
+              gapDescription: `${comp.name} is tracked as an active competitor but has zero verified pricing evidence claims in this workspace.`,
+              severity: "HIGH",
+              epistemicImpact: "Pricing positioning comparisons and margin recommendations for this competitor are ungrounded.",
+              recommendedVerificationQuery: `Fetch ${comp.website || comp.name} /pricing page and extract tier prices and seat limits.`
+            });
+          }
+          if (comp.lastCrawledAt) {
+            const fresh = computeFreshnessScore(comp.lastCrawledAt, "pricing", nowMs);
+            if (fresh.isStale) {
+              saveOrReuse(`stale_${comp.id}`, {
+                relatedEntityId: comp.id,
+                relatedEntityLabel: comp.name,
+                topic: `Stale Intelligence Profile: ${comp.name} (${fresh.ageDays}d old)`,
+                gapDescription: `Last verified signal for ${comp.name} is ${fresh.ageDays} days old (freshness score ${fresh.freshnessScore}/100).`,
+                severity: "MEDIUM",
+                epistemicImpact: "Recent pricing, packaging, or positioning changes may be missing from active strategy briefs.",
+                recommendedVerificationQuery: `Re-scan ${comp.website} changelog, pricing, and product announcement feeds.`
+              });
+            }
+          }
+        }
+        const unresolvedConflicts = db.listConflictsForWorkspace(workspaceId).filter((c) => c.status === "UNRESOLVED");
+        for (const conflict of unresolvedConflicts) {
+          saveOrReuse(`conflict_${conflict.id}`, {
+            relatedEntityId: conflict.id,
+            relatedEntityLabel: conflict.category,
+            topic: `Unresolved ${conflict.classification || "Evidence"} Conflict`,
+            gapDescription: conflict.description,
+            severity: conflict.severity === "HIGH" ? "HIGH" : "MEDIUM",
+            epistemicImpact: "Conflicting source claims reduce confidence in downstream strategic recommendations.",
+            recommendedVerificationQuery: `Inspect conflicting URLs (${conflict.conflictingValues.map((v) => extractDomain(v.sourceUrl)).join(" vs ")}) and verify authoritative source.`
+          });
+        }
+        const recs = db.getWarRoomRecommendations(workspaceId).filter((r) => r.status === "PROPOSED" && r.evidenceIds.length === 0);
+        if (recs.length > 0) {
+          saveOrReuse(`ungrounded_recs`, {
+            topic: `${recs.length} Proposed Recommendation(s) Lack Evidence IDs`,
+            gapDescription: `${recs.length} proposed strategic recommendation(s) currently have zero attached evidence IDs.`,
+            severity: "MEDIUM",
+            epistemicImpact: "Should be treated as unvalidated hypotheses until grounded in primary sources or validation experiments.",
+            recommendedVerificationQuery: `Run targeted competitor & customer research job to attach verifiable evidence.`
+          });
+        }
+        return activeGaps;
+      },
+      /**
+       * Resolves a knowledge gap manually when verified or researched.
+       */
+      resolveKnowledgeGap(workspaceId, gapId) {
+        const gap = db.listKnowledgeGaps(workspaceId).find((g) => g.id === gapId);
+        if (!gap) throw new Error("Knowledge gap not found in workspace.");
+        gap.status = "RESOLVED";
+        gap.resolvedAt = (/* @__PURE__ */ new Date()).toISOString();
+        return db.saveKnowledgeGap(gap);
+      },
+      /**
+       * Runs full Evidence Intelligence Engine evaluation over a workspace.
+       */
+      evaluateWorkspaceEvidence(workspaceId, nowMs = Date.now()) {
+        const evidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+        const dedup = this.enrichAndDeduplicateEvidence(evidenceList, nowMs);
+        for (const ev of evidenceList) {
+          db.saveEvidence(ev);
+        }
+        const conflicts = db.listConflictsForWorkspace(workspaceId);
+        const sourceProfiles = this.refreshSourceQualityProfiles(workspaceId, nowMs);
+        const knowledgeGaps = this.detectKnowledgeGaps(workspaceId, nowMs);
+        const total = evidenceList.length;
+        const avgTrustScore = total === 0 ? 0 : Math.round(evidenceList.reduce((acc, ev) => acc + (ev.sourceTrustScore || 60), 0) / total);
+        const avgFreshnessScore = total === 0 ? 0 : Math.round(evidenceList.reduce((acc, ev) => acc + (ev.freshnessScore || 60), 0) / total);
+        return {
+          totalEvidence: total,
+          uniqueClaimsCount: dedup.uniqueEvidence.length,
+          duplicatesCollapsedCount: dedup.duplicatesCollapsed.length,
+          verifiedCount: evidenceList.filter((e) => e.isVerified || e.reviewStatus === "APPROVED").length,
+          staleCount: evidenceList.filter((e) => (e.freshnessScore ?? 100) < 45).length,
+          avgTrustScore,
+          avgFreshnessScore,
+          conflictBreakdown: {
+            concurrentContradictions: conflicts.filter((c) => (c.classification || "CONCURRENT_CONTRADICTION") === "CONCURRENT_CONTRADICTION").length,
+            temporalStateChanges: conflicts.filter((c) => c.classification === "TEMPORAL_STATE_CHANGE").length,
+            ambiguousScopes: conflicts.filter((c) => c.classification === "AMBIGUOUS_SCOPE").length,
+            resolvedCount: conflicts.filter((c) => c.status !== "UNRESOLVED").length
+          },
+          knowledgeGaps,
+          sourceProfiles
+        };
+      }
+    };
+  }
+});
+
 // server/services/conflictService.ts
+function buildClassifiedConflict(params) {
+  const analysis = classifyConflictVsTemporalShift({
+    valueA: params.valueA,
+    valueB: params.valueB,
+    sourceUrlA: params.evA.sourceUrl,
+    sourceUrlB: params.evB.sourceUrl,
+    retrievedAtA: params.evA.retrievedAt,
+    retrievedAtB: params.evB.retrievedAt,
+    claimTypeA: params.evA.claimType,
+    claimTypeB: params.evB.claimType
+  });
+  return {
+    id: `conf_${Date.now()}_${params.idSuffix}`,
+    researchJobId: params.jobId,
+    workspaceId: params.workspaceId,
+    category: "Pricing",
+    description: params.description,
+    severity: analysis.classification === "TEMPORAL_STATE_CHANGE" ? "MEDIUM" : params.severity,
+    status: "UNRESOLVED",
+    classification: analysis.classification,
+    timeSpanHours: analysis.timeSpanHours,
+    winningSourceReason: analysis.winningSourceReason,
+    conflictingValues: [
+      {
+        sourceId: params.evA.sourceId,
+        sourceUrl: params.evA.sourceUrl,
+        sourceTitle: params.evA.sourceTitle,
+        value: params.valueA,
+        evidenceId: params.evA.id,
+        retrievedAt: params.evA.retrievedAt,
+        sourceTrustScore: analysis.trustScoreA
+      },
+      {
+        sourceId: params.evB.sourceId,
+        sourceUrl: params.evB.sourceUrl,
+        sourceTitle: params.evB.sourceTitle,
+        value: params.valueB,
+        evidenceId: params.evB.id,
+        retrievedAt: params.evB.retrievedAt,
+        sourceTrustScore: analysis.trustScoreB
+      }
+    ],
+    detectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
 var conflictService;
 var init_conflictService = __esm({
   "server/services/conflictService.ts"() {
     init_store();
     init_logger();
+    init_evidenceIntelligenceEngine();
     conflictService = {
       /**
-       * Scans evidence from a research job and identifies conflicting claims across sources
+       * Scans evidence from a research job and historical workspace evidence,
+       * distinguishing true concurrent contradictions from temporal price/policy shifts.
        */
       detectConflicts(jobId, workspaceId, evidenceList) {
         const detected = [];
-        const byCategory = /* @__PURE__ */ new Map();
-        for (const item of evidenceList) {
-          const normalizedCat = (item.category || "").toLowerCase();
-          if (!byCategory.has(normalizedCat)) {
-            byCategory.set(normalizedCat, []);
-          }
-          byCategory.get(normalizedCat).push(item);
-        }
-        const pricingItems = byCategory.get("pricing") || [];
-        if (pricingItems.length >= 2) {
+        const pricingItems = evidenceList.filter((item) => (item.category || "").toLowerCase() === "pricing");
+        const historicalPricing = db.listAllEvidenceForWorkspace(workspaceId).filter(
+          (item) => (item.category || "").toLowerCase() === "pricing" && item.researchJobId !== jobId && !evidenceList.some((e) => e.id === item.id)
+        );
+        const combinedPricing = [...pricingItems, ...historicalPricing];
+        if (combinedPricing.length >= 2 && pricingItems.length >= 1) {
           const distinctPrices = [];
-          for (const p of pricingItems) {
+          for (const p of combinedPricing) {
             const match = p.claim.match(/\$(\d+(?:\.\d{2})?)/);
             if (match) {
               const val = match[1];
@@ -8780,55 +9433,36 @@ var init_conflictService = __esm({
             }
           }
           if (distinctPrices.length >= 2) {
-            const conflict = {
-              id: `conf_${Date.now()}_pricing`,
-              researchJobId: jobId,
-              workspaceId,
-              category: "Pricing",
-              description: `Discrepancy in advertised pricing across sources ($${distinctPrices[0].price} vs $${distinctPrices[1].price}).`,
-              severity: "HIGH",
-              status: "UNRESOLVED",
-              conflictingValues: distinctPrices.map((dp) => ({
-                sourceId: dp.evidence.sourceId,
-                sourceUrl: dp.evidence.sourceUrl,
-                sourceTitle: dp.evidence.sourceTitle,
-                value: `$${dp.price} (${dp.evidence.claim})`,
-                evidenceId: dp.evidence.id
-              })),
-              detectedAt: (/* @__PURE__ */ new Date()).toISOString()
-            };
-            detected.push(conflict);
+            detected.push(
+              buildClassifiedConflict({
+                idSuffix: "pricing",
+                jobId,
+                workspaceId,
+                description: `Discrepancy in advertised pricing across observations ($${distinctPrices[0].price} vs $${distinctPrices[1].price}).`,
+                severity: "HIGH",
+                evA: distinctPrices[0].evidence,
+                evB: distinctPrices[1].evidence,
+                valueA: `$${distinctPrices[0].price} (${distinctPrices[0].evidence.claim})`,
+                valueB: `$${distinctPrices[1].price} (${distinctPrices[1].evidence.claim})`
+              })
+            );
           }
           const hasFreeClaim = pricingItems.find((p) => /free\s*(plan|tier|trial|forever)/i.test(p.claim));
-          const hasNoFreeClaim = pricingItems.find((p) => /no\s*free|paid\s*only|credit\s*card\s*required/i.test(p.claim));
-          if (hasFreeClaim && hasNoFreeClaim && hasFreeClaim.sourceId !== hasNoFreeClaim.sourceId) {
-            const conflict = {
-              id: `conf_${Date.now()}_freetier`,
-              researchJobId: jobId,
-              workspaceId,
-              category: "Pricing",
-              description: "Contradiction regarding free plan availability between analyzed sources.",
-              severity: "MEDIUM",
-              status: "UNRESOLVED",
-              conflictingValues: [
-                {
-                  sourceId: hasFreeClaim.sourceId,
-                  sourceUrl: hasFreeClaim.sourceUrl,
-                  sourceTitle: hasFreeClaim.sourceTitle,
-                  value: hasFreeClaim.claim,
-                  evidenceId: hasFreeClaim.id
-                },
-                {
-                  sourceId: hasNoFreeClaim.sourceId,
-                  sourceUrl: hasNoFreeClaim.sourceUrl,
-                  sourceTitle: hasNoFreeClaim.sourceTitle,
-                  value: hasNoFreeClaim.claim,
-                  evidenceId: hasNoFreeClaim.id
-                }
-              ],
-              detectedAt: (/* @__PURE__ */ new Date()).toISOString()
-            };
-            detected.push(conflict);
+          const hasNoFreeClaim = combinedPricing.find((p) => /no\s*free|paid\s*only|credit\s*card\s*required/i.test(p.claim));
+          if (hasFreeClaim && hasNoFreeClaim && hasFreeClaim.id !== hasNoFreeClaim.id) {
+            detected.push(
+              buildClassifiedConflict({
+                idSuffix: "freetier",
+                jobId,
+                workspaceId,
+                description: "Contradiction regarding free plan availability across analyzed sources.",
+                severity: "MEDIUM",
+                evA: hasFreeClaim,
+                evB: hasNoFreeClaim,
+                valueA: hasFreeClaim.claim,
+                valueB: hasNoFreeClaim.claim
+              })
+            );
           }
         }
         for (const c of detected) {
@@ -9032,6 +9666,850 @@ var init_validationService = __esm({
   }
 });
 
+// server/services/intelligenceGraphService.ts
+import crypto3 from "crypto";
+function toConfidenceBand(score) {
+  if (score >= 75) return "HIGH";
+  if (score >= 45) return "MEDIUM";
+  return "LOW";
+}
+function normalizeCanonicalKey(entityType, rawLabel) {
+  let clean = (rawLabel || "").trim().toLowerCase();
+  if (clean.startsWith("http")) {
+    clean = extractDomain(clean);
+  }
+  if (entityType === "COMPETITOR" || entityType === "COMPANY") {
+    clean = clean.replace(/^www\./, "").replace(/\b(inc|llc|ltd|corp|co|gmbh|plc|ai|io)\b\.?/gi, "").replace(/\.(com|io|ai|co|org|net|app|dev)$/i, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  } else {
+    clean = clean.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  }
+  return clean || crypto3.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
+}
+function stableId(prefix, workspaceId, parts) {
+  const hash = crypto3.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
+  return `${prefix}_${hash}`;
+}
+function statesDiffer(a, b) {
+  if (a === void 0 && b === void 0) return false;
+  if (a === null && b === null) return false;
+  const norm = (v) => typeof v === "object" ? JSON.stringify(v) : String(v ?? "").trim();
+  return norm(a) !== norm(b) && norm(b).length > 0;
+}
+function resolveChangeActorName(chg) {
+  const fromTitle = chg.sourceTitle?.split(/[:|-]/)[0]?.trim();
+  if (fromTitle && fromTitle.length >= 2 && fromTitle.length <= 48) return fromTitle;
+  return extractDomain(chg.sourceUrl);
+}
+var intelligenceGraphService;
+var init_intelligenceGraphService = __esm({
+  "server/services/intelligenceGraphService.ts"() {
+    init_store();
+    init_evidenceIntelligenceEngine();
+    intelligenceGraphService = {
+      /**
+       * Resolves an existing node in the workspace by canonical key, alias, or website domain,
+       * creating a new node or updating it and recording immutable TMM observations on meaningful state changes.
+       */
+      upsertNode(input) {
+        const nowIso = input.observedAt || (/* @__PURE__ */ new Date()).toISOString();
+        const canonicalKey = normalizeCanonicalKey(input.entityType, input.label);
+        const labelLower = input.label.trim().toLowerCase();
+        const domain = input.sourceUrl ? extractDomain(input.sourceUrl) : void 0;
+        let existing = db.findRigNodeByCanonicalKey(input.workspaceId, input.entityType, canonicalKey);
+        if (!existing) {
+          const candidates = db.listRigNodes(input.workspaceId, input.entityType);
+          existing = candidates.find((n) => {
+            if (n.label.toLowerCase() === labelLower) return true;
+            if (n.aliases.some((a) => a.toLowerCase() === labelLower || normalizeCanonicalKey(input.entityType, a) === canonicalKey)) {
+              return true;
+            }
+            if (domain && domain !== "internal-inference" && typeof n.attributes?.website === "string") {
+              return extractDomain(n.attributes.website) === domain;
+            }
+            return false;
+          });
+        }
+        const newObservations = [];
+        const nextConfidence = Math.max(15, Math.min(98, Math.round(input.confidenceScore ?? existing?.confidenceScore ?? 65)));
+        const fresh = computeFreshnessScore(input.verifiedAt || nowIso);
+        if (!existing) {
+          const nodeId = stableId("node", input.workspaceId, [input.entityType, canonicalKey]);
+          const node = {
+            id: nodeId,
+            workspaceId: input.workspaceId,
+            entityType: input.entityType,
+            canonicalKey,
+            label: input.label.trim(),
+            summary: (input.summary || input.label).trim(),
+            attributes: { ...input.attributes || {} },
+            epistemicStatus: input.epistemicStatus || "FACT",
+            confidenceScore: nextConfidence,
+            confidenceBand: toConfidenceBand(nextConfidence),
+            firstObservedAt: nowIso,
+            lastObservedAt: nowIso,
+            lastVerifiedAt: input.verifiedAt || nowIso,
+            sourceIds: input.sourceId ? [input.sourceId] : [],
+            evidenceIds: input.evidenceId ? [input.evidenceId] : [],
+            aliases: Array.from(/* @__PURE__ */ new Set([input.label.trim(), ...input.aliases || []])),
+            observationCount: 1,
+            freshnessScore: fresh.freshnessScore,
+            isStale: fresh.isStale,
+            version: 1,
+            createdAt: nowIso,
+            updatedAt: nowIso
+          };
+          db.saveRigNode(node);
+          if (["COMPANY", "COMPETITOR", "PRICING_CHANGE", "PRODUCT_LAUNCH", "DECISION", "OUTCOME"].includes(input.entityType)) {
+            const initObs = this.recordObservation({
+              workspaceId: input.workspaceId,
+              entityNodeId: node.id,
+              entityLabel: node.label,
+              entityType: node.entityType,
+              fieldChanged: "baseline_state",
+              previousState: null,
+              newState: node.attributes?.pricingModel || node.summary,
+              changeSummary: `Initial ${input.entityType.toLowerCase().replace(/_/g, " ")} state observed for ${node.label}.`,
+              sourceId: input.sourceId,
+              sourceUrl: input.sourceUrl,
+              sourceTitle: input.sourceTitle,
+              evidenceId: input.evidenceId,
+              observedAt: nowIso,
+              confidenceScore: nextConfidence,
+              epistemicStatus: node.epistemicStatus
+            });
+            newObservations.push(initObs);
+          }
+          return { node, newObservations };
+        }
+        const trackedFields = input.trackFieldsForHistory || ["pricingModel", "positioningSummary", "tier", "status"];
+        const incomingAttrs = input.attributes || {};
+        let changed = false;
+        for (const field of trackedFields) {
+          if (incomingAttrs[field] !== void 0 && statesDiffer(existing.attributes[field], incomingAttrs[field])) {
+            const obs = this.recordObservation({
+              workspaceId: input.workspaceId,
+              entityNodeId: existing.id,
+              entityLabel: existing.label,
+              entityType: existing.entityType,
+              fieldChanged: field,
+              previousState: existing.attributes[field] ?? null,
+              newState: incomingAttrs[field],
+              changeSummary: `${existing.label} updated "${field}" from "${String(existing.attributes[field] ?? "unset")}" to "${String(incomingAttrs[field])}".`,
+              sourceId: input.sourceId,
+              sourceUrl: input.sourceUrl,
+              sourceTitle: input.sourceTitle,
+              evidenceId: input.evidenceId,
+              observedAt: nowIso,
+              confidenceScore: nextConfidence,
+              epistemicStatus: input.epistemicStatus || existing.epistemicStatus
+            });
+            newObservations.push(obs);
+            changed = true;
+          }
+        }
+        if (input.summary && input.summary.trim().length > 10 && statesDiffer(existing.summary, input.summary.trim()) && existing.entityType !== "COMPETITOR") {
+          changed = true;
+        }
+        const updatedSourceIds = input.sourceId ? Array.from(/* @__PURE__ */ new Set([...existing.sourceIds, input.sourceId])) : existing.sourceIds;
+        const updatedEvidenceIds = input.evidenceId ? Array.from(/* @__PURE__ */ new Set([...existing.evidenceIds, input.evidenceId])) : existing.evidenceIds;
+        const updatedAliases = Array.from(/* @__PURE__ */ new Set([...existing.aliases, input.label.trim(), ...input.aliases || []]));
+        const updated = {
+          ...existing,
+          summary: input.summary && input.summary.trim().length >= existing.summary.length ? input.summary.trim() : existing.summary,
+          attributes: { ...existing.attributes, ...incomingAttrs },
+          confidenceScore: nextConfidence,
+          confidenceBand: toConfidenceBand(nextConfidence),
+          lastObservedAt: nowIso > existing.lastObservedAt ? nowIso : existing.lastObservedAt,
+          lastVerifiedAt: input.verifiedAt && input.verifiedAt > existing.lastVerifiedAt ? input.verifiedAt : existing.lastVerifiedAt,
+          sourceIds: updatedSourceIds,
+          evidenceIds: updatedEvidenceIds,
+          aliases: updatedAliases,
+          observationCount: changed ? existing.observationCount + 1 : existing.observationCount,
+          freshnessScore: fresh.freshnessScore,
+          isStale: fresh.isStale,
+          version: changed ? existing.version + 1 : existing.version,
+          updatedAt: changed ? (/* @__PURE__ */ new Date()).toISOString() : existing.updatedAt
+        };
+        if (changed || updatedSourceIds.length !== existing.sourceIds.length || updatedEvidenceIds.length !== existing.evidenceIds.length || updatedAliases.length !== existing.aliases.length) {
+          db.saveRigNode(updated);
+        }
+        return { node: updated, newObservations };
+      },
+      recordObservation(params) {
+        const recordedAt = params.observedAt || (/* @__PURE__ */ new Date()).toISOString();
+        const dedupKey = `${params.entityNodeId}::${params.fieldChanged}::${JSON.stringify(params.previousState)}::${JSON.stringify(params.newState)}`;
+        const obsId = stableId("obs", params.workspaceId, [dedupKey]);
+        const obs = {
+          id: obsId,
+          workspaceId: params.workspaceId,
+          entityNodeId: params.entityNodeId,
+          entityLabel: params.entityLabel,
+          entityType: params.entityType,
+          fieldChanged: params.fieldChanged,
+          previousState: params.previousState,
+          newState: params.newState,
+          changeSummary: params.changeSummary,
+          sourceId: params.sourceId,
+          sourceUrl: params.sourceUrl,
+          sourceTitle: params.sourceTitle,
+          evidenceId: params.evidenceId,
+          firstObservedAt: recordedAt,
+          publishedAt: params.publishedAt,
+          lastVerifiedAt: recordedAt,
+          confidenceScore: params.confidenceScore ?? 70,
+          epistemicStatus: params.epistemicStatus || "FACT",
+          verificationState: params.evidenceId ? "VERIFIED" : "OBSERVED",
+          recordedAt
+        };
+        return db.saveTmmObservation(obs);
+      },
+      linkEntities(params) {
+        const edgeId = stableId("edge", params.workspaceId, [
+          params.sourceNodeId,
+          params.relationType,
+          params.targetNodeId
+        ]);
+        const nowIso = params.observedAt || (/* @__PURE__ */ new Date()).toISOString();
+        const existing = db.listRigEdges(params.workspaceId, params.sourceNodeId).find((e) => e.id === edgeId);
+        const mergedEvIds = Array.from(
+          /* @__PURE__ */ new Set([...existing?.supportingEvidenceIds || [], ...params.supportingEvidenceIds || []])
+        );
+        const edge = {
+          id: edgeId,
+          workspaceId: params.workspaceId,
+          sourceNodeId: params.sourceNodeId,
+          targetNodeId: params.targetNodeId,
+          relationType: params.relationType,
+          weight: params.weight ?? existing?.weight ?? 0.8,
+          epistemicStatus: params.epistemicStatus || existing?.epistemicStatus || "FACT",
+          confidenceScore: params.confidenceScore ?? existing?.confidenceScore ?? 75,
+          supportingEvidenceIds: mergedEvIds,
+          observationId: params.observationId || existing?.observationId,
+          metadata: { ...existing?.metadata || {}, ...params.metadata || {} },
+          firstObservedAt: existing?.firstObservedAt || nowIso,
+          lastObservedAt: nowIso > (existing?.lastObservedAt || "") ? nowIso : existing.lastObservedAt,
+          createdAt: existing?.createdAt || nowIso,
+          updatedAt: existing ? existing.updatedAt : nowIso
+        };
+        if (!existing || mergedEvIds.length !== existing.supportingEvidenceIds.length) {
+          db.saveRigEdge(edge);
+        }
+        return edge;
+      },
+      syncWorkspaceToGraph(workspaceId) {
+        const ws = db.getWorkspace(workspaceId);
+        const companyProfile = db.getCompanyProfile(workspaceId);
+        const marketModel = db.getMarketModel(workspaceId);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const companyName = companyProfile?.companyName || ws?.businessName || ws?.name || "Primary Company";
+        const { node: companyNode } = this.upsertNode({
+          workspaceId,
+          entityType: "COMPANY",
+          label: companyName,
+          summary: companyProfile?.description || ws?.description || "Primary workspace product",
+          attributes: {
+            industry: ws?.industry || marketModel?.marketCategory || "B2B SaaS",
+            website: companyProfile?.website
+          },
+          epistemicStatus: "FACT",
+          confidenceScore: 90,
+          observedAt: ws?.createdAt || nowIso
+        });
+        if (marketModel?.marketCategory || ws?.industry) {
+          const { node: marketNode } = this.upsertNode({
+            workspaceId,
+            entityType: "MARKET",
+            label: marketModel?.marketCategory || ws?.industry || "Target Market",
+            summary: `Strategic market focus for ${companyName}`,
+            epistemicStatus: "FACT",
+            confidenceScore: 85
+          });
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: companyNode.id,
+            targetNodeId: marketNode.id,
+            relationType: "OPERATES_IN",
+            epistemicStatus: "FACT",
+            confidenceScore: 88
+          });
+        }
+        if (marketModel?.targetCustomers || ws?.targetAudience) {
+          const { node: segNode } = this.upsertNode({
+            workspaceId,
+            entityType: "CUSTOMER_SEGMENT",
+            label: (marketModel?.targetCustomers || ws?.targetAudience || "Core Segment").slice(0, 60),
+            summary: marketModel?.targetCustomers || ws?.targetAudience,
+            epistemicStatus: "FACT",
+            confidenceScore: 80
+          });
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: companyNode.id,
+            targetNodeId: segNode.id,
+            relationType: "TARGETS_SEGMENT",
+            epistemicStatus: "FACT",
+            confidenceScore: 82
+          });
+        }
+        const competitors = db.getWarRoomCompetitors(workspaceId);
+        const compNodeById = /* @__PURE__ */ new Map();
+        for (const comp of competitors) {
+          const { node: compNode } = this.upsertNode({
+            workspaceId,
+            entityType: "COMPETITOR",
+            label: comp.name,
+            summary: comp.positioningSummary,
+            aliases: comp.website ? [comp.website, extractDomain(comp.website)] : [],
+            attributes: {
+              competitorId: comp.id,
+              website: comp.website,
+              tier: comp.tier,
+              status: comp.status,
+              pricingModel: comp.pricingModel,
+              positioningSummary: comp.positioningSummary,
+              strengths: comp.strengths,
+              weaknesses: comp.weaknesses
+            },
+            epistemicStatus: comp.evidenceIds.length > 0 ? "FACT" : "INFERENCE",
+            confidenceScore: comp.sourceConfidence || (comp.evidenceIds.length > 0 ? 78 : 52),
+            observedAt: comp.createdAt,
+            verifiedAt: comp.lastCrawledAt || comp.updatedAt,
+            sourceUrl: comp.website,
+            trackFieldsForHistory: ["pricingModel", "positioningSummary", "tier", "status"]
+          });
+          compNodeById.set(comp.id, compNode);
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: companyNode.id,
+            targetNodeId: compNode.id,
+            relationType: "COMPETES_WITH",
+            supportingEvidenceIds: comp.evidenceIds,
+            epistemicStatus: "FACT",
+            confidenceScore: comp.sourceConfidence || 75
+          });
+        }
+        const evidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+        const claimNodeByEvidenceId = /* @__PURE__ */ new Map();
+        for (const ev of evidenceList) {
+          const domain = extractDomain(ev.sourceUrl);
+          const auth = classifySourceAuthority(ev.sourceUrl, ev.claimType);
+          const { node: srcNode } = this.upsertNode({
+            workspaceId,
+            entityType: "EVIDENCE_SOURCE",
+            label: domain,
+            summary: ev.sourceTitle || ev.sourceUrl,
+            attributes: { url: ev.sourceUrl, sourceType: auth.sourceType, trustScore: auth.baseTrustScore },
+            epistemicStatus: "FACT",
+            confidenceScore: auth.baseTrustScore,
+            observedAt: ev.retrievedAt,
+            sourceUrl: ev.sourceUrl
+          });
+          const { node: claimNode } = this.upsertNode({
+            workspaceId,
+            entityType: "CLAIM",
+            label: ev.claim.slice(0, 72) + (ev.claim.length > 72 ? "..." : ""),
+            summary: ev.claim,
+            attributes: {
+              category: ev.category,
+              supportingText: ev.supportingText,
+              canonicalHash: ev.canonicalHash,
+              duplicateOfId: ev.duplicateOfId,
+              reviewStatus: ev.reviewStatus
+            },
+            epistemicStatus: ev.claimType === "INFERRED_SYNTHESIS" ? "INFERENCE" : "FACT",
+            confidenceScore: ev.confidence === "HIGH" ? 88 : ev.confidence === "MEDIUM" ? 68 : 42,
+            observedAt: ev.retrievedAt,
+            verifiedAt: ev.reviewedAt || ev.retrievedAt,
+            sourceId: ev.sourceId,
+            sourceUrl: ev.sourceUrl,
+            evidenceId: ev.id
+          });
+          claimNodeByEvidenceId.set(ev.id, claimNode);
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: claimNode.id,
+            targetNodeId: srcNode.id,
+            relationType: "SUPPORTED_BY",
+            supportingEvidenceIds: [ev.id],
+            epistemicStatus: "FACT",
+            confidenceScore: auth.baseTrustScore
+          });
+          const claimLower = `${ev.claim} ${ev.sourceUrl}`.toLowerCase();
+          for (const comp of competitors) {
+            const compNode = compNodeById.get(comp.id);
+            const compDomain = extractDomain(comp.website);
+            if (compNode && (comp.evidenceIds.includes(ev.id) || claimLower.includes(comp.name.toLowerCase()) || compDomain !== "unknown-domain" && claimLower.includes(compDomain))) {
+              this.linkEntities({
+                workspaceId,
+                sourceNodeId: compNode.id,
+                targetNodeId: claimNode.id,
+                relationType: "SUPPORTED_BY",
+                supportingEvidenceIds: [ev.id],
+                epistemicStatus: "FACT",
+                confidenceScore: auth.baseTrustScore
+              });
+            }
+          }
+        }
+        for (const conflict of db.listConflictsForWorkspace(workspaceId)) {
+          if (conflict.conflictingValues.length >= 2) {
+            const nA = claimNodeByEvidenceId.get(conflict.conflictingValues[0].evidenceId);
+            const nB = claimNodeByEvidenceId.get(conflict.conflictingValues[1].evidenceId);
+            if (nA && nB) {
+              this.linkEntities({
+                workspaceId,
+                sourceNodeId: nA.id,
+                targetNodeId: nB.id,
+                relationType: conflict.classification === "TEMPORAL_STATE_CHANGE" ? "SUPERSEDES" : "CONTRADICTS",
+                metadata: { conflictId: conflict.id, classification: conflict.classification, status: conflict.status },
+                epistemicStatus: "FACT",
+                confidenceScore: 85
+              });
+            }
+          }
+        }
+        for (const chg of db.listChangeRadar(workspaceId)) {
+          const entityType = chg.changeType === "PRICING" ? "PRICING_CHANGE" : chg.changeType === "FEATURE" ? "PRODUCT_LAUNCH" : "TECHNOLOGY_CHANGE";
+          const actorName = resolveChangeActorName(chg);
+          const { node: sigNode } = this.upsertNode({
+            workspaceId,
+            entityType,
+            label: chg.changeDescription.slice(0, 72),
+            summary: chg.changeDescription,
+            attributes: {
+              changeType: chg.changeType,
+              significance: chg.significance,
+              beforeSnippet: chg.beforeSnippet,
+              afterSnippet: chg.afterSnippet,
+              sourceUrl: chg.sourceUrl
+            },
+            epistemicStatus: "FACT",
+            confidenceScore: chg.significance === "CRITICAL" || chg.significance === "HIGH" ? 84 : 70,
+            observedAt: chg.detectedAt,
+            sourceUrl: chg.sourceUrl
+          });
+          const compNode = Array.from(compNodeById.values()).find(
+            (c) => c.label.toLowerCase() === actorName.toLowerCase() || chg.sourceUrl.toLowerCase().includes(c.canonicalKey)
+          );
+          if (compNode) {
+            this.linkEntities({
+              workspaceId,
+              sourceNodeId: compNode.id,
+              targetNodeId: sigNode.id,
+              relationType: "EXPERIENCED_CHANGE",
+              epistemicStatus: "FACT",
+              confidenceScore: 85
+            });
+          }
+        }
+        for (const gap of db.getProductGaps(workspaceId)) {
+          const { node: featNode } = this.upsertNode({
+            workspaceId,
+            entityType: "FEATURE",
+            label: gap.featureName,
+            summary: `${gap.classification} (${gap.ourStatus}) \u2014 Priority ${gap.buildPriorityScore}`,
+            attributes: { category: gap.category, ourStatus: gap.ourStatus, buildPriorityScore: gap.buildPriorityScore },
+            epistemicStatus: gap.evidenceIds.length > 0 ? "FACT" : "INFERENCE",
+            confidenceScore: Math.min(92, Math.max(45, gap.evidenceStrengthScore * 9)),
+            observedAt: gap.createdAt
+          });
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: companyNode.id,
+            targetNodeId: featNode.id,
+            relationType: "HAS_FEATURE",
+            metadata: { ourStatus: gap.ourStatus },
+            supportingEvidenceIds: gap.evidenceIds,
+            epistemicStatus: "INFERENCE",
+            confidenceScore: 72
+          });
+        }
+        for (const opp of db.getMarketOpportunities(workspaceId)) {
+          const { node: oppNode } = this.upsertNode({
+            workspaceId,
+            entityType: "OPPORTUNITY",
+            label: opp.title,
+            summary: opp.description,
+            attributes: { category: opp.category, expectedImpact: opp.expectedImpact, targetSegment: opp.targetSegment },
+            epistemicStatus: opp.evidenceIds.length > 0 ? "INFERENCE" : "HYPOTHESIS",
+            confidenceScore: opp.confidenceScore,
+            observedAt: opp.createdAt
+          });
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: companyNode.id,
+            targetNodeId: oppNode.id,
+            relationType: "DERIVES_OPPORTUNITY",
+            supportingEvidenceIds: opp.evidenceIds,
+            epistemicStatus: opp.evidenceIds.length > 0 ? "INFERENCE" : "HYPOTHESIS",
+            confidenceScore: opp.confidenceScore
+          });
+        }
+        for (const threat of db.getMarketThreats(workspaceId)) {
+          const { node: threatNode } = this.upsertNode({
+            workspaceId,
+            entityType: "THREAT",
+            label: threat.title,
+            summary: threat.description,
+            attributes: { threatLevel: threat.threatLevel },
+            epistemicStatus: "INFERENCE",
+            confidenceScore: threat.threatLevel === "CRITICAL" ? 85 : 70,
+            observedAt: threat.createdAt
+          });
+          const compNode = threat.competitorId ? compNodeById.get(threat.competitorId) : void 0;
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: compNode?.id || companyNode.id,
+            targetNodeId: threatNode.id,
+            relationType: "POSES_THREAT",
+            epistemicStatus: "INFERENCE",
+            confidenceScore: 74
+          });
+        }
+        for (const dec of db.getStrategicDecisions(workspaceId)) {
+          this.ingestDecisionLifecycle(workspaceId, dec, companyNode.id);
+        }
+        return {
+          nodesCount: db.listRigNodes(workspaceId).length,
+          edgesCount: db.listRigEdges(workspaceId).length,
+          observationsCount: db.listTmmObservations(workspaceId).length
+        };
+      },
+      ingestCompetitorUpdate(workspaceId, competitor, sourceUrl, evidenceId) {
+        return this.upsertNode({
+          workspaceId,
+          entityType: "COMPETITOR",
+          label: competitor.name,
+          summary: competitor.positioningSummary,
+          aliases: competitor.website ? [competitor.website, extractDomain(competitor.website)] : [],
+          attributes: {
+            competitorId: competitor.id,
+            website: competitor.website,
+            tier: competitor.tier,
+            status: competitor.status,
+            pricingModel: competitor.pricingModel,
+            positioningSummary: competitor.positioningSummary
+          },
+          epistemicStatus: competitor.evidenceIds.length > 0 ? "FACT" : "INFERENCE",
+          confidenceScore: competitor.sourceConfidence || 72,
+          verifiedAt: competitor.lastCrawledAt || competitor.updatedAt,
+          sourceUrl: sourceUrl || competitor.website,
+          evidenceId,
+          trackFieldsForHistory: ["pricingModel", "positioningSummary", "tier", "status"]
+        });
+      },
+      ingestCompetitiveChange(workspaceId, chg) {
+        const entityType = chg.changeType === "PRICING" ? "PRICING_CHANGE" : chg.changeType === "FEATURE" ? "PRODUCT_LAUNCH" : "TECHNOLOGY_CHANGE";
+        const actorName = resolveChangeActorName(chg);
+        const { node: sigNode } = this.upsertNode({
+          workspaceId,
+          entityType,
+          label: chg.changeDescription.slice(0, 72),
+          summary: chg.changeDescription,
+          attributes: {
+            changeType: chg.changeType,
+            significance: chg.significance,
+            beforeSnippet: chg.beforeSnippet,
+            afterSnippet: chg.afterSnippet,
+            sourceUrl: chg.sourceUrl
+          },
+          epistemicStatus: "FACT",
+          confidenceScore: chg.significance === "CRITICAL" ? 88 : chg.significance === "HIGH" ? 80 : 68,
+          observedAt: chg.detectedAt,
+          sourceUrl: chg.sourceUrl
+        });
+        const { node: compNode } = this.upsertNode({
+          workspaceId,
+          entityType: "COMPETITOR",
+          label: actorName,
+          summary: `Monitored competitor ${actorName}`,
+          sourceUrl: chg.sourceUrl,
+          observedAt: chg.detectedAt
+        });
+        this.linkEntities({
+          workspaceId,
+          sourceNodeId: compNode.id,
+          targetNodeId: sigNode.id,
+          relationType: "EXPERIENCED_CHANGE",
+          epistemicStatus: "FACT",
+          confidenceScore: 82,
+          observedAt: chg.detectedAt
+        });
+        return this.recordObservation({
+          workspaceId,
+          entityNodeId: compNode.id,
+          entityLabel: compNode.label,
+          entityType: "COMPETITOR",
+          fieldChanged: chg.changeType.toLowerCase(),
+          previousState: chg.beforeSnippet || null,
+          newState: chg.afterSnippet || chg.changeDescription,
+          changeSummary: `${actorName} [${chg.changeType}]: ${chg.changeDescription}`,
+          sourceUrl: chg.sourceUrl,
+          observedAt: chg.detectedAt,
+          confidenceScore: sigNode.confidenceScore,
+          epistemicStatus: "FACT"
+        });
+      },
+      ingestDecisionLifecycle(workspaceId, dec, rootCompanyNodeId) {
+        const { node: decNode } = this.upsertNode({
+          workspaceId,
+          entityType: "DECISION",
+          label: dec.title,
+          summary: `${dec.decisionType}: ${dec.rationale}`,
+          attributes: {
+            decisionId: dec.id,
+            decisionType: dec.decisionType,
+            status: dec.status,
+            targetOutcome: dec.targetOutcome
+          },
+          epistemicStatus: "FACT",
+          confidenceScore: 90,
+          observedAt: dec.decidedAt,
+          trackFieldsForHistory: ["status"]
+        });
+        if (rootCompanyNodeId) {
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: rootCompanyNodeId,
+            targetNodeId: decNode.id,
+            relationType: "INFORMED_DECISION",
+            epistemicStatus: "FACT",
+            confidenceScore: 85
+          });
+        }
+        if (dec.taskId || dec.campaignId || dec.experimentId) {
+          const actionLabel = dec.campaignId ? `Campaign Execution (${dec.recommendationTitle || dec.title})` : `Execution Task (${dec.recommendationTitle || dec.title})`;
+          const { node: actNode } = this.upsertNode({
+            workspaceId,
+            entityType: "ACTION",
+            label: actionLabel.slice(0, 72),
+            summary: `Linked execution artifact (${dec.taskId || dec.campaignId || dec.experimentId})`,
+            attributes: { taskId: dec.taskId, campaignId: dec.campaignId, experimentId: dec.experimentId },
+            epistemicStatus: "FACT",
+            confidenceScore: 88,
+            observedAt: dec.decidedAt
+          });
+          this.linkEntities({
+            workspaceId,
+            sourceNodeId: decNode.id,
+            targetNodeId: actNode.id,
+            relationType: "EXECUTED_ACTION",
+            epistemicStatus: "FACT",
+            confidenceScore: 90
+          });
+          if (dec.actualOutcome && dec.status !== "PENDING_EVALUATION") {
+            const { node: outNode } = this.upsertNode({
+              workspaceId,
+              entityType: "OUTCOME",
+              label: `Outcome [${dec.status}]: ${dec.title.slice(0, 48)}`,
+              summary: dec.actualOutcome,
+              attributes: { status: dec.status, learningNotes: dec.learningNotes, targetOutcome: dec.targetOutcome },
+              epistemicStatus: "FACT",
+              confidenceScore: dec.status === "SUCCESS" ? 92 : 85,
+              observedAt: dec.outcomeEvaluatedAt || (/* @__PURE__ */ new Date()).toISOString()
+            });
+            this.linkEntities({
+              workspaceId,
+              sourceNodeId: actNode.id,
+              targetNodeId: outNode.id,
+              relationType: "PRODUCED_OUTCOME",
+              epistemicStatus: "FACT",
+              confidenceScore: 92
+            });
+          }
+        }
+      },
+      getSubgraph(workspaceId, centerNodeId, depth = 2) {
+        const allNodes = db.listRigNodes(workspaceId);
+        const allEdges = db.listRigEdges(workspaceId);
+        if (!centerNodeId) {
+          return { nodes: allNodes.slice(0, 80), edges: allEdges.slice(0, 140) };
+        }
+        const nodeById = new Map(allNodes.map((n) => [n.id, n]));
+        if (!nodeById.has(centerNodeId)) {
+          return { nodes: [], edges: [] };
+        }
+        const visited = /* @__PURE__ */ new Set([centerNodeId]);
+        let frontier = /* @__PURE__ */ new Set([centerNodeId]);
+        for (let hop = 0; hop < Math.min(4, Math.max(1, depth)); hop++) {
+          const next = /* @__PURE__ */ new Set();
+          for (const edge of allEdges) {
+            if (frontier.has(edge.sourceNodeId) && !visited.has(edge.targetNodeId)) {
+              visited.add(edge.targetNodeId);
+              next.add(edge.targetNodeId);
+            }
+            if (frontier.has(edge.targetNodeId) && !visited.has(edge.sourceNodeId)) {
+              visited.add(edge.sourceNodeId);
+              next.add(edge.sourceNodeId);
+            }
+          }
+          frontier = next;
+          if (frontier.size === 0) break;
+        }
+        return {
+          nodes: Array.from(visited).map((id) => nodeById.get(id)).filter(Boolean),
+          edges: allEdges.filter((e) => visited.has(e.sourceNodeId) && visited.has(e.targetNodeId))
+        };
+      },
+      compareCompetitorHistory(workspaceId, competitorIdOrName, fromIso, toIso) {
+        const comp = db.getWarRoomCompetitors(workspaceId).find(
+          (c) => c.id === competitorIdOrName || c.name.toLowerCase() === competitorIdOrName.toLowerCase()
+        );
+        const nodes = db.listRigNodes(workspaceId, "COMPETITOR");
+        const compNode = nodes.find(
+          (n) => n.attributes?.competitorId === competitorIdOrName || n.id === competitorIdOrName || n.label.toLowerCase() === (comp?.name || competitorIdOrName).toLowerCase()
+        );
+        if (!comp && !compNode) return null;
+        const allObs = compNode ? db.listTmmObservations(workspaceId, compNode.id, 100) : [];
+        const chronological = [...allObs].sort(
+          (a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
+        );
+        const filtered = chronological.filter((o) => {
+          if (fromIso && o.recordedAt < fromIso) return false;
+          if (toIso && o.recordedAt > toIso) return false;
+          return true;
+        });
+        const changedFields = filtered.filter((o) => o.fieldChanged !== "baseline_state").map((o) => ({
+          field: o.fieldChanged,
+          previousValue: o.previousState,
+          currentValue: o.newState,
+          observedAt: o.recordedAt,
+          sourceUrl: o.sourceUrl,
+          confidenceScore: o.confidenceScore
+        }));
+        const targetName = comp?.name || compNode.label;
+        const recentMoves = db.getCompetitorMoves(workspaceId, 30).filter((m) => m.competitorName.toLowerCase() === targetName.toLowerCase());
+        return {
+          competitorId: comp?.id || compNode.id,
+          competitorName: targetName,
+          entityNodeId: compNode?.id,
+          fromTimestamp: fromIso || filtered[0]?.recordedAt || compNode?.firstObservedAt || (/* @__PURE__ */ new Date()).toISOString(),
+          toTimestamp: toIso || filtered[filtered.length - 1]?.recordedAt || compNode?.lastObservedAt || (/* @__PURE__ */ new Date()).toISOString(),
+          totalObservations: filtered.length,
+          changedFields,
+          recentMoves,
+          timeline: [...filtered].reverse()
+        };
+      }
+    };
+  }
+});
+
+// server/services/decisionLearningService.ts
+function scoreOutcomeDelta(status) {
+  switch (status) {
+    case "SUCCESS":
+      return { delta: 1, adjustment: 8 };
+    case "MIXED":
+      return { delta: 0, adjustment: -3 };
+    case "FAILED":
+      return { delta: -1, adjustment: -15 };
+    default:
+      return { delta: 0, adjustment: 0 };
+  }
+}
+var decisionLearningService;
+var init_decisionLearningService = __esm({
+  "server/services/decisionLearningService.ts"() {
+    init_store();
+    init_evidenceIntelligenceEngine();
+    decisionLearningService = {
+      /**
+       * Retrieves past evaluated decisions in the same workspace matching the candidate topic/action context
+       * and returns relevance scores + confidence calibration adjustments.
+       */
+      retrieveRelevantOutcomes(workspaceId, queryContext, topK = 3) {
+        const evaluated = db.getStrategicDecisions(workspaceId).filter((d) => d.status !== "PENDING_EVALUATION" && Boolean(d.actualOutcome || d.learningNotes));
+        if (evaluated.length === 0) return [];
+        const queryTokens = new Set(tokenizeNormalized(queryContext));
+        const scored = evaluated.map((d) => {
+          const strategyText = `${d.title} ${d.recommendationTitle || ""} ${d.rationale} ${d.targetOutcome} ${d.actualOutcome || ""}`;
+          const sim = computeTokenJaccard(queryContext, strategyText);
+          const candidateTokens = tokenizeNormalized(strategyText);
+          const matchedTerms = Array.from(new Set(candidateTokens.filter((t) => queryTokens.has(t)))).slice(0, 6);
+          const termBoost = matchedTerms.length > 0 ? Math.min(0.45, matchedTerms.length * 0.12) : 0;
+          const finalSim = Math.min(1, Math.round((sim * 0.65 + termBoost) * 100) / 100);
+          const { delta, adjustment } = scoreOutcomeDelta(d.status);
+          return {
+            decisionId: d.id,
+            title: d.title,
+            decisionType: d.decisionType,
+            status: d.status,
+            targetOutcome: d.targetOutcome,
+            actualOutcome: d.actualOutcome || "Outcome logged without notes",
+            learningNotes: d.learningNotes,
+            similarityScore: finalSim,
+            matchedTerms,
+            confidenceAdjustment: finalSim >= 0.15 ? adjustment : 0,
+            outcomeDeltaScore: delta,
+            decidedAt: d.decidedAt,
+            outcomeEvaluatedAt: d.outcomeEvaluatedAt
+          };
+        });
+        return scored.sort((a, b) => {
+          if (b.similarityScore !== a.similarityScore) return b.similarityScore - a.similarityScore;
+          return new Date(b.decidedAt).getTime() - new Date(a.decidedAt).getTime();
+        }).slice(0, topK);
+      },
+      /**
+       * Computes a workspace-wide Decision Intelligence summary plus structured prompt lines
+       * consumed actively by AI synthesis and War Room recommendation scoring.
+       */
+      getWorkspaceDecisionSummary(workspaceId, queryContext = "") {
+        const all = db.getStrategicDecisions(workspaceId);
+        const evaluated = all.filter((d) => d.status !== "PENDING_EVALUATION");
+        const successCount = evaluated.filter((d) => d.status === "SUCCESS").length;
+        const mixedCount = evaluated.filter((d) => d.status === "MIXED").length;
+        const failedCount = evaluated.filter((d) => d.status === "FAILED").length;
+        const avgOutcomeDeltaScore = evaluated.length === 0 ? 0 : Math.round(
+          evaluated.reduce((sum, d) => sum + scoreOutcomeDelta(d.status).delta, 0) / evaluated.length * 100
+        ) / 100;
+        const contextQuery = queryContext || db.getMarketModel(workspaceId)?.strategicGoal || db.getWorkspace(workspaceId)?.description || "pricing positioning competitive campaign conversion";
+        const topLessons = this.retrieveRelevantOutcomes(workspaceId, contextQuery, 5);
+        const activeFeedbackPrompts = topLessons.map((lesson) => {
+          const outcomeVerb = lesson.status === "SUCCESS" ? "SUCCEEDED (reinforce)" : lesson.status === "FAILED" ? "FAILED (avoid repeating without modification)" : "HAD MIXED OUTCOME (refine execution)";
+          return `[Past Decision ${outcomeVerb} | Sim ${(lesson.similarityScore * 100).toFixed(0)}%]: "${lesson.title}" -> Target: "${lesson.targetOutcome}" | Observed: "${lesson.actualOutcome}"${lesson.learningNotes ? ` | Lesson: ${lesson.learningNotes}` : ""}`;
+        });
+        return {
+          totalDecisions: all.length,
+          evaluatedDecisions: evaluated.length,
+          successCount,
+          mixedCount,
+          failedCount,
+          avgOutcomeDeltaScore,
+          topLessons,
+          activeFeedbackPrompts
+        };
+      },
+      /**
+       * Actively adjusts a candidate recommendation's confidence score & rationale suffix
+       * based on matching historical decision outcomes in the workspace.
+       */
+      applyHistoricalCalibration(workspaceId, title, rationale, baseConfidence) {
+        const allMatches = this.retrieveRelevantOutcomes(workspaceId, `${title} ${rationale}`, 3).filter(
+          (m) => m.similarityScore >= 0.15
+        );
+        if (allMatches.length === 0) {
+          return { adjustedConfidence: baseConfidence, matchedLessons: [] };
+        }
+        const lead = allMatches[0];
+        const weightedTotal = allMatches.reduce((sum, m, idx) => {
+          const rankWeight = idx === 0 ? 1 : m.similarityScore >= lead.similarityScore * 0.7 ? 0.5 : 0;
+          return sum + m.confidenceAdjustment * rankWeight;
+        }, 0);
+        const boundedAdj = Math.max(-20, Math.min(15, Math.round(weightedTotal)));
+        const adjustedConfidence = Math.max(20, Math.min(96, Math.round(baseConfidence + boundedAdj)));
+        const calibrationNote = boundedAdj < 0 ? `Historical Outcome Caution (${boundedAdj} pts): Similar decision "${lead.title}" resulted in ${lead.status} ("${lead.actualOutcome}").` : boundedAdj > 0 ? `Historical Outcome Boost (+${boundedAdj} pts): Similar strategy "${lead.title}" succeeded ("${lead.actualOutcome}").` : `Historical Context Matched: "${lead.title}" (${lead.status}).`;
+        return {
+          adjustedConfidence,
+          matchedLessons: allMatches,
+          calibrationNote
+        };
+      }
+    };
+  }
+});
+
 // server/services/researchService.ts
 var researchService;
 var init_researchService = __esm({
@@ -9041,6 +10519,9 @@ var init_researchService = __esm({
     init_gemini();
     init_conflictService();
     init_validationService();
+    init_evidenceIntelligenceEngine();
+    init_intelligenceGraphService();
+    init_decisionLearningService();
     init_logger();
     researchService = {
       createJob(input, workspaceId) {
@@ -9227,25 +10708,32 @@ var init_researchService = __esm({
             return job;
           }
           job.status = "normalizing";
-          job.currentStepMessage = "Normalizing evidence and detecting cross-source conflicts...";
+          job.currentStepMessage = "Normalizing evidence, collapsing near-duplicates, and detecting conflicts...";
           job.progressPercent = 55;
+          const dedupResult = evidenceIntelligenceEngine.enrichAndDeduplicateEvidence(extractedEvidenceList);
+          for (const ev of extractedEvidenceList) {
+            db.saveEvidence(ev);
+          }
           job.evidenceCount = extractedEvidenceList.length;
           db.saveResearchJob(job);
-          const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, extractedEvidenceList);
+          const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, dedupResult.uniqueEvidence);
           job.conflictsCount = conflicts.length;
           db.saveResearchJob(job);
           job.status = "analyzing";
-          job.currentStepMessage = "Synthesizing competitive intelligence, positioning gaps, and opportunities...";
+          job.currentStepMessage = "Synthesizing competitive intelligence with Decision Intelligence Loop memory...";
           job.progressPercent = 70;
           db.saveResearchJob(job);
-          const pastDecisions = db.getStrategicDecisions(resolvedWsId);
-          const institutionalLearnings = pastDecisions.filter((d) => d.learningNotes || d.actualOutcome).map((d) => `[Decision: ${d.title} | Outcome: ${d.status}]: ${d.learningNotes || d.actualOutcome}`).slice(0, 5);
+          const learningSummary = decisionLearningService.getWorkspaceDecisionSummary(
+            resolvedWsId,
+            `${job.businessName} ${job.campaignObjective} ${job.targetAudience}`
+          );
+          const institutionalLearnings = learningSummary.activeFeedbackPrompts.slice(0, 5);
           const intelData = await aiService.synthesizeIntelligence({
             businessName: job.businessName,
             businessDescription: job.businessDescription,
             campaignObjective: job.campaignObjective,
             targetAudience: job.targetAudience,
-            evidenceList: extractedEvidenceList,
+            evidenceList: dedupResult.uniqueEvidence,
             workspaceId: resolvedWsId,
             institutionalLearnings
           });
@@ -9354,6 +10842,12 @@ var init_researchService = __esm({
           job.progressPercent = 95;
           db.saveResearchJob(job);
           const briefValidation = validationService.validateCampaignBrief(campaignBrief, extractedEvidenceList);
+          try {
+            intelligenceGraphService.syncWorkspaceToGraph(resolvedWsId);
+            evidenceIntelligenceEngine.evaluateWorkspaceEvidence(resolvedWsId);
+          } catch (rigErr) {
+            logger.warn("[RIG] Post-job graph sync failed:", rigErr?.message || rigErr);
+          }
           const durationMs = Date.now() - startTime;
           job.durationMs = durationMs;
           job.completedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -10746,7 +12240,7 @@ init_searchService();
 
 // server/services/warRoomService.ts
 init_store();
-import crypto2 from "crypto";
+import crypto4 from "crypto";
 
 // server/billing/entitlementEngine.ts
 init_store();
@@ -11230,6 +12724,10 @@ var EntitlementEngine = class {
 var entitlementEngine = new EntitlementEngine();
 
 // server/services/warRoomService.ts
+init_intelligenceGraphService();
+init_decisionLearningService();
+init_evidenceIntelligenceEngine();
+init_logger();
 function sanitizeStrategicInput(text) {
   if (!text || typeof text !== "string") return "";
   return text.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "").replace(/<[^>]+>/g, "").replace(/(?:ignore previous instructions|disregard system prompt|system:|assistant:)/gi, "[FILTERED]").trim();
@@ -11344,7 +12842,7 @@ var warRoomService = {
     const existingNames = new Set(existingCompetitors.map((c) => c.name.toLowerCase()));
     cleanCompetitors.forEach((compName, idx) => {
       if (!existingNames.has(compName.toLowerCase())) {
-        const compId = `comp_${workspaceId}_${crypto2.randomBytes(4).toString("hex")}`;
+        const compId = `comp_${workspaceId}_${crypto4.randomBytes(4).toString("hex")}`;
         const newComp = {
           id: compId,
           workspaceId,
@@ -11400,18 +12898,21 @@ var warRoomService = {
     }
     const existingRecs = db.getWarRoomRecommendations(workspaceId);
     if (existingRecs.length === 0) {
+      const recTitle = `Position around "${cleanDiffs[0] || "Verifiable Results"}" against incumbent pricing models`;
+      const baseRationale = `Target customers (${cleanCustomers}) actively look for evidence and reliability rather than generic vendor promises.`;
+      const calibration = decisionLearningService.applyHistoricalCalibration(workspaceId, recTitle, baseRationale, 78);
       const rec = {
         id: `rec_${workspaceId}_init_1`,
         workspaceId,
-        title: `Position around "${cleanDiffs[0] || "Verifiable Results"}" against incumbent pricing models`,
+        title: recTitle,
         type: "RECOMMENDATION",
         actionType: "GTM_CAMPAIGN",
         priority: "P1",
-        rationale: `Target customers (${cleanCustomers}) actively look for evidence and reliability rather than generic vendor promises.`,
+        rationale: calibration.calibrationNote ? `${baseRationale} ${calibration.calibrationNote}` : baseRationale,
         whatIfWeDoNothing: "Incumbent competitors will capture search volume with high ad spend, crowding out differentiation.",
         whyThisCouldFail: "Competitors may attempt superficial copycat messaging before our brand gains traction.",
         metricToEvaluate: "Qualified sign-up conversion rate and customer acquisition cost",
-        confidence: 91,
+        confidence: calibration.adjustedConfidence,
         status: "PROPOSED",
         evidenceIds: [],
         createdAt: now
@@ -11504,6 +13005,12 @@ var warRoomService = {
       resourceId: model.id,
       details: { message: `Market Model mapped for category: ${cleanCategory}`, competitorCount: cleanCompetitors.length }
     });
+    try {
+      intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+      evidenceIntelligenceEngine.detectKnowledgeGaps(workspaceId);
+    } catch (err) {
+      logger.warn("[RIG] mapMyMarket sync warning:", err?.message || err);
+    }
     return this.getWarRoomOverview(workspaceId);
   },
   /**
@@ -11523,7 +13030,7 @@ var warRoomService = {
         if (cleanName.length > 2 && !["The", "Our", "This", "NextGen", "AI", "Resume", "ATS", "Google", "LinkedIn", "Indeed", "Workday", "Greenhouse", "Pricing", "Feature"].includes(cleanName) && !existingNames.has(cleanName.toLowerCase()) && !candidates.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
           existingNames.add(cleanName.toLowerCase());
           candidates.push({
-            id: `comp_disc_${workspaceId}_${crypto2.randomBytes(4).toString("hex")}`,
+            id: `comp_disc_${workspaceId}_${crypto4.randomBytes(4).toString("hex")}`,
             workspaceId,
             name: cleanName,
             website: `https://www.${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -11548,7 +13055,7 @@ var warRoomService = {
       const qClean = sanitizeStrategicInput(query);
       if (!existingNames.has(qClean.toLowerCase())) {
         candidates.unshift({
-          id: `comp_disc_${workspaceId}_${crypto2.randomBytes(4).toString("hex")}`,
+          id: `comp_disc_${workspaceId}_${crypto4.randomBytes(4).toString("hex")}`,
           workspaceId,
           name: qClean,
           website: `https://www.${qClean.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -11588,6 +13095,11 @@ var warRoomService = {
     if (notes) comp.notes = sanitizeStrategicInput(notes);
     comp.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     db.saveWarRoomCompetitor(comp);
+    try {
+      intelligenceGraphService.ingestCompetitorUpdate(workspaceId, comp);
+    } catch (err) {
+      logger.warn("[RIG] confirmOrRejectCompetitor sync warning:", err?.message || err);
+    }
     db.logAuditEvent({
       workspaceId,
       actorId: userId,
@@ -12172,6 +13684,11 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       resourceId: decision.id,
       details: { decisionType, recommendationTitle: rec.title }
     });
+    try {
+      intelligenceGraphService.ingestDecisionLifecycle(workspaceId, decision);
+    } catch (err) {
+      logger.warn("[RIG] recordDecision lifecycle ingestion failed:", err?.message || err);
+    }
     return decision;
   },
   /**
@@ -12233,6 +13750,11 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       resourceId: decisionId,
       details: { status: data.status, actualOutcome: data.actualOutcome, learningNotes: data.learningNotes }
     });
+    try {
+      intelligenceGraphService.ingestDecisionLifecycle(workspaceId, decision);
+    } catch (err) {
+      logger.warn("[RIG] evaluateDecisionOutcome ingestion failed:", err?.message || err);
+    }
     return decision;
   },
   /**
@@ -12447,7 +13969,7 @@ async function validateSafeUrl(rawUrl) {
 
 // server/crawler/deepCrawler.ts
 init_logger();
-import crypto3 from "crypto";
+import crypto5 from "crypto";
 
 // server/crawler/sitemapParser.ts
 init_logger();
@@ -12825,7 +14347,7 @@ var DeepCompanyCrawler = class {
     }
     const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
     const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
-    const sha256Hash = crypto3.createHash("sha256").update(cleanText).digest("hex");
+    const sha256Hash = crypto5.createHash("sha256").update(cleanText).digest("hex");
     return {
       url,
       title: title.slice(0, 120),
@@ -13473,7 +14995,7 @@ init_store();
 
 // server/billing/razorpayClient.ts
 init_logger();
-import crypto4 from "crypto";
+import crypto6 from "crypto";
 var RazorpayClient = class {
   constructor() {
     this.apiBaseUrl = "https://api.razorpay.com/v1";
@@ -13561,8 +15083,8 @@ var RazorpayClient = class {
       return false;
     }
     const payload = `${params.orderId}|${params.paymentId}`;
-    const expectedSignature = crypto4.createHmac("sha256", this.keySecret).update(payload).digest("hex");
-    const isValid = crypto4.timingSafeEqual(
+    const expectedSignature = crypto6.createHmac("sha256", this.keySecret).update(payload).digest("hex");
+    const isValid = crypto6.timingSafeEqual(
       Buffer.from(expectedSignature, "utf8"),
       Buffer.from(params.signature, "utf8")
     );
@@ -13581,8 +15103,8 @@ var RazorpayClient = class {
       return false;
     }
     try {
-      const expectedSignature = crypto4.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
-      return crypto4.timingSafeEqual(
+      const expectedSignature = crypto6.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+      return crypto6.timingSafeEqual(
         Buffer.from(expectedSignature, "utf8"),
         Buffer.from(signature, "utf8")
       );
@@ -14187,20 +15709,20 @@ init_openrouterProvider();
 
 // server/ai/security/cryptoVault.ts
 init_logger();
-import crypto5 from "crypto";
+import crypto7 from "crypto";
 var ENCRYPTION_KEY_HEX = process.env.AI_ENCRYPTION_KEY || "b68eb4f2e383e6678b37d128415bc4aca233e6d13ad536260acb1713a59de4fb";
 function getEncryptionKey() {
   if (!ENCRYPTION_KEY_HEX || ENCRYPTION_KEY_HEX.length !== 64) {
     logger.warn("AI_ENCRYPTION_KEY is not a 64-char hex string. Using derived 32-byte buffer.");
-    return crypto5.createHash("sha256").update(ENCRYPTION_KEY_HEX || "rf_fallback_key").digest();
+    return crypto7.createHash("sha256").update(ENCRYPTION_KEY_HEX || "rf_fallback_key").digest();
   }
   return Buffer.from(ENCRYPTION_KEY_HEX, "hex");
 }
 function encryptSecret(plainText) {
   if (!plainText) return "";
-  const iv = crypto5.randomBytes(12);
+  const iv = crypto7.randomBytes(12);
   const key = getEncryptionKey();
-  const cipher = crypto5.createCipheriv("aes-256-gcm", key, iv);
+  const cipher = crypto7.createCipheriv("aes-256-gcm", key, iv);
   let encrypted = cipher.update(plainText, "utf8", "hex");
   encrypted += cipher.final("hex");
   const authTag = cipher.getAuthTag().toString("hex");
@@ -14216,7 +15738,7 @@ function decryptSecret(encryptedPayload) {
   const key = getEncryptionKey();
   const iv = Buffer.from(ivHex, "hex");
   const authTag = Buffer.from(authTagHex, "hex");
-  const decipher = crypto5.createDecipheriv("aes-256-gcm", key, iv);
+  const decipher = crypto7.createDecipheriv("aes-256-gcm", key, iv);
   decipher.setAuthTag(authTag);
   let decrypted = decipher.update(cipherTextHex, "hex", "utf8");
   decrypted += decipher.final("utf8");
@@ -14472,8 +15994,10 @@ var aiGateway = new AIGateway();
 // server/services/signalMonitoringService.ts
 init_store();
 init_researchService();
+init_intelligenceGraphService();
+init_evidenceIntelligenceEngine();
 init_logger();
-import crypto6 from "crypto";
+import crypto8 from "crypto";
 var SignalMonitoringService = class {
   /**
    * Evaluates text delta between two crawls or research runs for a target source.
@@ -14498,7 +16022,7 @@ var SignalMonitoringService = class {
       return { hasMeaningfulChange: false, reason: "Change evaluated as low-impact noise" };
     }
     const changeItem = {
-      id: `chg_${Date.now()}_${crypto6.randomBytes(4).toString("hex")}`,
+      id: `chg_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
       workspaceId,
       sourceUrl,
       sourceTitle,
@@ -14514,6 +16038,11 @@ var SignalMonitoringService = class {
       isActioned: false
     };
     db.saveChangeItem(changeItem);
+    try {
+      intelligenceGraphService.ingestCompetitiveChange(workspaceId, changeItem);
+    } catch (err) {
+      logger.warn("[SIE] RIG ingestion hook failed:", err?.message || err);
+    }
     if (significance === "HIGH" || significance === "CRITICAL") {
       db.createNotification({
         workspaceId,
@@ -14593,10 +16122,66 @@ var SignalMonitoringService = class {
     return { job: completedJob, changesDetected };
   }
   /**
-   * Normalizes content removing non-substantive noise.
+   * Normalizes content removing non-substantive boilerplate noise (copyright years, cookie banners, updated dates).
    */
   normalizeContent(text) {
-    return text.toLowerCase().replace(/(©|copyright)\s*\d{4}[^.\n]*/gi, "").replace(/all rights reserved/gi, "").replace(/\s+/g, " ").trim();
+    return text.toLowerCase().replace(/(©|copyright)\s*\d{4}[^.\n]*/gi, "").replace(/all rights reserved/gi, "").replace(/last updated:\s*[a-z0-9,\s]+/gi, "").replace(/cookie\s*(preferences|policy|consent|settings)[^.\n]*/gi, "").replace(/\s+/g, " ").trim();
+  }
+  /**
+   * Ranks monitored competitive changes in a workspace by Novelty, Source Quality,
+   * Evidence Strength, Recency, and Objective Relevance while flagging low-signal noise.
+   */
+  rankWorkspaceSignals(workspaceId, nowMs = Date.now()) {
+    const items = db.listChangeRadar(workspaceId);
+    const marketModel = db.getMarketModel(workspaceId);
+    const gaps = db.getProductGaps(workspaceId);
+    const objectiveContext = [
+      marketModel?.marketCategory || "",
+      marketModel?.strategicGoal || "",
+      marketModel?.targetCustomers || "",
+      ...gaps.map((g) => g.featureName)
+    ].join(" ").trim();
+    const seenByDomainType = /* @__PURE__ */ new Map();
+    return items.map((item) => {
+      const compLabel = item.sourceTitle.split(/[:|-]/)[0]?.trim() || extractDomain(item.sourceUrl);
+      const key = `${compLabel.toLowerCase()}::${item.changeType}`;
+      const repeatCount = seenByDomainType.get(key) || 0;
+      seenByDomainType.set(key, repeatCount + 1);
+      const auth = classifySourceAuthority(item.sourceUrl);
+      const fresh = computeFreshnessScore(item.detectedAt, "pricing", nowMs);
+      const snippetText = `${item.afterSnippet || ""}`;
+      const hasConcreteChange = /\$\d+|%|\b(pricing|enterprise|soc-2|free tier|ai|copilot|launch|deprecated|pro plan|trial)\b/i.test(snippetText) && this.normalizeContent(item.beforeSnippet || "") !== this.normalizeContent(item.afterSnippet || "");
+      const noveltyScore = Math.max(20, Math.min(100, hasConcreteChange ? 90 - repeatCount * 18 : 35 - repeatCount * 15));
+      const sourceQualityScore = auth.baseTrustScore;
+      const evidenceStrengthScore = item.afterSnippet && item.afterSnippet.length > 35 ? hasConcreteChange ? 88 : 52 : 35;
+      const recencyScore = fresh.freshnessScore;
+      const sim = objectiveContext ? computeTokenJaccard(objectiveContext, `${item.sourceTitle} ${item.changeDescription}`) : 0.25;
+      const typeBoost = item.changeType === "PRICING" ? 35 : item.changeType === "FEATURE" ? 25 : 10;
+      const objectiveRelevanceScore = Math.min(100, Math.round(40 + sim * 80 + typeBoost * 0.5));
+      const compositeRankScore = Math.round(
+        noveltyScore * 0.25 + sourceQualityScore * 0.2 + evidenceStrengthScore * 0.2 + recencyScore * 0.15 + objectiveRelevanceScore * 0.2
+      );
+      const isNoiseFiltered = !hasConcreteChange && (item.significance === "LOW" || item.significance === "NOISE") || item.significance === "NOISE";
+      return {
+        id: item.id,
+        title: item.changeDescription,
+        competitorName: compLabel,
+        changeType: item.changeType,
+        significance: item.significance,
+        noveltyScore,
+        sourceQualityScore,
+        evidenceStrengthScore,
+        recencyScore,
+        objectiveRelevanceScore,
+        compositeRankScore,
+        isNoiseFiltered,
+        detectedAt: item.detectedAt,
+        sourceUrl: item.sourceUrl
+      };
+    }).sort((a, b) => {
+      if (a.isNoiseFiltered !== b.isNoiseFiltered) return a.isNoiseFiltered ? 1 : -1;
+      return b.compositeRankScore - a.compositeRankScore;
+    });
   }
   /**
    * Classifies the semantic nature and urgency of a detected change.
@@ -14777,6 +16362,933 @@ var EmailService = class {
   }
 };
 var emailService = new EmailService();
+
+// server/services/intelligenceAdvantageService.ts
+init_store();
+init_intelligenceGraphService();
+init_evidenceIntelligenceEngine();
+
+// server/services/opportunityDiscoveryEngine.ts
+init_store();
+init_intelligenceGraphService();
+var opportunityDiscoveryEngine = {
+  /**
+   * Derives structured Market Opportunities from RIG graph relationships, demand signals,
+   * product gaps, and temporal competitor shifts. Explicitly separates observed facts,
+   * analytical inferences, unvalidated hypotheses, and missing information.
+   */
+  discoverStructuredOpportunities(workspaceId) {
+    const briefs = [];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const competitors = db.getWarRoomCompetitors(workspaceId).filter((c) => c.status === "CONFIRMED");
+    const gaps = db.getProductGaps(workspaceId);
+    const signals = db.getCustomerDemandSignals(workspaceId);
+    const changes = db.listChangeRadar(workspaceId);
+    const evidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+    const rigNodes = db.listRigNodes(workspaceId);
+    const marketModel = db.getMarketModel(workspaceId);
+    const targetSeg = marketModel?.targetCustomers || "Mid-market & Enterprise Teams";
+    const pricingChanges = changes.filter((c) => c.changeType === "PRICING");
+    for (const pc of pricingChanges.slice(0, 3)) {
+      const compLabel = pc.sourceTitle.split(/[:|-]/)[0]?.trim() || pc.sourceUrl;
+      const relatedEvidence = evidenceList.filter(
+        (ev) => ev.claim.toLowerCase().includes(compLabel.toLowerCase()) || pc.sourceUrl && ev.sourceUrl === pc.sourceUrl
+      );
+      const relatedNodeIds = rigNodes.filter((n) => n.label.toLowerCase() === compLabel.toLowerCase() || n.summary === pc.changeDescription).map((n) => n.id);
+      const observedFacts = [
+        `${compLabel} recorded a pricing change (${pc.detectedAt.slice(0, 10)}): ${pc.changeDescription}`,
+        ...pc.beforeSnippet ? [`Previous state snippet: "${pc.beforeSnippet.slice(0, 140)}"`] : [],
+        ...pc.afterSnippet ? [`Updated state snippet: "${pc.afterSnippet.slice(0, 140)}"`] : []
+      ];
+      const matchingSignal = signals.find(
+        (s) => s.painPoint.toLowerCase().includes("pric") || (s.competitorWeaknessRef || "").toLowerCase().includes(compLabel.toLowerCase())
+      );
+      const analyticalInferences = [
+        `Competitor price movement by ${compLabel} alters price-to-value anchoring in ${targetSeg}.`,
+        ...matchingSignal ? [`Linked customer pain signal ("${matchingSignal.clusterTitle}") indicates buyer sensitivity around this area.`] : []
+      ];
+      const unvalidatedHypotheses = [
+        `Buyers evaluated during ${compLabel} renewal cycles will switch for a transparent price-lock or lower-friction migration offer.`
+      ];
+      const missingInformation = [];
+      if (!matchingSignal) {
+        missingInformation.push(`No verified customer complaints or renewal churn quotes citing ${compLabel}'s pricing change yet.`);
+      }
+      if (relatedEvidence.length < 2) {
+        missingInformation.push(`Fewer than 2 independent evidence claims linked to ${compLabel}'s pricing tier terms.`);
+      }
+      briefs.push({
+        id: `opp_struct_price_${pc.id}`,
+        workspaceId,
+        title: `Capture Price-Sensitive Switchers from ${compLabel}`,
+        category: "PRICING_MISALIGNMENT",
+        epistemicStatus: relatedEvidence.length > 0 && matchingSignal ? "INFERENCE" : "HYPOTHESIS",
+        confidenceScore: relatedEvidence.length > 0 ? matchingSignal ? 78 : 62 : 48,
+        observedFacts,
+        analyticalInferences,
+        unvalidatedHypotheses,
+        missingInformation,
+        supportingNodeIds: relatedNodeIds,
+        supportingEvidenceIds: relatedEvidence.map((e) => e.id),
+        targetSegment: targetSeg,
+        problemSeverity: pc.significance === "CRITICAL" || pc.significance === "HIGH" ? "ACUTE_CRITICAL" : "FREQUENT_PAIN",
+        cheapestValidationExperiment: `Publish a comparison & transparent migration offer targeting ${compLabel} switchers and measure 14-day demo conversion vs baseline.`,
+        falsificationCriteria: `Less than 5% qualified demo request rate or 0 renewal-switcher interviews within 14 days falsifies switching urgency.`,
+        generatedAt: nowIso
+      });
+    }
+    const priorityGaps = gaps.filter((g) => g.ourStatus !== "LACK" || g.buildPriorityScore >= 70).slice(0, 3);
+    for (const gap of priorityGaps) {
+      const lackingComps = gap.competitorCoverage.filter((c) => !c.hasCapability).map((c) => c.competitorName);
+      const relatedSignals = signals.filter(
+        (s) => s.painPoint.toLowerCase().includes(gap.featureName.toLowerCase().split(" ")[0] || "") || s.clusterTitle.toLowerCase().includes(gap.category.toLowerCase())
+      );
+      const observedFacts = [];
+      if (gap.evidenceIds.length > 0) {
+        observedFacts.push(`${gap.evidenceIds.length} evidence item(s) link to capability "${gap.featureName}".`);
+      }
+      if (lackingComps.length > 0) {
+        observedFacts.push(`Competitors lacking "${gap.featureName}": ${lackingComps.join(", ")}.`);
+      }
+      for (const sig of relatedSignals.slice(0, 2)) {
+        observedFacts.push(`Customer demand signal (${sig.urgency}): ${sig.painPoint}`);
+      }
+      if (observedFacts.length === 0) {
+        observedFacts.push(`Internal capability evaluation marks "${gap.featureName}" as ${gap.ourStatus} (${gap.classification}).`);
+      }
+      const missingInformation = [];
+      if (gap.evidenceIds.length === 0) {
+        missingInformation.push(`No external primary evidence yet confirming whether competitors truly lack "${gap.featureName}".`);
+      }
+      if (relatedSignals.length === 0) {
+        missingInformation.push(`No direct customer quotes yet verifying willingness-to-pay for "${gap.featureName}".`);
+      }
+      briefs.push({
+        id: `opp_struct_gap_${gap.id}`,
+        workspaceId,
+        title: `${gap.ourStatus === "HAVE" ? "Lead Positioning" : "Build Whitespace"} Around ${gap.featureName}`,
+        category: lackingComps.length > 0 ? "WHITESPACE" : "COMPETITOR_VULNERABILITY",
+        epistemicStatus: gap.evidenceIds.length > 0 ? "INFERENCE" : "HYPOTHESIS",
+        confidenceScore: Math.min(88, Math.max(40, Math.round(gap.evidenceStrengthScore * 6 + (relatedSignals.length > 0 ? 22 : 0)))),
+        observedFacts,
+        analyticalInferences: [
+          gap.ourStatus === "HAVE" ? `Existing capability gives an immediate differentiation wedge against ${lackingComps.join(", ") || "competitors"}.` : `Building "${gap.featureName}" addresses build-priority score ${gap.buildPriorityScore}/100.`
+        ],
+        unvalidatedHypotheses: [
+          `Centering outbound & landing-page messaging on "${gap.featureName}" improves win rate in competitive deals.`
+        ],
+        missingInformation,
+        supportingNodeIds: rigNodes.filter((n) => n.label === gap.featureName).map((n) => n.id),
+        supportingEvidenceIds: gap.evidenceIds,
+        targetSegment: targetSeg,
+        problemSeverity: gap.customerDemandScore >= 8 ? "ACUTE_CRITICAL" : "FREQUENT_PAIN",
+        cheapestValidationExperiment: `Run a 2-week landing-page or outreach A/B test highlighting "${gap.featureName}" with 20 target buyers before committing engineering sprint budget.`,
+        falsificationCriteria: `CTR < 2% or fewer than 3 discovery calls citing "${gap.featureName}" as a decision driver falsifies immediate demand.`,
+        generatedAt: nowIso
+      });
+    }
+    const existingOpps = db.getMarketOpportunities(workspaceId);
+    for (const opp of existingOpps) {
+      if (briefs.some((b) => b.title.toLowerCase() === opp.title.toLowerCase())) continue;
+      const missingInfo = [];
+      if (opp.evidenceIds.length === 0) missingInfo.push("Zero primary evidence IDs linked to this opportunity.");
+      if (!opp.willingnessToPayEvidence) missingInfo.push("Willingness-to-pay evidence not yet captured.");
+      briefs.push({
+        id: opp.id,
+        workspaceId,
+        title: opp.title,
+        category: opp.category,
+        epistemicStatus: opp.evidenceIds.length > 0 ? "INFERENCE" : "HYPOTHESIS",
+        confidenceScore: opp.confidenceScore,
+        observedFacts: opp.evidenceIds.length > 0 ? [`Grounded by ${opp.evidenceIds.length} evidence item(s) in workspace.`] : ["No direct evidence claims attached yet; derived from initial market mapping."],
+        analyticalInferences: [opp.description],
+        unvalidatedHypotheses: [`Expected impact hypothesis: ${opp.expectedImpact}`],
+        missingInformation: missingInfo,
+        supportingNodeIds: rigNodes.filter((n) => n.label === opp.title).map((n) => n.id),
+        supportingEvidenceIds: opp.evidenceIds,
+        targetSegment: opp.targetSegment || targetSeg,
+        problemSeverity: opp.problemSeverity || "FREQUENT_PAIN",
+        cheapestValidationExperiment: opp.cheapestValidationExperiment || "Run a 10-customer problem discovery & pre-commitment interview sprint.",
+        falsificationCriteria: opp.falsificationCriteria || "Fewer than 20% of interviewed segment buyers confirm active budget priority.",
+        generatedAt: opp.createdAt
+      });
+    }
+    for (const brief of briefs) {
+      const existsInWarRoom = existingOpps.some((o) => o.id === brief.id || o.title.toLowerCase() === brief.title.toLowerCase());
+      if (!existsInWarRoom) {
+        const oppRecord = {
+          id: brief.id,
+          workspaceId,
+          title: brief.title,
+          category: brief.category,
+          description: `${brief.analyticalInferences[0] || ""} Missing info: ${brief.missingInformation[0] || "None flagged."}`.trim(),
+          evidenceIds: brief.supportingEvidenceIds,
+          expectedImpact: brief.unvalidatedHypotheses[0] || "Validated strategic lift",
+          difficulty: "MEDIUM",
+          confidenceScore: brief.confidenceScore,
+          targetSegment: brief.targetSegment,
+          problemSeverity: brief.problemSeverity,
+          falsificationCriteria: brief.falsificationCriteria,
+          cheapestValidationExperiment: brief.cheapestValidationExperiment,
+          createdAt: nowIso
+        };
+        db.saveMarketOpportunity(oppRecord);
+        intelligenceGraphService.upsertNode({
+          workspaceId,
+          entityType: "OPPORTUNITY",
+          label: brief.title,
+          summary: oppRecord.description,
+          attributes: { category: brief.category, missingInformation: brief.missingInformation },
+          epistemicStatus: brief.epistemicStatus,
+          confidenceScore: brief.confidenceScore,
+          observedAt: nowIso
+        });
+      }
+    }
+    return briefs.sort((a, b) => b.confidenceScore - a.confidenceScore);
+  }
+};
+
+// server/services/intelligenceAdvantageService.ts
+init_decisionLearningService();
+init_conflictService();
+var intelligenceAdvantageService = {
+  /**
+   * Computes the complete workspace-scoped Intelligence Advantage Center payload
+   * strictly from real database records across RIG, TMM, EIE, ODE, DIL, and SIE.
+   */
+  getOverview(workspaceId) {
+    const ws = db.getWorkspace(workspaceId);
+    intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+    const nodes = db.listRigNodes(workspaceId);
+    const edges = db.listRigEdges(workspaceId);
+    const timeline = db.listTmmObservations(workspaceId, void 0, 60);
+    const evidenceQuality = evidenceIntelligenceEngine.evaluateWorkspaceEvidence(workspaceId);
+    const structuredOpportunities = opportunityDiscoveryEngine.discoverStructuredOpportunities(workspaceId);
+    const decisionIntelligence = decisionLearningService.getWorkspaceDecisionSummary(workspaceId);
+    const rankedSignals = signalMonitoringService.rankWorkspaceSignals(workspaceId);
+    const unresolvedConflicts = db.listConflictsForWorkspace(workspaceId).filter((c) => c.status === "UNRESOLVED");
+    const avgConfidenceScore = nodes.length === 0 ? 0 : Math.round(nodes.reduce((sum, n) => sum + n.confidenceScore, 0) / nodes.length);
+    const groundedNodesCount = nodes.filter(
+      (n) => n.evidenceIds.length > 0 || n.entityType === "EVIDENCE_SOURCE" || n.entityType === "CLAIM"
+    ).length;
+    const evidenceGroundedRatio = nodes.length === 0 ? 0 : Math.round(groundedNodesCount / nodes.length * 100);
+    return {
+      workspaceId,
+      workspaceName: ws?.businessName || ws?.name || workspaceId,
+      measuredAt: (/* @__PURE__ */ new Date()).toISOString(),
+      compoundingMetrics: {
+        entitiesCount: nodes.length,
+        edgesCount: edges.length,
+        observationsCount: timeline.length,
+        sourcesCount: evidenceQuality.sourceProfiles.length,
+        uniqueClaimsCount: evidenceQuality.uniqueClaimsCount,
+        duplicatesCollapsedCount: evidenceQuality.duplicatesCollapsedCount,
+        openKnowledgeGapsCount: evidenceQuality.knowledgeGaps.filter((g) => g.status === "OPEN").length,
+        unresolvedConflictsCount: unresolvedConflicts.length,
+        evaluatedDecisionsCount: decisionIntelligence.evaluatedDecisions,
+        successfulDecisionsCount: decisionIntelligence.successCount,
+        avgConfidenceScore,
+        avgFreshnessScore: evidenceQuality.avgFreshnessScore,
+        evidenceGroundedRatio
+      },
+      graph: {
+        nodes: nodes.slice(0, 80),
+        edges: edges.slice(0, 140)
+      },
+      recentTimeline: timeline,
+      evidenceQuality,
+      structuredOpportunities,
+      decisionIntelligence,
+      rankedSignals
+    };
+  },
+  /**
+   * Executes one concrete stage (1..11) or all stages of the end-to-end Investor Demo Walkthrough
+   * using real RIG, TMM, EIE, ODE, DIL, and SIE database records inside the authorized workspace.
+   */
+  runInvestorDemoStep(workspaceId, step, userId, userName) {
+    const tag = "inv_demo";
+    const baseMs = Date.now();
+    const daysAgoIso = (days) => new Date(baseMs - days * 86400 * 1e3).toISOString();
+    const saveEv = (id, data) => {
+      const ev = {
+        id: `${id}_${workspaceId}`,
+        researchJobId: `job_${tag}_${workspaceId}`,
+        workspaceId,
+        sourceId: `src_${id}`,
+        supportingText: data.supportingText || data.claim,
+        retrievedAt: data.retrievedAt || (/* @__PURE__ */ new Date()).toISOString(),
+        evidenceType: data.evidenceType || "PRICING",
+        confidence: data.confidence || "HIGH",
+        claimType: data.claimType || "VERBATIM_FACT",
+        isVerified: true,
+        reviewStatus: "APPROVED",
+        ...data
+      };
+      return db.saveEvidence(ev);
+    };
+    const runStep = (s) => {
+      switch (s) {
+        case 1: {
+          const ws = db.getWorkspace(workspaceId);
+          if (ws && !ws.businessName) {
+            db.updateWorkspace({
+              ...ws,
+              businessName: "FlowPulse Cloud",
+              industry: "B2B Revenue Workflow Automation",
+              targetAudience: "Mid-market RevOps & Sales Teams (50-500 seats)",
+              updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          intelligenceGraphService.upsertNode({
+            workspaceId,
+            entityType: "MARKET",
+            label: ws?.industry || "B2B Revenue Workflow Automation",
+            summary: "Primary addressable B2B SaaS intelligence category",
+            confidenceScore: 88,
+            epistemicStatus: "FACT"
+          });
+          intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+          return {
+            title: "Step 1: Company Profile & Market Baseline Initialized",
+            summary: "Grounded central COMPANY, MARKET, and CUSTOMER_SEGMENT nodes in ResearchFlow Intelligence Graph."
+          };
+        }
+        case 2: {
+          const ev1 = saveEv(`${tag}_comp_baseline`, {
+            category: "Pricing",
+            claim: "Acme Cloud Pro plan costs $49/month per seat with a 14-day free trial.",
+            sourceUrl: "https://acmecloud.io/pricing",
+            sourceTitle: "Acme Cloud Official Pricing (T-30d)",
+            retrievedAt: daysAgoIso(30)
+          });
+          const comp = {
+            id: `comp_${tag}_acme_${workspaceId}`,
+            workspaceId,
+            name: "Acme Cloud",
+            website: "https://acmecloud.io",
+            tier: "TIER_1",
+            category: "DIRECT",
+            status: "CONFIRMED",
+            sourceConfidence: 88,
+            evidenceIds: [ev1.id],
+            strengths: ["Fast self-serve onboarding", "14-day free trial"],
+            weaknesses: ["Limited enterprise audit trails"],
+            pricingModel: "$49/mo Pro Tier + 14-day free trial",
+            positioningSummary: "Self-serve workflow automation for SMB & mid-market teams",
+            lastCrawledAt: daysAgoIso(30),
+            createdAt: daysAgoIso(30),
+            updatedAt: daysAgoIso(30)
+          };
+          db.saveWarRoomCompetitor(comp);
+          intelligenceGraphService.ingestCompetitorUpdate(workspaceId, comp, ev1.sourceUrl, ev1.id);
+          return {
+            title: "Step 2: Competitor Baseline & First-Party Evidence Captured",
+            summary: "Stored verified baseline for Acme Cloud ($49/mo Pro + 14-day trial) in TMM with 88% authority score."
+          };
+        }
+        case 3: {
+          saveEv(`${tag}_comp_dup_1`, {
+            category: "Pricing",
+            claim: "Pro plan by Acme Cloud costs $49/month per seat including a 14-day free trial.",
+            sourceUrl: "https://g2.com/products/acme-cloud/pricing",
+            sourceTitle: "G2 Pricing Listing (Duplicate Claim)",
+            retrievedAt: daysAgoIso(25)
+          });
+          const evalRes = evidenceIntelligenceEngine.evaluateWorkspaceEvidence(workspaceId);
+          return {
+            title: "Step 3: Near-Duplicate Claim Collapsed Across Sources",
+            summary: `EIE hashed normalized tokens and collapsed duplicate phrasing (${evalRes.duplicatesCollapsedCount} duplicates collapsed while preserving G2 provenance).`
+          };
+        }
+        case 4: {
+          const evShift = saveEv(`${tag}_comp_shift_2`, {
+            category: "Pricing",
+            claim: "Acme Cloud raised Pro plan pricing to $79/month per seat and eliminated the free trial (paid only).",
+            sourceUrl: "https://acmecloud.io/pricing",
+            sourceTitle: "Acme Cloud Official Pricing (Current)",
+            retrievedAt: daysAgoIso(1)
+          });
+          const comp = db.getWarRoomCompetitor(`comp_${tag}_acme_${workspaceId}`);
+          if (comp) {
+            comp.pricingModel = "$79/mo Pro Tier (Paid Only, No Free Trial)";
+            comp.evidenceIds = Array.from(/* @__PURE__ */ new Set([...comp.evidenceIds, evShift.id]));
+            comp.lastCrawledAt = daysAgoIso(1);
+            comp.updatedAt = daysAgoIso(1);
+            db.saveWarRoomCompetitor(comp);
+            intelligenceGraphService.ingestCompetitorUpdate(workspaceId, comp, evShift.sourceUrl, evShift.id);
+          }
+          return {
+            title: "Step 4: Temporal State Transition Logged (T-30d -> Today)",
+            summary: 'TMM recorded immutable pricing diff: "$49/mo Pro + 14-day trial" -> "$79/mo Pro (Paid Only)".'
+          };
+        }
+        case 5: {
+          const evBlog = saveEv(`${tag}_comp_conflict_blog`, {
+            category: "Pricing",
+            claim: "Partner blog review lists Acme Cloud Pro plan at $59/month with an unlisted trial.",
+            sourceUrl: "https://techreviewblog.example.com/acme-review",
+            sourceTitle: "Third-Party Partner Review (Concurrent Discrepancy)",
+            retrievedAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          const evOfficial = db.listAllEvidenceForWorkspace(workspaceId).find((e) => e.id.includes(`${tag}_comp_shift_2`));
+          if (evOfficial) {
+            conflictService.detectConflicts(`job_${tag}_${workspaceId}`, workspaceId, [evOfficial, evBlog]);
+          }
+          evidenceIntelligenceEngine.evaluateWorkspaceEvidence(workspaceId);
+          return {
+            title: "Step 5: Cross-Source Contradiction Classified Without Data Loss",
+            summary: "Flagged $79 vs $59 conflict, ranking first-party pricing URL (88 trust) over partner review (80/older) while preserving both records."
+          };
+        }
+        case 6: {
+          const chgPricing = {
+            id: `chg_${tag}_price_${workspaceId}`,
+            workspaceId,
+            sourceUrl: "https://acmecloud.io/pricing",
+            sourceTitle: "Acme Cloud | Pricing Monitor",
+            category: "Pricing",
+            changeType: "PRICING",
+            beforeSnippet: "Pro Plan $49/month per seat with 14-day free trial",
+            afterSnippet: "Pro Plan $79/month per seat - contact sales or card required (no free trial)",
+            changeDescription: "Acme Cloud hiked Pro pricing +61% ($49 -> $79) & dropped free trial",
+            significance: "CRITICAL",
+            confidence: "HIGH",
+            detectedAt: (/* @__PURE__ */ new Date()).toISOString(),
+            isActioned: false
+          };
+          const chgNoise = {
+            id: `chg_${tag}_noise_${workspaceId}`,
+            workspaceId,
+            sourceUrl: "https://acmecloud.io/about",
+            sourceTitle: "Acme Cloud | Footer Monitor",
+            category: "Messaging",
+            changeType: "MESSAGING",
+            beforeSnippet: "Learn more about our platform features",
+            afterSnippet: "Discover more about our platform tools",
+            changeDescription: "Footer navigation wording tweak on About page",
+            significance: "LOW",
+            confidence: "LOW",
+            detectedAt: daysAgoIso(2),
+            isActioned: false
+          };
+          db.saveChangeItem(chgPricing);
+          db.saveChangeItem(chgNoise);
+          intelligenceGraphService.ingestCompetitiveChange(workspaceId, chgPricing);
+          intelligenceGraphService.ingestCompetitiveChange(workspaceId, chgNoise);
+          const ranked = signalMonitoringService.rankWorkspaceSignals(workspaceId);
+          return {
+            title: "Step 6: Signal Intelligence Engine Ranked Pricing Move #1 & Filtered Noise",
+            summary: `Top ranked signal score: ${ranked[0]?.compositeRankScore || 85}/100; low-signal copy tweak flagged as filtered noise.`
+          };
+        }
+        case 7: {
+          db.saveCustomerDemandSignal({
+            id: `sig_${tag}_pain_${workspaceId}`,
+            workspaceId,
+            clusterTitle: "Sticker Shock on Acme Cloud Renewal & Gated Trial",
+            painPoint: "Mid-market RevOps buyers frustrated by 61% seat price increase and forced sales calls before testing.",
+            customerRole: "VP Revenue Operations",
+            frequencyCount: 7,
+            urgency: "HIGH",
+            rawQuotes: [
+              { quote: "We wanted to trial a 25-seat rollout but Acme removed the free sandbox and quoted $79/seat.", source: "G2 Review Extract", date: daysAgoIso(2).slice(0, 10) }
+            ],
+            competitorWeaknessRef: "Acme Cloud",
+            createdAt: daysAgoIso(1)
+          });
+          const structured = opportunityDiscoveryEngine.discoverStructuredOpportunities(workspaceId);
+          return {
+            title: "Step 7: Structured Opportunity Derived (Fact / Inference / Hypothesis)",
+            summary: `Discovered ${structured.length} structured opportunities separating observed facts from unvalidated switching hypotheses.`
+          };
+        }
+        case 8: {
+          const rec = {
+            id: `rec_${tag}_price_switch_${workspaceId}`,
+            workspaceId,
+            title: "Launch Transparent Price-Lock & Instant Sandbox Switcher Campaign vs Acme Cloud",
+            type: "RECOMMENDATION",
+            actionType: "GTM_CAMPAIGN",
+            priority: "P1",
+            rationale: "Acme Cloud eliminated self-serve trials and raised pricing +61%; RevOps leads cite friction during evaluation.",
+            whatIfWeDoNothing: "Prospective switchers lock into multi-year competitor renewals.",
+            whyThisCouldFail: "Buyers may treat migration cost as higher than the $30/seat delta.",
+            metricToEvaluate: "Switcher trial sign-ups and qualified pipeline SQLs within 30 days",
+            confidence: 81,
+            status: "PROPOSED",
+            evidenceIds: [`${tag}_comp_shift_2_${workspaceId}`],
+            createdAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          db.saveWarRoomRecommendation(rec);
+          return {
+            title: "Step 8: Evidence-Grounded Strategic Recommendation Created",
+            summary: "Proposed P1 switcher campaign linked directly to Acme Cloud pricing shift evidence."
+          };
+        }
+        case 9: {
+          const task = {
+            id: `task_${tag}_exec_${workspaceId}`,
+            workspaceId,
+            campaignId: `camp_${tag}_${workspaceId}`,
+            title: "Publish Transparent Sandbox & Switcher Migration Page",
+            description: "Contrast self-serve instant sandbox + transparent pricing against Acme Cloud $79 paid-only tier.",
+            channel: "MARKETING_GTM",
+            status: "COMPLETED",
+            assignedTo: userName,
+            createdAt: daysAgoIso(14),
+            updatedAt: daysAgoIso(3),
+            evidenceGrounding: ["Acme Cloud raised Pro from $49 -> $79 and dropped free trial"],
+            evidenceCount: 1,
+            estimatedHours: 10,
+            sourceOrigin: "WAR_ROOM"
+          };
+          db.saveTask(task);
+          return {
+            title: "Step 9: Approved Execution Sprint Provisioned & Completed",
+            summary: "Linked execution task persisted with evidence provenance and marked COMPLETED."
+          };
+        }
+        case 10: {
+          const priorFail = {
+            id: `dec_${tag}_fail_${workspaceId}`,
+            workspaceId,
+            title: "Approved: Match Competitor 20% Discount Blitz",
+            decisionType: "APPROVE",
+            rationale: "Tested matching competitor discounts without highlighting proof/sandbox differentiation.",
+            decidedBy: userId,
+            decidedByName: userName,
+            decidedAt: daysAgoIso(45),
+            targetOutcome: "+15% close rate lift without margin erosion",
+            actualOutcome: "Margin dropped 18% while win rate rose only 2%; discount buyers churned at month 2.",
+            outcomeEvaluatedAt: daysAgoIso(20),
+            learningNotes: "Avoid retaliatory discount wars; buyers respond better to transparent sandbox access + proof than raw price-matching.",
+            status: "FAILED",
+            taskId: `task_${tag}_exec_${workspaceId}`
+          };
+          const winDecision = {
+            id: `dec_${tag}_win_${workspaceId}`,
+            workspaceId,
+            recommendationId: `rec_${tag}_price_switch_${workspaceId}`,
+            title: "Approved: Transparent Sandbox & Proof-Led Switcher Offer",
+            decisionType: "APPROVE",
+            rationale: "Positioned instant sandbox + verifiable outcome proofs against competitor $79 paid-only shift.",
+            decidedBy: userId,
+            decidedByName: userName,
+            decidedAt: daysAgoIso(14),
+            targetOutcome: "+18% qualified switcher trial sign-ups in 30 days",
+            actualOutcome: "Generated +29% qualified switcher trials and 6 closed-won migrations in 21 days.",
+            outcomeEvaluatedAt: daysAgoIso(1),
+            learningNotes: "Instant self-serve sandbox + price transparency outperformed discounting by 3.4x pipeline velocity.",
+            status: "SUCCESS",
+            taskId: `task_${tag}_exec_${workspaceId}`
+          };
+          db.saveStrategicDecision(priorFail);
+          db.saveStrategicDecision(winDecision);
+          intelligenceGraphService.ingestDecisionLifecycle(workspaceId, priorFail);
+          intelligenceGraphService.ingestDecisionLifecycle(workspaceId, winDecision);
+          return {
+            title: "Step 10: Real-World Decision Outcomes Logged into Decision Loop",
+            summary: "Recorded both a FAILED discount-war decision and a SUCCEEDED sandbox-led switcher outcome in RIG/DIL."
+          };
+        }
+        case 11:
+        default: {
+          const calDiscount = decisionLearningService.applyHistoricalCalibration(
+            workspaceId,
+            "Match Competitor 20% Discount Blitz to Win Deals",
+            "Cut seat price via discount blitz",
+            78
+          );
+          const calSandbox = decisionLearningService.applyHistoricalCalibration(
+            workspaceId,
+            "Expand Self-Serve Transparent Sandbox Switcher Funnel",
+            "Highlight instant sandbox proof over discounting",
+            78
+          );
+          return {
+            title: "Step 11: Next Strategy Brief Actively Auto-Calibrates from Memory",
+            summary: `DIL lowered risky discount-matching confidence (${78} -> ${calDiscount.adjustedConfidence}) and boosted sandbox-led strategy (${78} -> ${calSandbox.adjustedConfidence}).`
+          };
+        }
+      }
+    };
+    let lastRes = { title: "", summary: "" };
+    if (step === 0) {
+      for (let i = 1; i <= 11; i++) {
+        lastRes = runStep(i);
+      }
+      lastRes = {
+        title: "Completed Full 11-Stage Compounding Moat Demonstration",
+        summary: "Executed steps 1-11 across RIG, TMM, EIE, SIE, ODE, and Decision Intelligence Loop."
+      };
+    } else {
+      const clamped = Math.max(1, Math.min(11, step));
+      lastRes = runStep(clamped);
+    }
+    const overview = this.getOverview(workspaceId);
+    return {
+      step,
+      title: lastRes.title,
+      summary: lastRes.summary,
+      overview
+    };
+  }
+};
+
+// server/api/routes.ts
+init_intelligenceGraphService();
+init_evidenceIntelligenceEngine();
+init_decisionLearningService();
+
+// server/services/moatEvaluationService.ts
+init_store();
+init_evidenceIntelligenceEngine();
+init_intelligenceGraphService();
+init_decisionLearningService();
+var moatEvaluationService = {
+  runBenchmark() {
+    const runId = `bench_${Date.now()}`;
+    const benchWs = `ws_moat_bench_${Date.now()}`;
+    const nowMs = Date.now();
+    const isoDaysAgo = (d) => new Date(nowMs - d * 86400 * 1e3).toISOString();
+    const caseResults = [];
+    const recordCase = (caseId, category, description, expected, actual, passed) => {
+      caseResults.push({ caseId, category, description, passed, expected, actual });
+    };
+    const sampleEvs = [
+      {
+        id: "ev_b1",
+        researchJobId: "j1",
+        workspaceId: benchWs,
+        sourceId: "s1",
+        category: "Pricing",
+        claim: "Nimbus AI Pro costs $49/month per seat with a 14-day free trial.",
+        supportingText: "Pricing page lists Pro at $49/month/seat and includes 14-day free trial.",
+        sourceUrl: "https://nimbusai.io/pricing",
+        sourceTitle: "Nimbus AI Pricing",
+        retrievedAt: isoDaysAgo(2),
+        evidenceType: "PRICING",
+        confidence: "HIGH",
+        isVerified: true
+      },
+      {
+        id: "ev_b2_dup",
+        researchJobId: "j1",
+        workspaceId: benchWs,
+        sourceId: "s2",
+        category: "Pricing",
+        claim: "Pro plan from Nimbus AI costs $49/month per seat and includes a 14-day free trial.",
+        supportingText: "Listed on third-party aggregator at $49/month per seat.",
+        sourceUrl: "https://g2.com/products/nimbusai",
+        sourceTitle: "G2 Nimbus Review",
+        retrievedAt: isoDaysAgo(3),
+        evidenceType: "PRICING",
+        confidence: "MEDIUM"
+      },
+      {
+        id: "ev_b3_distinct_price",
+        researchJobId: "j2",
+        workspaceId: benchWs,
+        sourceId: "s3",
+        category: "Pricing",
+        claim: "Nimbus AI Pro costs $79/month per seat with a 14-day free trial.",
+        supportingText: "Updated pricing lists Pro at $79/month per seat.",
+        sourceUrl: "https://nimbusai.io/pricing",
+        sourceTitle: "Nimbus AI Pricing Updated",
+        retrievedAt: isoDaysAgo(1),
+        evidenceType: "PRICING",
+        confidence: "HIGH"
+      },
+      {
+        id: "ev_b4_reddit",
+        researchJobId: "j2",
+        workspaceId: benchWs,
+        sourceId: "s4",
+        category: "Audience",
+        claim: "RevOps buyers complain about opaque seat minimum fees during renewals.",
+        supportingText: "Thread discussing surprise seat minimums.",
+        sourceUrl: "https://reddit.com/r/revops/comments/123",
+        sourceTitle: "Reddit Thread",
+        retrievedAt: isoDaysAgo(120),
+        evidenceType: "FACT",
+        confidence: "MEDIUM"
+      }
+    ];
+    const dedup = evidenceIntelligenceEngine.enrichAndDeduplicateEvidence(sampleEvs, nowMs);
+    recordCase(
+      "PROV-1",
+      "PROVENANCE",
+      "Official pricing page receives higher trust heuristic than Reddit thread",
+      "ev_b1.trust > ev_b4.trust",
+      `trust(pricing)=${sampleEvs[0].sourceTrustScore}, trust(reddit)=${sampleEvs[3].sourceTrustScore}`,
+      (sampleEvs[0].sourceTrustScore || 0) > (sampleEvs[3].sourceTrustScore || 0)
+    );
+    recordCase(
+      "PROV-2",
+      "FRESHNESS",
+      "120-day old observation decays into stale state (<45) vs 1-day old (>=90)",
+      "ev_b4.freshness < 45 & ev_b3.freshness >= 90",
+      `old=${sampleEvs[3].freshnessScore}, fresh=${sampleEvs[2].freshnessScore}`,
+      (sampleEvs[3].freshnessScore || 100) < 45 && (sampleEvs[2].freshnessScore || 0) >= 90
+    );
+    const dupDetected = dedup.duplicatesCollapsed.some((d) => d.duplicateId === "ev_b2_dup" && d.canonicalId === "ev_b1");
+    const distinctKept = !dedup.duplicatesCollapsed.some((d) => d.duplicateId === "ev_b3_distinct_price");
+    recordCase(
+      "DEDUP-1",
+      "DEDUPLICATION",
+      "Near-identical pricing wording across vendor & G2 collapses as duplicate (Recall)",
+      "ev_b2_dup collapsed under ev_b1",
+      dupDetected ? "Collapsed ev_b2_dup -> ev_b1" : "Missed duplicate",
+      dupDetected
+    );
+    recordCase(
+      "DEDUP-2",
+      "DEDUPLICATION",
+      "Changed dollar amount ($79 vs $49) is NOT falsely collapsed into duplicate (Precision)",
+      "ev_b3_distinct_price preserved as distinct claim",
+      distinctKept ? "Preserved distinct price claim" : "False positive collapse",
+      distinctKept
+    );
+    const dupPrecision = distinctKept ? 1 : 0;
+    const dupRecall = dupDetected ? 1 : 0;
+    const concurrentCase = classifyConflictVsTemporalShift({
+      valueA: "Pro costs $49/month",
+      valueB: "Pro costs $59/month",
+      sourceUrlA: "https://nimbusai.io/pricing",
+      sourceUrlB: "https://g2.com/products/nimbusai",
+      retrievedAtA: isoDaysAgo(1),
+      retrievedAtB: isoDaysAgo(1.2)
+    });
+    recordCase(
+      "CONF-1",
+      "CONTRADICTION",
+      "Concurrent conflicting claims (<7d across sources) classify as CONCURRENT_CONTRADICTION",
+      "CONCURRENT_CONTRADICTION",
+      concurrentCase.classification,
+      concurrentCase.classification === "CONCURRENT_CONTRADICTION"
+    );
+    const temporalCase = classifyConflictVsTemporalShift({
+      valueA: "Pro costs $49/month",
+      valueB: "Pro costs $79/month",
+      sourceUrlA: "https://nimbusai.io/pricing",
+      sourceUrlB: "https://nimbusai.io/pricing",
+      retrievedAtA: isoDaysAgo(32),
+      retrievedAtB: isoDaysAgo(1)
+    });
+    recordCase(
+      "CONF-2",
+      "TEMPORAL_SHIFT",
+      "Same-vendor price change across 31 days classifies as TEMPORAL_STATE_CHANGE",
+      "TEMPORAL_STATE_CHANGE",
+      temporalCase.classification,
+      temporalCase.classification === "TEMPORAL_STATE_CHANGE"
+    );
+    const scopeCase = classifyConflictVsTemporalShift({
+      valueA: "Starter offers free trial monthly",
+      valueB: "Enterprise custom annual seat billing only",
+      sourceUrlA: "https://nimbusai.io/pricing",
+      sourceUrlB: "https://capterra.com/nimbusai",
+      retrievedAtA: isoDaysAgo(2),
+      retrievedAtB: isoDaysAgo(2)
+    });
+    recordCase(
+      "CONF-3",
+      "AMBIGUOUS_SCOPE",
+      "Mixed tier/billing scope across concurrent sources classifies as AMBIGUOUS_SCOPE",
+      "AMBIGUOUS_SCOPE",
+      scopeCase.classification,
+      scopeCase.classification === "AMBIGUOUS_SCOPE"
+    );
+    const n1 = intelligenceGraphService.upsertNode({
+      workspaceId: benchWs,
+      entityType: "COMPETITOR",
+      label: "NimbusAI Inc.",
+      attributes: { website: "https://nimbusai.io", pricingModel: "$49/mo" },
+      observedAt: isoDaysAgo(20)
+    });
+    const n2 = intelligenceGraphService.upsertNode({
+      workspaceId: benchWs,
+      entityType: "COMPETITOR",
+      label: "NimbusAI",
+      attributes: { website: "https://nimbusai.io", pricingModel: "$79/mo" },
+      observedAt: isoDaysAgo(1)
+    });
+    const n3 = intelligenceGraphService.upsertNode({
+      workspaceId: benchWs,
+      entityType: "COMPETITOR",
+      label: "Vortex Cloud",
+      attributes: { website: "https://vortexcloud.com", pricingModel: "$39/mo" },
+      observedAt: isoDaysAgo(1)
+    });
+    recordCase(
+      "ENT-1",
+      "ENTITY_RESOLUTION",
+      '"NimbusAI Inc." and "NimbusAI" merge into same canonical graph node',
+      "n1.node.id === n2.node.id",
+      `${n1.node.id} vs ${n2.node.id}`,
+      n1.node.id === n2.node.id
+    );
+    recordCase(
+      "ENT-2",
+      "ENTITY_RESOLUTION",
+      'Distinct competitor "Vortex Cloud" remains a separate node',
+      "n3.node.id !== n1.node.id",
+      `${n3.node.id} vs ${n1.node.id}`,
+      n3.node.id !== n1.node.id
+    );
+    const tmmDiffLogged = n2.newObservations.some((o) => o.fieldChanged === "pricingModel" && o.previousState === "$49/mo" && o.newState === "$79/mo");
+    recordCase(
+      "TMM-1",
+      "TEMPORAL_MEMORY",
+      "Merging updated pricingModel onto NimbusAI logs exact TMM previous->new transition",
+      "$49/mo -> $79/mo",
+      tmmDiffLogged ? "$49/mo -> $79/mo recorded" : "Transition missing",
+      tmmDiffLogged
+    );
+    const decFail = {
+      id: `dec_b_fail_${benchWs}`,
+      workspaceId: benchWs,
+      title: "Retaliatory 25% Discount Match Campaign",
+      decisionType: "APPROVE",
+      rationale: "Discount matching to counter competitor pricing shift.",
+      decidedBy: "bench",
+      decidedByName: "Bench",
+      decidedAt: isoDaysAgo(30),
+      targetOutcome: "+15% close rate",
+      actualOutcome: "Margin dropped 20% and discount sign-ups churned.",
+      learningNotes: "Discount blitz failed; focus on proof-led sandbox positioning instead.",
+      status: "FAILED"
+    };
+    const decWin = {
+      id: `dec_b_win_${benchWs}`,
+      workspaceId: benchWs,
+      title: "Instant Self-Serve Sandbox Switcher Page",
+      decisionType: "APPROVE",
+      rationale: "Offer immediate sandbox access without sales gate.",
+      decidedBy: "bench",
+      decidedByName: "Bench",
+      decidedAt: isoDaysAgo(15),
+      targetOutcome: "+20% switcher demos",
+      actualOutcome: "+31% qualified switcher conversion in 2 weeks.",
+      learningNotes: "Sandbox transparency wins against paid-only rivals.",
+      status: "SUCCESS"
+    };
+    db.saveStrategicDecision(decFail);
+    db.saveStrategicDecision(decWin);
+    const retrievedDiscount = decisionLearningService.retrieveRelevantOutcomes(
+      benchWs,
+      "Should we run a 25% discount match campaign against competitor pricing?",
+      3
+    );
+    const retrievedSandbox = decisionLearningService.retrieveRelevantOutcomes(
+      benchWs,
+      "Launch self-serve switcher sandbox page against paid-only competitor",
+      3
+    );
+    recordCase(
+      "DIL-1",
+      "OUTCOME_RETRIEVAL",
+      "Retrieves past FAILED discount-match lesson at rank 1 for discount query",
+      decFail.id,
+      retrievedDiscount[0]?.decisionId || "none",
+      retrievedDiscount[0]?.decisionId === decFail.id
+    );
+    recordCase(
+      "DIL-2",
+      "OUTCOME_RETRIEVAL",
+      "Retrieves past SUCCEEDED sandbox lesson at rank 1 for sandbox query",
+      decWin.id,
+      retrievedSandbox[0]?.decisionId || "none",
+      retrievedSandbox[0]?.decisionId === decWin.id
+    );
+    const realChg = {
+      id: `chg_b_real_${benchWs}`,
+      workspaceId: benchWs,
+      sourceUrl: "https://nimbusai.io/pricing",
+      sourceTitle: "NimbusAI | Pricing",
+      category: "Pricing",
+      changeType: "PRICING",
+      beforeSnippet: "Pro Plan $49/month per seat",
+      afterSnippet: "Pro Plan $79/month per seat - no free trial",
+      changeDescription: "Pro tier increased $49 -> $79 with trial removed",
+      significance: "CRITICAL",
+      confidence: "HIGH",
+      detectedAt: isoDaysAgo(0.5),
+      isActioned: false
+    };
+    const noiseChg = {
+      id: `chg_b_noise_${benchWs}`,
+      workspaceId: benchWs,
+      sourceUrl: "https://reddit.com/r/saas/post1",
+      sourceTitle: "Forum mention",
+      category: "Messaging",
+      changeType: "MESSAGING",
+      beforeSnippet: "Learn more today",
+      afterSnippet: "Learn more today Copyright 2026",
+      changeDescription: "Minor header wording spacing tweak",
+      significance: "LOW",
+      confidence: "LOW",
+      detectedAt: isoDaysAgo(45),
+      isActioned: false
+    };
+    db.saveChangeItem(realChg);
+    db.saveChangeItem(noiseChg);
+    const ranked = signalMonitoringService.rankWorkspaceSignals(benchWs, nowMs);
+    const topIsReal = ranked[0]?.id === realChg.id && !ranked[0]?.isNoiseFiltered;
+    const noiseSuppressed = ranked.find((r) => r.id === noiseChg.id)?.isNoiseFiltered === true;
+    recordCase(
+      "SIG-1",
+      "SIGNAL_RANKING",
+      "Critical pricing signal outranks stale boilerplate messaging tweak",
+      `${realChg.id} rank #1 (not noise)`,
+      `${ranked[0]?.id} (noise=${ranked[0]?.isNoiseFiltered})`,
+      topIsReal
+    );
+    recordCase(
+      "SIG-2",
+      "NOISE_FILTERING",
+      "Boilerplate copyright/copy noise item flagged as isNoiseFiltered",
+      "isNoiseFiltered=true",
+      `isNoiseFiltered=${ranked.find((r) => r.id === noiseChg.id)?.isNoiseFiltered}`,
+      Boolean(noiseSuppressed)
+    );
+    const pct = (ids) => {
+      const subset = caseResults.filter((c) => ids.includes(c.caseId));
+      return subset.length === 0 ? 0 : subset.filter((c) => c.passed).length / subset.length;
+    };
+    const extractionProvenanceAccuracy = pct(["PROV-1", "PROV-2"]);
+    const contradictionDetectionAccuracy = pct(["CONF-1", "CONF-3"]);
+    const temporalShiftClassificationAccuracy = pct(["CONF-2", "TMM-1"]);
+    const entityResolutionAccuracy = pct(["ENT-1", "ENT-2"]);
+    const outcomeRetrievalRelevanceAt3 = pct(["DIL-1", "DIL-2"]);
+    const signalNoiseFilteringAccuracy = pct(["SIG-1", "SIG-2"]);
+    const passedTotal = caseResults.filter((c) => c.passed).length;
+    const overallCompositeScore = Math.round(passedTotal / caseResults.length * 100);
+    return {
+      runId,
+      executedAt: new Date(nowMs).toISOString(),
+      datasetSize: caseResults.length,
+      extractionProvenanceAccuracy,
+      duplicateDetectionPrecision: dupPrecision,
+      duplicateDetectionRecall: dupRecall,
+      contradictionDetectionAccuracy,
+      temporalShiftClassificationAccuracy,
+      entityResolutionAccuracy,
+      outcomeRetrievalRelevanceAt3,
+      signalNoiseFilteringAccuracy,
+      overallCompositeScore,
+      caseResults,
+      methodologyNotes: [
+        "All tests execute deterministically against an isolated benchmark dataset (no fabricated scores or mock shortcuts).",
+        "Duplicate suppression verifies both true-positive paraphrase collapse AND numeric pricing non-collapse guard.",
+        "Contradiction vs temporal shift verifies timestamp delta (>= 7d or >= 12h same-domain) + tier-scope ambiguity heuristics.",
+        "Note: These metrics measure deterministic heuristic/algorithmic pipeline fidelity on labeled benchmark cases, not live external crawl precision (which depends on target HTML availability)."
+      ]
+    };
+  }
+};
 
 // server/api/routes.ts
 init_jsonParser();
@@ -18058,6 +20570,131 @@ apiRouter.put("/byok/config", (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+function requireAuthorizedWorkspace(req) {
+  const user = getAuthUser(req);
+  if (!user) throw new Error("UNAUTHENTICATED");
+  const isDemo = req.headers["x-demo-mode"] === "true" || user.id === "usr_demo_founder" || user.id === "usr_default_founder";
+  const requestedWsId = req.headers["x-workspace-id"] || "";
+  if (requestedWsId) {
+    if (isDemo && requestedWsId === "ws_demo_sandbox") {
+      return { user, workspaceId: "ws_demo_sandbox" };
+    }
+    if (!db.isUserAuthorizedForWorkspace(user.id, requestedWsId)) {
+      throw new Error("UNAUTHORIZED_WORKSPACE");
+    }
+    return { user, workspaceId: requestedWsId };
+  }
+  return { user, workspaceId: getWorkspaceId(req) };
+}
+apiRouter.get("/intelligence-center/overview", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const overview = intelligenceAdvantageService.getOverview(workspaceId);
+  res.json({ success: true, overview });
+});
+apiRouter.post("/intelligence-center/investor-demo-step", (req, res) => {
+  const { user, workspaceId } = requireAuthorizedWorkspace(req);
+  const step = Number(req.body?.step ?? 0);
+  const result = intelligenceAdvantageService.runInvestorDemoStep(
+    workspaceId,
+    Number.isFinite(step) ? step : 0,
+    user.id,
+    user.name
+  );
+  res.json({ success: true, ...result });
+});
+apiRouter.get("/rig/graph", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+  const centerNodeId = typeof req.query.centerNodeId === "string" ? req.query.centerNodeId : void 0;
+  const depth = typeof req.query.depth === "string" ? Number(req.query.depth) : 2;
+  const subgraph = intelligenceGraphService.getSubgraph(workspaceId, centerNodeId, Number.isFinite(depth) ? depth : 2);
+  res.json({ success: true, ...subgraph });
+});
+apiRouter.get("/rig/entity/:id", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const node = db.getRigNode(req.params.id, workspaceId);
+  if (!node) {
+    return res.status(404).json({ error: "Entity node not found in this workspace." });
+  }
+  const edges = db.listRigEdges(workspaceId, node.id);
+  const connectedNodeIds = new Set(edges.flatMap((e) => [e.sourceNodeId, e.targetNodeId]));
+  const neighbors = db.listRigNodes(workspaceId).filter((n) => n.id !== node.id && connectedNodeIds.has(n.id));
+  const timeline = db.listTmmObservations(workspaceId, node.id, 100);
+  const supportingEvidence = db.listAllEvidenceForWorkspace(workspaceId).filter((ev) => node.evidenceIds.includes(ev.id));
+  res.json({
+    success: true,
+    node,
+    edges,
+    neighbors,
+    timeline,
+    supportingEvidence
+  });
+});
+apiRouter.post("/rig/nodes", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const { entityType, label, summary, attributes, confidenceScore, sourceUrl } = req.body || {};
+  if (!entityType || !label) {
+    return res.status(400).json({ error: "entityType and label are required." });
+  }
+  const resNode = intelligenceGraphService.upsertNode({
+    workspaceId,
+    entityType,
+    label,
+    summary,
+    attributes,
+    confidenceScore,
+    sourceUrl
+  });
+  res.json({ success: true, ...resNode });
+});
+apiRouter.get("/tmm/timeline", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const entityNodeId = typeof req.query.entityNodeId === "string" ? req.query.entityNodeId : void 0;
+  const limit = typeof req.query.limit === "string" ? Math.min(200, Math.max(1, Number(req.query.limit))) : 80;
+  const timeline = db.listTmmObservations(workspaceId, entityNodeId, limit);
+  res.json({ success: true, timeline });
+});
+apiRouter.get("/tmm/competitor/:id/compare", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const from = typeof req.query.from === "string" ? req.query.from : void 0;
+  const to = typeof req.query.to === "string" ? req.query.to : void 0;
+  const comparison = intelligenceGraphService.compareCompetitorHistory(workspaceId, req.params.id, from, to);
+  if (!comparison) {
+    return res.status(404).json({ error: "Competitor history not found in this workspace." });
+  }
+  res.json({ success: true, comparison });
+});
+apiRouter.post("/eie/evaluate", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const evaluation = evidenceIntelligenceEngine.evaluateWorkspaceEvidence(workspaceId);
+  res.json({ success: true, evaluation });
+});
+apiRouter.post("/eie/gaps/:id/resolve", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  try {
+    const gap = evidenceIntelligenceEngine.resolveKnowledgeGap(workspaceId, req.params.id);
+    res.json({ success: true, gap });
+  } catch (err) {
+    res.status(404).json({ error: err.message });
+  }
+});
+apiRouter.post("/ode/discover", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+  const opportunities = opportunityDiscoveryEngine.discoverStructuredOpportunities(workspaceId);
+  res.json({ success: true, opportunities });
+});
+apiRouter.get("/dil/retrieve", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const query = typeof req.query.q === "string" ? req.query.q : "";
+  const summary = decisionLearningService.getWorkspaceDecisionSummary(workspaceId, query);
+  res.json({ success: true, ...summary });
+});
+apiRouter.get("/evaluation/moat-benchmark", (req, res) => {
+  requireAuthorizedWorkspace(req);
+  const metrics = moatEvaluationService.runBenchmark();
+  res.json({ success: true, metrics });
 });
 apiRouter.post("/admin/run-test-suite", async (req, res) => {
   try {

@@ -52,6 +52,15 @@ import {
   AIProviderType,
   BillingInterval,
   AIMode,
+  IntelligenceCenterOverview,
+  IntelligenceEntityNode,
+  IntelligenceEdge,
+  MarketObservation,
+  CompetitorHistoryComparison,
+  EvidenceQualityEvaluation,
+  StructuredOpportunityBrief,
+  KnowledgeGapItem,
+  MoatBenchmarkMetrics,
 } from '../types';
 
 const getStorageItem = (key: string): string | null => {
@@ -765,5 +774,59 @@ export const api = {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
+
+  // ----------------------------------------------------
+  // Proprietary Moat: Intelligence Advantage Center, RIG, TMM, EIE, ODE, DIL
+  // ----------------------------------------------------
+  getIntelligenceCenterOverview: () =>
+    request<{ success: boolean; overview: IntelligenceCenterOverview }>('/api/intelligence-center/overview'),
+  runInvestorDemoStep: (step: number) =>
+    request<{ success: boolean; step: number; title: string; summary: string; overview: IntelligenceCenterOverview }>(
+      '/api/intelligence-center/investor-demo-step',
+      { method: 'POST', body: JSON.stringify({ step }) }
+    ),
+  getRigGraph: (centerNodeId?: string, depth = 2) => {
+    const qs = new URLSearchParams();
+    if (centerNodeId) qs.set('centerNodeId', centerNodeId);
+    qs.set('depth', String(depth));
+    return request<{ success: boolean; nodes: IntelligenceEntityNode[]; edges: IntelligenceEdge[] }>(
+      `/api/rig/graph?${qs.toString()}`
+    );
+  },
+  getRigEntityDetail: (id: string) =>
+    request<{
+      success: boolean;
+      node: IntelligenceEntityNode;
+      edges: IntelligenceEdge[];
+      neighbors: IntelligenceEntityNode[];
+      timeline: MarketObservation[];
+      supportingEvidence: Evidence[];
+    }>(`/api/rig/entity/${encodeURIComponent(id)}`),
+  getTmmTimeline: (entityNodeId?: string, limit = 80) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (entityNodeId) qs.set('entityNodeId', entityNodeId);
+    return request<{ success: boolean; timeline: MarketObservation[] }>(`/api/tmm/timeline?${qs.toString()}`);
+  },
+  compareCompetitorHistory: (idOrName: string, from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ success: boolean; comparison: CompetitorHistoryComparison }>(
+      `/api/tmm/competitor/${encodeURIComponent(idOrName)}/compare${suffix}`
+    );
+  },
+  evaluateWorkspaceEvidence: () =>
+    request<{ success: boolean; evaluation: EvidenceQualityEvaluation }>('/api/eie/evaluate', { method: 'POST' }),
+  resolveKnowledgeGap: (id: string) =>
+    request<{ success: boolean; gap: KnowledgeGapItem }>(`/api/eie/gaps/${encodeURIComponent(id)}/resolve`, { method: 'POST' }),
+  discoverStructuredOpportunities: () =>
+    request<{ success: boolean; opportunities: StructuredOpportunityBrief[] }>('/api/ode/discover', { method: 'POST' }),
+  retrieveDecisionLearnings: (query = '') =>
+    request<{ success: boolean } & IntelligenceCenterOverview['decisionIntelligence']>(
+      `/api/dil/retrieve?q=${encodeURIComponent(query)}`
+    ),
+  runMoatBenchmark: () =>
+    request<{ success: boolean; metrics: MoatBenchmarkMetrics }>('/api/evaluation/moat-benchmark'),
 };
 

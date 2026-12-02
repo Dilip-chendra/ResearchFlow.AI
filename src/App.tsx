@@ -14,6 +14,7 @@ import { AuditView } from './components/audit/AuditView';
 import { SettingsView } from './components/settings/SettingsView';
 import { ArchitectureView } from './components/architecture/ArchitectureView';
 import { CompanyIntelligenceDashboard } from './components/company/CompanyIntelligenceDashboard';
+import { IntelligenceAdvantageCenterView } from './components/advantage/IntelligenceAdvantageCenterView';
 import { NewResearchModal } from './components/research/NewResearchModal';
 import { AuthView } from './components/auth/AuthView';
 import { LandingPage } from './components/landing/LandingPage';
@@ -171,6 +172,7 @@ const MainApp: React.FC = () => {
           {activeView === 'overview' && <OverviewDashboard />}
           {activeView === 'company' && <CompanyIntelligenceDashboard />}
           {activeView === 'war-room' && <WarRoomView />}
+          {activeView === 'advantage' && <IntelligenceAdvantageCenterView />}
           {activeView === 'research' && <ResearchListView />}
           {activeView === 'evidence' && <EvidenceExplorerView />}
           {activeView === 'intelligence' && <IntelligenceView />}

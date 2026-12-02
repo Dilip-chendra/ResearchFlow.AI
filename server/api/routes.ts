@@ -20,6 +20,12 @@ import { aiGateway } from '../ai/gateway';
 import { User, Workspace, ActionableTaskItem, ExecutionTask, JobStatus, AIProviderType } from '../types';
 import { signalMonitoringService } from '../services/signalMonitoringService';
 import { emailService } from '../services/emailService';
+import { intelligenceAdvantageService } from '../services/intelligenceAdvantageService';
+import { intelligenceGraphService } from '../services/intelligenceGraphService';
+import { evidenceIntelligenceEngine } from '../services/evidenceIntelligenceEngine';
+import { opportunityDiscoveryEngine } from '../services/opportunityDiscoveryEngine';
+import { decisionLearningService } from '../services/decisionLearningService';
+import { moatEvaluationService } from '../services/moatEvaluationService';
 import { extractAndParseJson } from '../utils/jsonParser';
 
 export const apiRouter = Router();
@@ -3889,6 +3895,159 @@ apiRouter.put('/byok/config', (req: Request, res: Response) => {
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Strict authenticated workspace authorization guard for Moat endpoints
+function requireAuthorizedWorkspace(req: Request): { user: User; workspaceId: string } {
+  const user = getAuthUser(req);
+  if (!user) throw new Error('UNAUTHENTICATED');
+
+  const isDemo =
+    req.headers['x-demo-mode'] === 'true' ||
+    user.id === 'usr_demo_founder' ||
+    user.id === 'usr_default_founder';
+  const requestedWsId = (req.headers['x-workspace-id'] as string) || '';
+
+  if (requestedWsId) {
+    if (isDemo && requestedWsId === 'ws_demo_sandbox') {
+      return { user, workspaceId: 'ws_demo_sandbox' };
+    }
+    if (!db.isUserAuthorizedForWorkspace(user.id, requestedWsId)) {
+      throw new Error('UNAUTHORIZED_WORKSPACE');
+    }
+    return { user, workspaceId: requestedWsId };
+  }
+
+  return { user, workspaceId: getWorkspaceId(req) };
+}
+
+// ---------------------------------------------------------------------------
+// Proprietary Moat APIs: Intelligence Advantage Center, RIG, TMM, EIE, ODE, DIL
+// ---------------------------------------------------------------------------
+apiRouter.get('/intelligence-center/overview', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const overview = intelligenceAdvantageService.getOverview(workspaceId);
+  res.json({ success: true, overview });
+});
+
+apiRouter.post('/intelligence-center/investor-demo-step', (req: Request, res: Response) => {
+  const { user, workspaceId } = requireAuthorizedWorkspace(req);
+  const step = Number(req.body?.step ?? 0);
+  const result = intelligenceAdvantageService.runInvestorDemoStep(
+    workspaceId,
+    Number.isFinite(step) ? step : 0,
+    user.id,
+    user.name
+  );
+  res.json({ success: true, ...result });
+});
+
+apiRouter.get('/rig/graph', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+  const centerNodeId = typeof req.query.centerNodeId === 'string' ? req.query.centerNodeId : undefined;
+  const depth = typeof req.query.depth === 'string' ? Number(req.query.depth) : 2;
+  const subgraph = intelligenceGraphService.getSubgraph(workspaceId, centerNodeId, Number.isFinite(depth) ? depth : 2);
+  res.json({ success: true, ...subgraph });
+});
+
+apiRouter.get('/rig/entity/:id', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const node = db.getRigNode(req.params.id, workspaceId);
+  if (!node) {
+    return res.status(404).json({ error: 'Entity node not found in this workspace.' });
+  }
+  const edges = db.listRigEdges(workspaceId, node.id);
+  const connectedNodeIds = new Set(edges.flatMap(e => [e.sourceNodeId, e.targetNodeId]));
+  const neighbors = db
+    .listRigNodes(workspaceId)
+    .filter(n => n.id !== node.id && connectedNodeIds.has(n.id));
+  const timeline = db.listTmmObservations(workspaceId, node.id, 100);
+  const supportingEvidence = db
+    .listAllEvidenceForWorkspace(workspaceId)
+    .filter(ev => node.evidenceIds.includes(ev.id));
+
+  res.json({
+    success: true,
+    node,
+    edges,
+    neighbors,
+    timeline,
+    supportingEvidence,
+  });
+});
+
+apiRouter.post('/rig/nodes', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const { entityType, label, summary, attributes, confidenceScore, sourceUrl } = req.body || {};
+  if (!entityType || !label) {
+    return res.status(400).json({ error: 'entityType and label are required.' });
+  }
+  const resNode = intelligenceGraphService.upsertNode({
+    workspaceId,
+    entityType,
+    label,
+    summary,
+    attributes,
+    confidenceScore,
+    sourceUrl,
+  });
+  res.json({ success: true, ...resNode });
+});
+
+apiRouter.get('/tmm/timeline', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const entityNodeId = typeof req.query.entityNodeId === 'string' ? req.query.entityNodeId : undefined;
+  const limit = typeof req.query.limit === 'string' ? Math.min(200, Math.max(1, Number(req.query.limit))) : 80;
+  const timeline = db.listTmmObservations(workspaceId, entityNodeId, limit);
+  res.json({ success: true, timeline });
+});
+
+apiRouter.get('/tmm/competitor/:id/compare', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+  const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+  const comparison = intelligenceGraphService.compareCompetitorHistory(workspaceId, req.params.id, from, to);
+  if (!comparison) {
+    return res.status(404).json({ error: 'Competitor history not found in this workspace.' });
+  }
+  res.json({ success: true, comparison });
+});
+
+apiRouter.post('/eie/evaluate', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const evaluation = evidenceIntelligenceEngine.evaluateWorkspaceEvidence(workspaceId);
+  res.json({ success: true, evaluation });
+});
+
+apiRouter.post('/eie/gaps/:id/resolve', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  try {
+    const gap = evidenceIntelligenceEngine.resolveKnowledgeGap(workspaceId, req.params.id);
+    res.json({ success: true, gap });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/ode/discover', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+  const opportunities = opportunityDiscoveryEngine.discoverStructuredOpportunities(workspaceId);
+  res.json({ success: true, opportunities });
+});
+
+apiRouter.get('/dil/retrieve', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const query = typeof req.query.q === 'string' ? req.query.q : '';
+  const summary = decisionLearningService.getWorkspaceDecisionSummary(workspaceId, query);
+  res.json({ success: true, ...summary });
+});
+
+apiRouter.get('/evaluation/moat-benchmark', (req: Request, res: Response) => {
+  requireAuthorizedWorkspace(req);
+  const metrics = moatEvaluationService.runBenchmark();
+  res.json({ success: true, metrics });
 });
 
 // ---------------------------------------------------------------------------

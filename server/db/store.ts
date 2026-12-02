@@ -60,6 +60,12 @@ import {
   BYOKKeyRecord,
   WorkspaceAIConfig,
   AIProviderType,
+  IntelligenceEntityNode,
+  IntelligenceEdge,
+  MarketObservation,
+  SourceQualityProfile,
+  KnowledgeGapItem,
+  RIGEntityType,
 } from '../types';
 import { logger } from '../utils/logger';
 import { neonAdapter } from './neonAdapter';
@@ -256,6 +262,11 @@ export class PersistentDatabaseStore {
   private quotaUsages: Map<string, QuotaUsageRecord> = new Map();
   private byokKeys: Map<string, BYOKKeyRecord> = new Map();
   private workspaceAIConfigs: Map<string, WorkspaceAIConfig> = new Map();
+  private rigNodes: Map<string, IntelligenceEntityNode> = new Map();
+  private rigEdges: Map<string, IntelligenceEdge> = new Map();
+  private tmmObservations: Map<string, MarketObservation> = new Map();
+  private sourceQualityProfiles: Map<string, SourceQualityProfile> = new Map();
+  private knowledgeGaps: Map<string, KnowledgeGapItem> = new Map();
   private revokedTokens: Set<string> = new Set();
   public isHydrated = false;
   private hydrationPromise: Promise<void> | null = null;
@@ -502,6 +513,26 @@ export class PersistentDatabaseStore {
       case 'workspace_ai_configs':
         if (deleted) this.workspaceAIConfigs.delete(id);
         else if (data) this.workspaceAIConfigs.set(id, data);
+        break;
+      case 'rig_nodes':
+        if (deleted) this.rigNodes.delete(id);
+        else if (data) this.rigNodes.set(id, data);
+        break;
+      case 'rig_edges':
+        if (deleted) this.rigEdges.delete(id);
+        else if (data) this.rigEdges.set(id, data);
+        break;
+      case 'tmm_observations':
+        if (deleted) this.tmmObservations.delete(id);
+        else if (data) this.tmmObservations.set(id, data);
+        break;
+      case 'source_quality_profiles':
+        if (deleted) this.sourceQualityProfiles.delete(id);
+        else if (data) this.sourceQualityProfiles.set(id, data);
+        break;
+      case 'knowledge_gaps':
+        if (deleted) this.knowledgeGaps.delete(id);
+        else if (data) this.knowledgeGaps.set(id, data);
         break;
     }
   }
@@ -836,6 +867,11 @@ export class PersistentDatabaseStore {
       if (parsed.quotaUsages) this.quotaUsages = new Map(parsed.quotaUsages);
       if (parsed.byokKeys) this.byokKeys = new Map(parsed.byokKeys);
       if (parsed.workspaceAIConfigs) this.workspaceAIConfigs = new Map(parsed.workspaceAIConfigs);
+      if (parsed.rigNodes) this.rigNodes = new Map(parsed.rigNodes);
+      if (parsed.rigEdges) this.rigEdges = new Map(parsed.rigEdges);
+      if (parsed.tmmObservations) this.tmmObservations = new Map(parsed.tmmObservations);
+      if (parsed.sourceQualityProfiles) this.sourceQualityProfiles = new Map(parsed.sourceQualityProfiles);
+      if (parsed.knowledgeGaps) this.knowledgeGaps = new Map(parsed.knowledgeGaps);
 
       // Auto-migrate legacy avatar URLs to individual distinct initials / custom avatars
       for (const [uid, user] of this.users.entries()) {
@@ -934,6 +970,11 @@ export class PersistentDatabaseStore {
         quotaUsages: Array.from(this.quotaUsages.entries()),
         byokKeys: Array.from(this.byokKeys.entries()),
         workspaceAIConfigs: Array.from(this.workspaceAIConfigs.entries()),
+        rigNodes: Array.from(this.rigNodes.entries()),
+        rigEdges: Array.from(this.rigEdges.entries()),
+        tmmObservations: Array.from(this.tmmObservations.entries()),
+        sourceQualityProfiles: Array.from(this.sourceQualityProfiles.entries()),
+        knowledgeGaps: Array.from(this.knowledgeGaps.entries()),
       };
 
       const dataDir = path.dirname(this.dataFilePath);
@@ -4325,6 +4366,108 @@ export class PersistentDatabaseStore {
       this.persistEntity('workspace_ai_configs', workspaceId, workspaceId, updated);
     }
     return updated;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Proprietary Moat Infrastructure: RIG, TMM, EIE Persistence & Queries
+  // ---------------------------------------------------------------------------
+
+  private upsertScopedRecord<T extends { id: string; workspaceId: string }>(
+    map: Map<string, T>,
+    collection: string,
+    record: T,
+    neonSave?: (r: T) => Promise<void>
+  ): T {
+    map.set(record.id, record);
+    this.scheduleSave();
+    if (neonAdapter.isAvailable()) {
+      if (neonSave) this.trackNeonWrite(neonSave(record), `save:${collection}`);
+      this.persistEntity(collection, record.id, record.workspaceId, record);
+    }
+    return record;
+  }
+
+  saveRigNode(node: IntelligenceEntityNode): IntelligenceEntityNode {
+    return this.upsertScopedRecord(this.rigNodes, 'rig_nodes', node, r => neonAdapter.saveRigNode(r));
+  }
+
+  getRigNode(id: string, workspaceId?: string): IntelligenceEntityNode | undefined {
+    const node = this.rigNodes.get(id);
+    if (!node) return undefined;
+    if (workspaceId && node.workspaceId !== workspaceId) return undefined;
+    return node;
+  }
+
+  findRigNodeByCanonicalKey(
+    workspaceId: string,
+    entityType: RIGEntityType,
+    canonicalKey: string
+  ): IntelligenceEntityNode | undefined {
+    for (const node of this.rigNodes.values()) {
+      if (
+        node.workspaceId === workspaceId &&
+        node.entityType === entityType &&
+        node.canonicalKey === canonicalKey
+      ) {
+        return node;
+      }
+    }
+    return undefined;
+  }
+
+  listRigNodes(workspaceId: string, entityType?: RIGEntityType): IntelligenceEntityNode[] {
+    return Array.from(this.rigNodes.values())
+      .filter(n => n.workspaceId === workspaceId && (!entityType || n.entityType === entityType))
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  saveRigEdge(edge: IntelligenceEdge): IntelligenceEdge {
+    return this.upsertScopedRecord(this.rigEdges, 'rig_edges', edge, r => neonAdapter.saveRigEdge(r));
+  }
+
+  listRigEdges(workspaceId: string, nodeId?: string): IntelligenceEdge[] {
+    return Array.from(this.rigEdges.values())
+      .filter(e =>
+        e.workspaceId === workspaceId &&
+        (!nodeId || e.sourceNodeId === nodeId || e.targetNodeId === nodeId)
+      )
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  saveTmmObservation(obs: MarketObservation): MarketObservation {
+    return this.upsertScopedRecord(this.tmmObservations, 'tmm_observations', obs, r => neonAdapter.saveTmmObservation(r));
+  }
+
+  listTmmObservations(workspaceId: string, entityNodeId?: string, limit = 200): MarketObservation[] {
+    return Array.from(this.tmmObservations.values())
+      .filter(o => o.workspaceId === workspaceId && (!entityNodeId || o.entityNodeId === entityNodeId))
+      .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
+      .slice(0, limit);
+  }
+
+  saveSourceQualityProfile(profile: SourceQualityProfile): SourceQualityProfile {
+    return this.upsertScopedRecord(
+      this.sourceQualityProfiles,
+      'source_quality_profiles',
+      profile,
+      r => neonAdapter.saveSourceQualityProfile(r)
+    );
+  }
+
+  listSourceQualityProfiles(workspaceId: string): SourceQualityProfile[] {
+    return Array.from(this.sourceQualityProfiles.values())
+      .filter(p => p.workspaceId === workspaceId)
+      .sort((a, b) => b.baseTrustScore - a.baseTrustScore);
+  }
+
+  saveKnowledgeGap(gap: KnowledgeGapItem): KnowledgeGapItem {
+    return this.upsertScopedRecord(this.knowledgeGaps, 'knowledge_gaps', gap, r => neonAdapter.saveKnowledgeGap(r));
+  }
+
+  listKnowledgeGaps(workspaceId: string, status?: 'OPEN' | 'RESOLVED'): KnowledgeGapItem[] {
+    return Array.from(this.knowledgeGaps.values())
+      .filter(g => g.workspaceId === workspaceId && (!status || g.status === status))
+      .sort((a, b) => new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime());
   }
 }
 

@@ -23,6 +23,9 @@ import {
 } from '../types';
 import { db } from '../db/store';
 import { entitlementEngine } from '../billing/entitlementEngine';
+import { intelligenceGraphService } from './intelligenceGraphService';
+import { decisionLearningService } from './decisionLearningService';
+import { evidenceIntelligenceEngine } from './evidenceIntelligenceEngine';
 import { logger } from '../utils/logger';
 
 // Prompt Injection and payload sanitizer
@@ -239,18 +242,21 @@ export const warRoomService = {
     // Populate initial recommendations if none exist
     const existingRecs = db.getWarRoomRecommendations(workspaceId);
     if (existingRecs.length === 0) {
+      const recTitle = `Position around "${cleanDiffs[0] || 'Verifiable Results'}" against incumbent pricing models`;
+      const baseRationale = `Target customers (${cleanCustomers}) actively look for evidence and reliability rather than generic vendor promises.`;
+      const calibration = decisionLearningService.applyHistoricalCalibration(workspaceId, recTitle, baseRationale, 78);
       const rec: WarRoomRecommendation = {
         id: `rec_${workspaceId}_init_1`,
         workspaceId,
-        title: `Position around "${cleanDiffs[0] || 'Verifiable Results'}" against incumbent pricing models`,
+        title: recTitle,
         type: 'RECOMMENDATION',
         actionType: 'GTM_CAMPAIGN',
         priority: 'P1',
-        rationale: `Target customers (${cleanCustomers}) actively look for evidence and reliability rather than generic vendor promises.`,
+        rationale: calibration.calibrationNote ? `${baseRationale} ${calibration.calibrationNote}` : baseRationale,
         whatIfWeDoNothing: 'Incumbent competitors will capture search volume with high ad spend, crowding out differentiation.',
         whyThisCouldFail: 'Competitors may attempt superficial copycat messaging before our brand gains traction.',
         metricToEvaluate: 'Qualified sign-up conversion rate and customer acquisition cost',
-        confidence: 91,
+        confidence: calibration.adjustedConfidence,
         status: 'PROPOSED',
         evidenceIds: [],
         createdAt: now,
@@ -352,6 +358,13 @@ export const warRoomService = {
       resourceId: model.id,
       details: { message: `Market Model mapped for category: ${cleanCategory}`, competitorCount: cleanCompetitors.length },
     });
+
+    try {
+      intelligenceGraphService.syncWorkspaceToGraph(workspaceId);
+      evidenceIntelligenceEngine.detectKnowledgeGaps(workspaceId);
+    } catch (err: any) {
+      logger.warn('[RIG] mapMyMarket sync warning:', err?.message || err);
+    }
 
     return this.getWarRoomOverview(workspaceId);
   },
@@ -461,6 +474,11 @@ export const warRoomService = {
     comp.updatedAt = new Date().toISOString();
 
     db.saveWarRoomCompetitor(comp);
+    try {
+      intelligenceGraphService.ingestCompetitorUpdate(workspaceId, comp);
+    } catch (err: any) {
+      logger.warn('[RIG] confirmOrRejectCompetitor sync warning:', err?.message || err);
+    }
 
     db.logAuditEvent({
       workspaceId,
@@ -1152,6 +1170,12 @@ export const warRoomService = {
       details: { decisionType, recommendationTitle: rec.title },
     });
 
+    try {
+      intelligenceGraphService.ingestDecisionLifecycle(workspaceId, decision);
+    } catch (err: any) {
+      logger.warn('[RIG] recordDecision lifecycle ingestion failed:', err?.message || err);
+    }
+
     return decision;
   },
 
@@ -1236,6 +1260,12 @@ export const warRoomService = {
       resourceId: decisionId,
       details: { status: data.status, actualOutcome: data.actualOutcome, learningNotes: data.learningNotes },
     });
+
+    try {
+      intelligenceGraphService.ingestDecisionLifecycle(workspaceId, decision);
+    } catch (err: any) {
+      logger.warn('[RIG] evaluateDecisionOutcome ingestion failed:', err?.message || err);
+    }
 
     return decision;
   },

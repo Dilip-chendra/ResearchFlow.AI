@@ -17,6 +17,11 @@ import {
   CompetitiveChangeItem,
   StrategicDecision,
   ResearchSchedule,
+  IntelligenceEntityNode,
+  IntelligenceEdge,
+  MarketObservation,
+  KnowledgeGapItem,
+  SourceQualityProfile,
 } from '../types';
 import { UserAccount, UserSession } from './store';
 
@@ -286,6 +291,70 @@ export class NeonDatabaseAdapter {
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+
+      // Proprietary Moat Tables: ResearchFlow Intelligence Graph (RIG), Temporal Market Memory (TMM), Evidence Intelligence (EIE)
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS rig_nodes (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          canonical_key TEXT NOT NULL,
+          label TEXT NOT NULL,
+          confidence_score DOUBLE PRECISION DEFAULT 50,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted BOOLEAN DEFAULT FALSE,
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_rig_nodes_ws_key ON rig_nodes(workspace_id, entity_type, canonical_key)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS rig_edges (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          source_node_id TEXT NOT NULL,
+          target_node_id TEXT NOT NULL,
+          relation_type TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          deleted BOOLEAN DEFAULT FALSE,
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_rig_edges_ws_src_tgt ON rig_edges(workspace_id, source_node_id, target_node_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS tmm_observations (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          entity_node_id TEXT NOT NULL,
+          field_changed TEXT NOT NULL,
+          recorded_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_tmm_obs_ws_entity ON tmm_observations(workspace_id, entity_node_id, recorded_at DESC)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS eie_knowledge_gaps (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_eie_gaps_ws ON eie_knowledge_gaps(workspace_id, status)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS eie_source_profiles (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          domain TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          data JSONB NOT NULL
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_eie_sources_ws ON eie_source_profiles(workspace_id, domain)`;
 
       this.isInitialized = true;
       logger.info('[NEON] PostgreSQL schema initialized successfully.');
@@ -1310,6 +1379,80 @@ export class NeonDatabaseAdapter {
     } catch (err: any) {
       logger.warn(`[NEON] Failed deleteWorkspaceMember(${id}):`, err?.message || err);
     }
+  }
+
+  private async execNeonWrite(label: string, fn: () => Promise<void>): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await fn();
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed ${label}:`, err?.message || err);
+    }
+  }
+
+  public saveRigNode(node: IntelligenceEntityNode): Promise<void> {
+    return this.execNeonWrite(`saveRigNode(${node.id})`, async () => {
+      await this.sql!`
+        INSERT INTO rig_nodes (id, workspace_id, entity_type, canonical_key, label, confidence_score, updated_at, deleted, data)
+        VALUES (${node.id}, ${node.workspaceId}, ${node.entityType}, ${node.canonicalKey}, ${node.label}, ${node.confidenceScore}, ${node.updatedAt}, false, ${JSON.stringify(node)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          label = EXCLUDED.label,
+          confidence_score = EXCLUDED.confidence_score,
+          updated_at = EXCLUDED.updated_at,
+          deleted = false,
+          data = EXCLUDED.data
+      `;
+    });
+  }
+
+  public saveRigEdge(edge: IntelligenceEdge): Promise<void> {
+    return this.execNeonWrite(`saveRigEdge(${edge.id})`, async () => {
+      await this.sql!`
+        INSERT INTO rig_edges (id, workspace_id, source_node_id, target_node_id, relation_type, updated_at, deleted, data)
+        VALUES (${edge.id}, ${edge.workspaceId}, ${edge.sourceNodeId}, ${edge.targetNodeId}, ${edge.relationType}, ${edge.updatedAt}, false, ${JSON.stringify(edge)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          updated_at = EXCLUDED.updated_at,
+          deleted = false,
+          data = EXCLUDED.data
+      `;
+    });
+  }
+
+  public saveTmmObservation(obs: MarketObservation): Promise<void> {
+    return this.execNeonWrite(`saveTmmObservation(${obs.id})`, async () => {
+      await this.sql!`
+        INSERT INTO tmm_observations (id, workspace_id, entity_node_id, field_changed, recorded_at, data)
+        VALUES (${obs.id}, ${obs.workspaceId}, ${obs.entityNodeId}, ${obs.fieldChanged}, ${obs.recordedAt}, ${JSON.stringify(obs)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          data = EXCLUDED.data
+      `;
+    });
+  }
+
+  public saveKnowledgeGap(gap: KnowledgeGapItem): Promise<void> {
+    return this.execNeonWrite(`saveKnowledgeGap(${gap.id})`, async () => {
+      await this.sql!`
+        INSERT INTO eie_knowledge_gaps (id, workspace_id, status, updated_at, data)
+        VALUES (${gap.id}, ${gap.workspaceId}, ${gap.status}, ${gap.resolvedAt || gap.detectedAt}, ${JSON.stringify(gap)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          updated_at = EXCLUDED.updated_at,
+          data = EXCLUDED.data
+      `;
+    });
+  }
+
+  public saveSourceQualityProfile(profile: SourceQualityProfile): Promise<void> {
+    return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
+      await this.sql!`
+        INSERT INTO eie_source_profiles (id, workspace_id, domain, updated_at, data)
+        VALUES (${profile.id}, ${profile.workspaceId}, ${profile.domain}, ${profile.lastAuditedAt}, ${JSON.stringify(profile)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET
+          updated_at = EXCLUDED.updated_at,
+          data = EXCLUDED.data
+      `;
+    });
   }
 }
 

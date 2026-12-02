@@ -14,6 +14,9 @@ import { researchTool } from '../research/fetcher';
 import { aiService } from '../ai/gemini';
 import { conflictService } from './conflictService';
 import { validationService } from './validationService';
+import { evidenceIntelligenceEngine } from './evidenceIntelligenceEngine';
+import { intelligenceGraphService } from './intelligenceGraphService';
+import { decisionLearningService } from './decisionLearningService';
 import { logger } from '../utils/logger';
 
 export interface CreateJobInput {
@@ -246,36 +249,40 @@ export const researchService = {
         return job;
       }
 
-      // 4. Normalize and detect conflicts
+      // 4. Normalize, deduplicate, score source quality & freshness, and detect conflicts
       job.status = 'normalizing';
-      job.currentStepMessage = 'Normalizing evidence and detecting cross-source conflicts...';
+      job.currentStepMessage = 'Normalizing evidence, collapsing near-duplicates, and detecting conflicts...';
       job.progressPercent = 55;
+      const dedupResult = evidenceIntelligenceEngine.enrichAndDeduplicateEvidence(extractedEvidenceList);
+      for (const ev of extractedEvidenceList) {
+        db.saveEvidence(ev);
+      }
       job.evidenceCount = extractedEvidenceList.length;
       db.saveResearchJob(job);
 
-      const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, extractedEvidenceList);
+      const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, dedupResult.uniqueEvidence);
       job.conflictsCount = conflicts.length;
       db.saveResearchJob(job);
 
       // 5. Synthesize Intelligence
       job.status = 'analyzing';
-      job.currentStepMessage = 'Synthesizing competitive intelligence, positioning gaps, and opportunities...';
+      job.currentStepMessage = 'Synthesizing competitive intelligence with Decision Intelligence Loop memory...';
       job.progressPercent = 70;
       db.saveResearchJob(job);
 
-      // Retrieve past strategic decision learnings (Institutional Knowledge Engine)
-      const pastDecisions = db.getStrategicDecisions(resolvedWsId);
-      const institutionalLearnings = pastDecisions
-        .filter(d => d.learningNotes || d.actualOutcome)
-        .map(d => `[Decision: ${d.title} | Outcome: ${d.status}]: ${d.learningNotes || d.actualOutcome}`)
-        .slice(0, 5);
+      // Retrieve similar past strategic decision outcomes (Decision Intelligence Loop)
+      const learningSummary = decisionLearningService.getWorkspaceDecisionSummary(
+        resolvedWsId,
+        `${job.businessName} ${job.campaignObjective} ${job.targetAudience}`
+      );
+      const institutionalLearnings = learningSummary.activeFeedbackPrompts.slice(0, 5);
 
       const intelData = await aiService.synthesizeIntelligence({
         businessName: job.businessName,
         businessDescription: job.businessDescription,
         campaignObjective: job.campaignObjective,
         targetAudience: job.targetAudience,
-        evidenceList: extractedEvidenceList,
+        evidenceList: dedupResult.uniqueEvidence,
         workspaceId: resolvedWsId,
         institutionalLearnings,
       });
@@ -403,6 +410,14 @@ export const researchService = {
       db.saveResearchJob(job);
 
       const briefValidation = validationService.validateCampaignBrief(campaignBrief, extractedEvidenceList);
+
+      // Update ResearchFlow Intelligence Graph (RIG), Temporal Market Memory (TMM), and Source Profiles (EIE)
+      try {
+        intelligenceGraphService.syncWorkspaceToGraph(resolvedWsId);
+        evidenceIntelligenceEngine.evaluateWorkspaceEvidence(resolvedWsId);
+      } catch (rigErr: any) {
+        logger.warn('[RIG] Post-job graph sync failed:', rigErr?.message || rigErr);
+      }
 
       // 8. Ready for Human Review
       const durationMs = Date.now() - startTime;

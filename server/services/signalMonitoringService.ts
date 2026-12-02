@@ -9,8 +9,16 @@ import {
   ConfidenceLevel,
   ResearchCategory,
   NotificationItem,
+  RankedSignalItem,
 } from '../types';
 import { researchService } from './researchService';
+import { intelligenceGraphService } from './intelligenceGraphService';
+import {
+  classifySourceAuthority,
+  computeFreshnessScore,
+  computeTokenJaccard,
+  extractDomain,
+} from './evidenceIntelligenceEngine';
 import { logger } from '../utils/logger';
 
 export interface SignalDetectionInput {
@@ -76,6 +84,11 @@ export class SignalMonitoringService {
     };
 
     db.saveChangeItem(changeItem);
+    try {
+      intelligenceGraphService.ingestCompetitiveChange(workspaceId, changeItem);
+    } catch (err: any) {
+      logger.warn('[SIE] RIG ingestion hook failed:', err?.message || err);
+    }
 
     // Create system notification for high/critical significance
     if (significance === 'HIGH' || significance === 'CRITICAL') {
@@ -178,15 +191,95 @@ export class SignalMonitoringService {
   }
 
   /**
-   * Normalizes content removing non-substantive noise.
+   * Normalizes content removing non-substantive boilerplate noise (copyright years, cookie banners, updated dates).
    */
   private normalizeContent(text: string): string {
     return text
       .toLowerCase()
-      .replace(/(©|copyright)\s*\d{4}[^.\n]*/gi, '') // Copyright statements
+      .replace(/(©|copyright)\s*\d{4}[^.\n]*/gi, '')
       .replace(/all rights reserved/gi, '')
+      .replace(/last updated:\s*[a-z0-9,\s]+/gi, '')
+      .replace(/cookie\s*(preferences|policy|consent|settings)[^.\n]*/gi, '')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  /**
+   * Ranks monitored competitive changes in a workspace by Novelty, Source Quality,
+   * Evidence Strength, Recency, and Objective Relevance while flagging low-signal noise.
+   */
+  public rankWorkspaceSignals(workspaceId: string, nowMs = Date.now()): RankedSignalItem[] {
+    const items = db.listChangeRadar(workspaceId);
+    const marketModel = db.getMarketModel(workspaceId);
+    const gaps = db.getProductGaps(workspaceId);
+    const objectiveContext = [
+      marketModel?.marketCategory || '',
+      marketModel?.strategicGoal || '',
+      marketModel?.targetCustomers || '',
+      ...gaps.map(g => g.featureName),
+    ]
+      .join(' ')
+      .trim();
+
+    const seenByDomainType = new Map<string, number>();
+
+    return items
+      .map(item => {
+        const compLabel = item.sourceTitle.split(/[:|-]/)[0]?.trim() || extractDomain(item.sourceUrl);
+        const key = `${compLabel.toLowerCase()}::${item.changeType}`;
+        const repeatCount = seenByDomainType.get(key) || 0;
+        seenByDomainType.set(key, repeatCount + 1);
+
+        const auth = classifySourceAuthority(item.sourceUrl);
+        const fresh = computeFreshnessScore(item.detectedAt, 'pricing', nowMs);
+
+        const snippetText = `${item.afterSnippet || ''}`;
+        const hasConcreteChange =
+          /\$\d+|%|\b(pricing|enterprise|soc-2|free tier|ai|copilot|launch|deprecated|pro plan|trial)\b/i.test(snippetText) &&
+          this.normalizeContent(item.beforeSnippet || '') !== this.normalizeContent(item.afterSnippet || '');
+
+        const noveltyScore = Math.max(20, Math.min(100, hasConcreteChange ? 90 - repeatCount * 18 : 35 - repeatCount * 15));
+        const sourceQualityScore = auth.baseTrustScore;
+        const evidenceStrengthScore = item.afterSnippet && item.afterSnippet.length > 35 ? (hasConcreteChange ? 88 : 52) : 35;
+        const recencyScore = fresh.freshnessScore;
+
+        const sim = objectiveContext ? computeTokenJaccard(objectiveContext, `${item.sourceTitle} ${item.changeDescription}`) : 0.25;
+        const typeBoost = item.changeType === 'PRICING' ? 35 : item.changeType === 'FEATURE' ? 25 : 10;
+        const objectiveRelevanceScore = Math.min(100, Math.round(40 + sim * 80 + typeBoost * 0.5));
+
+        const compositeRankScore = Math.round(
+          noveltyScore * 0.25 +
+            sourceQualityScore * 0.2 +
+            evidenceStrengthScore * 0.2 +
+            recencyScore * 0.15 +
+            objectiveRelevanceScore * 0.2
+        );
+
+        const isNoiseFiltered =
+          (!hasConcreteChange && (item.significance === 'LOW' || item.significance === 'NOISE')) ||
+          item.significance === 'NOISE';
+
+        return {
+          id: item.id,
+          title: item.changeDescription,
+          competitorName: compLabel,
+          changeType: item.changeType,
+          significance: item.significance,
+          noveltyScore,
+          sourceQualityScore,
+          evidenceStrengthScore,
+          recencyScore,
+          objectiveRelevanceScore,
+          compositeRankScore,
+          isNoiseFiltered,
+          detectedAt: item.detectedAt,
+          sourceUrl: item.sourceUrl,
+        } satisfies RankedSignalItem;
+      })
+      .sort((a, b) => {
+        if (a.isNoiseFiltered !== b.isNoiseFiltered) return a.isNoiseFiltered ? 1 : -1;
+        return b.compositeRankScore - a.compositeRankScore;
+      });
   }
 
   /**
