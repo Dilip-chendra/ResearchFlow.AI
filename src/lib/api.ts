@@ -61,6 +61,10 @@ import {
   StructuredOpportunityBrief,
   KnowledgeGapItem,
   MoatBenchmarkMetrics,
+  BansosProviderConfig,
+  BansosModelProfile,
+  BansosUsageSummary,
+  BansosModelBenchmarkReport,
 } from '../types';
 
 const getStorageItem = (key: string): string | null => {
@@ -828,5 +832,38 @@ export const api = {
     ),
   runMoatBenchmark: () =>
     request<{ success: boolean; metrics: MoatBenchmarkMetrics }>('/api/evaluation/moat-benchmark'),
+
+  // BANSOS.GRATIS Multi-Model Control, Benchmarks & Quota
+  getBansosStatus: () =>
+    request<{
+      success: boolean;
+      configured: boolean;
+      hasEnvKey: boolean;
+      hasByokKey: boolean;
+      byokMask?: string;
+      config: BansosProviderConfig;
+      models: BansosModelProfile[];
+      usage: BansosUsageSummary;
+    }>('/api/ai/bansos/status'),
+  updateBansosConfig: (updates: Partial<BansosProviderConfig>) =>
+    request<{ success: boolean; config: BansosProviderConfig }>('/api/ai/bansos/config', {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }),
+  resetBansosConfig: () =>
+    request<{ success: boolean; config: BansosProviderConfig; models: BansosModelProfile[] }>('/api/ai/bansos/reset', {
+      method: 'POST',
+    }),
+  testBansosModels: (opts: { modelId?: string; all?: boolean }) =>
+    request<{
+      success: boolean;
+      report?: BansosModelBenchmarkReport;
+      reports?: BansosModelBenchmarkReport[];
+      models: BansosModelProfile[];
+      usage: BansosUsageSummary;
+    }>('/api/ai/bansos/test-models', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
 };
 

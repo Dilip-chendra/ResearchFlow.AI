@@ -24,6 +24,7 @@ import {
   Sliders,
   Check,
 } from 'lucide-react';
+import { BansosControlPanel } from './BansosControlPanel';
 
 const PROVIDER_METADATA: Record<
   AIProviderType,
@@ -78,6 +79,20 @@ const PROVIDER_METADATA: Record<
       { id: 'google/gemini-2.0-flash-001', label: 'Gemini 2.0 Flash (OpenRouter)' },
       { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet (OpenRouter)' },
       { id: 'openai/gpt-4o-mini', label: 'GPT-4o mini (OpenRouter)' },
+    ],
+  },
+  BANSOS: {
+    name: 'BANSOS.GRATIS',
+    description: 'OpenAI-compatible multi-model gateway (claude-fable-5.2, gpt-6.2-astra, glm-5.4, kimi-k3.1-pro, qwen4-max, deepseek-v4.1-flash-1017).',
+    docsUrl: 'https://bansos.gratis/v1',
+    keyPlaceholder: 'sk-...',
+    models: [
+      { id: 'qwen4-max', label: 'Qwen4 Max (Fast General & JSON)', badge: 'Fastest Verified' },
+      { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro (Long-Context & Reasoning)' },
+      { id: 'claude-fable-5.2', label: 'Claude Fable 5.2 (Strategy & Writing)' },
+      { id: 'glm-5.4', label: 'GLM 5.4 (Structured Reasoning)' },
+      { id: 'deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash 1017 (Analytical)' },
+      { id: 'gpt-6.2-astra', label: 'GPT 6.2 Astra (Deep Multi-Step)' },
     ],
   },
 };
@@ -330,7 +345,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {(Object.keys(PROVIDER_METADATA) as AIProviderType[]).map((prov) => {
             const meta = PROVIDER_METADATA[prov];
             const isSelected = selectedProvider === prov;
@@ -549,6 +564,9 @@ export const AIProvidersSettingsTab: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* BANSOS.GRATIS Multi-Model Control, Benchmark & Quota Console */}
+      <BansosControlPanel onStatusRefresh={loadData} />
     </div>
   );
 };

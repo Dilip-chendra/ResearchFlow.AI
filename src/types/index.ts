@@ -742,7 +742,7 @@ export type AIRoutingMode = 'FREE_ONLY' | 'BALANCED' | 'CUSTOM';
 export interface ModelCapabilityProfile {
   id: string;
   name: string;
-  provider: 'openrouter' | 'gemini' | 'heuristic';
+  provider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'heuristic';
   contextWindow: number;
   supportsStructuredOutput: boolean;
   supportsJsonSchema: boolean;
@@ -853,7 +853,8 @@ export type NotificationType =
   | 'CAMPAIGN_READY'
   | 'SOURCE_UNAVAILABLE'
   | 'EVALUATION_COMPLETED'
-  | 'MEMBER_ROLE_CHANGED';
+  | 'MEMBER_ROLE_CHANGED'
+  | 'QUOTA_ALERT';
 
 export interface NotificationItem {
   id: string;
@@ -1684,7 +1685,7 @@ export interface WebhookEventRecord {
 // Enterprise-Grade BYOK (Bring Your Own Key) & AI Gateway
 // ---------------------------------------------------------------------------
 
-export type AIProviderType = 'OPENROUTER' | 'GEMINI' | 'OPENAI' | 'ANTHROPIC';
+export type AIProviderType = 'OPENROUTER' | 'GEMINI' | 'OPENAI' | 'ANTHROPIC' | 'BANSOS';
 
 export interface BYOKKeyRecord {
   id: string;
@@ -2023,6 +2024,108 @@ export interface MoatBenchmarkMetrics {
   }[];
   methodologyNotes: string[];
 }
+
+// ============================================================================
+// BANSOS.GRATIS MULTI-MODEL AI PROVIDER, QUOTA & BENCHMARK TYPES
+// ============================================================================
+
+export type BansosCircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+
+export interface BansosModelCapabilities {
+  basicText: boolean;
+  jsonMode: boolean;
+  reasoning: boolean;
+  longContext: boolean;
+  streaming: boolean;
+}
+
+export interface BansosModelBenchmarkReport {
+  modelId: string;
+  testedAt: string;
+  operational: boolean;
+  available: boolean;
+  authPassed: boolean;
+  basicTextPassed: boolean;
+  jsonPassed: boolean;
+  reasoningPassed: boolean;
+  longContextPassed: boolean;
+  streamingSupported: boolean;
+  avgLatencyMs: number;
+  lastInputTokens?: number;
+  lastOutputTokens?: number;
+  lastTotalTokens?: number;
+  lastError?: string;
+}
+
+export interface BansosModelProfile {
+  id: string;
+  label: string;
+  provider: 'bansos';
+  status: 'OPERATIONAL' | 'UNTESTED' | 'DEGRADED' | 'UNAVAILABLE';
+  circuitState: BansosCircuitState;
+  circuitOpenUntil?: string;
+  recommendedRoles: string[];
+  avgLatencyMs: number;
+  totalRequests: number;
+  totalFailures: number;
+  failureRate: number; // 0-1
+  consecutiveFailures: number;
+  lastSuccessfulTest?: string;
+  lastError?: string;
+  capabilities: BansosModelCapabilities;
+  lastBenchmark?: BansosModelBenchmarkReport;
+}
+
+export interface BansosProviderConfig {
+  workspaceId: string;
+  enabled: boolean;
+  preferredModel: string;
+  modelPriority: string[];
+  taskRouting: Partial<Record<AITaskType, string[]>>;
+  perModelTimeoutMs: number;
+  maxRetriesPerModel: number;
+  rpmLimit: number;
+  weeklyQuotaLimitTokens: number;
+  quotaAlertThresholdPercent: number;
+  updatedAt: string;
+}
+
+export interface BansosUsageEntry {
+  timestamp: string;
+  workspaceId: string;
+  userId: string;
+  modelId: string;
+  taskType: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimated: boolean;
+  success: boolean;
+  latencyMs: number;
+  errorCategory?: string;
+}
+
+export interface BansosUsageSummary {
+  workspaceId: string;
+  windowStartIso: string;
+  windowEndIso: string;
+  rpmCurrent: number;
+  rpmLimit: number;
+  workspaceWeeklyTokensUsed: number;
+  weeklyQuotaLimitTokens: number;
+  percentQuotaUsed: number;
+  quotaAlertTriggered: boolean;
+  requestsSucceeded: number;
+  requestsFailed: number;
+  estimatedCallsCount: number;
+  exactUsageCallsCount: number;
+  perUserUsage: {
+    userId: string;
+    totalTokens: number;
+    requests: number;
+  }[];
+}
+
 
 
 

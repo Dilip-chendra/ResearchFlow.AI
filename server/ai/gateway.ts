@@ -4,6 +4,7 @@ import { openaiProvider } from './providers/openaiProvider';
 import { anthropicProvider } from './providers/anthropicProvider';
 import { geminiProvider } from './providers/geminiProvider';
 import { openRouterProvider } from './providers/openrouterProvider';
+import { bansosProvider } from './providers/bansosProvider';
 import { encryptSecret, decryptSecret, maskApiKey } from './security/cryptoVault';
 import { entitlementEngine } from '../billing/entitlementEngine';
 import {
@@ -57,6 +58,8 @@ export class AIGateway {
           return await geminiProvider.healthCheck(trimmedKey, modelId);
         case 'OPENROUTER':
           return await openRouterProvider.healthCheck(trimmedKey, modelId);
+        case 'BANSOS':
+          return await bansosProvider.healthCheck(trimmedKey, modelId || 'qwen4-max');
         default:
           return { healthy: false, latencyMs: 0, error: `Unsupported provider: ${provider}` };
       }
@@ -220,6 +223,16 @@ export class AIGateway {
       providerResponse = await anthropicProvider.generateStructured<T>(modelId, reqOptions, plainApiKey);
     } else if (provider === 'GEMINI') {
       providerResponse = await geminiProvider.generateStructured<T>(modelId, reqOptions, plainApiKey);
+    } else if (provider === 'BANSOS') {
+      const candidateModels = bansosProvider.getCandidateChainForTask(workspaceId, options.taskType, modelId);
+      const chain = candidateModels.length > 0 ? candidateModels : [modelId];
+      for (const candidate of chain) {
+        const res = await bansosProvider.generateStructured<T>(candidate, reqOptions, plainApiKey);
+        providerResponse = res;
+        if (res.success && res.structuredData) {
+          break;
+        }
+      }
     } else {
       providerResponse = await openRouterProvider.generateStructured<T>(modelId, reqOptions, plainApiKey);
     }
@@ -237,19 +250,20 @@ export class AIGateway {
       );
     }
 
+    const usedModelId = providerResponse?.model || modelId;
     const runRecord: AIRun = {
       id: `run_byok_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       workspaceId,
       taskType: options.taskType,
       provider: provider.toLowerCase(),
-      model: modelId,
+      model: usedModelId,
       attempt: 1,
       status: 'SUCCESS',
       latencyMs,
       inputTokens: providerResponse.inputTokens || 0,
       outputTokens: providerResponse.outputTokens || 0,
-      fallbackUsed: false,
-      fallbackChain: [modelId],
+      fallbackUsed: usedModelId !== modelId,
+      fallbackChain: usedModelId !== modelId ? [modelId, usedModelId] : [modelId],
       validationStatus: providerResponse.repaired ? 'REPAIRED' : 'VALID',
       aiMode: 'BYOK',
       requestedProvider: provider,
@@ -264,17 +278,17 @@ export class AIGateway {
     db.recordAudit({
       workspaceId,
       eventType: 'ai_run_completed',
-      summary: `BYOK AI task ${options.taskType} completed via ${provider} (${modelId}) in ${latencyMs}ms [Credential: ${keyRecord.keyMask}]`,
-      details: { runId: runRecord.id, provider, model: modelId, latencyMs, keyMask: keyRecord.keyMask, mode: 'BYOK' },
+      summary: `BYOK AI task ${options.taskType} completed via ${provider} (${usedModelId}) in ${latencyMs}ms [Credential: ${keyRecord.keyMask}]`,
+      details: { runId: runRecord.id, provider, model: usedModelId, latencyMs, keyMask: keyRecord.keyMask, mode: 'BYOK' },
     });
 
     return {
       success: true,
       data: providerResponse.structuredData,
-      usedModel: modelId,
+      usedModel: usedModelId,
       usedProvider: provider.toLowerCase() as any,
-      fallbackChainUsed: [modelId],
-      fallbackUsed: false,
+      fallbackChainUsed: runRecord.fallbackChain,
+      fallbackUsed: runRecord.fallbackUsed,
       totalLatencyMs: latencyMs,
       attemptsCount: 1,
       runRecord,
@@ -289,6 +303,8 @@ export class AIGateway {
         return 'claude-3-5-sonnet-20241022';
       case 'GEMINI':
         return 'gemini-2.0-flash';
+      case 'BANSOS':
+        return 'qwen4-max';
       case 'OPENROUTER':
       default:
         return 'google/gemini-2.0-flash-001';

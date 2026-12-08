@@ -13,6 +13,7 @@ import {
 } from '../../src/types/index';
 import { openRouterProvider } from './providers/openrouterProvider';
 import { geminiProvider } from './providers/geminiProvider';
+import { bansosProvider } from './providers/bansosProvider';
 import { freeModelRegistry } from './openrouter/registry';
 import { openRouterCatalog } from './openrouter/catalog';
 import { injectionDefense } from './security/injectionDefense';
@@ -133,11 +134,13 @@ export class AIOrchestrator {
   public getStatus() {
     const health = this.getHealthStatus();
     const availableProviders: string[] = [];
+    if (bansosProvider.isConfigured()) availableProviders.push('bansos');
     if (health.geminiStatus === 'CONNECTED') availableProviders.push('gemini');
     if (health.openRouterStatus === 'CONNECTED') availableProviders.push('openrouter');
     if (availableProviders.length === 0) availableProviders.push('heuristic');
     return {
       ...health,
+      bansosConfigured: bansosProvider.isConfigured(),
       availableProviders,
     };
   }
@@ -166,7 +169,7 @@ export class AIOrchestrator {
     let lastError: string | undefined;
     let successfulData: T | null = null;
     let usedModel = 'heuristic';
-    let usedProvider: 'openrouter' | 'gemini' | 'heuristic' = 'heuristic';
+    let usedProvider: OrchestrationResult<T>['usedProvider'] = 'heuristic';
     let attemptsCount = 0;
     let validationStatus: 'VALID' | 'WARNING' | 'REPAIRED' | 'INVALID' = 'VALID';
     let inputTokens = 0;
@@ -179,8 +182,11 @@ export class AIOrchestrator {
       details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain },
     });
 
-    // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless 60s hangs)
-    const maxLoopBudgetMs = Math.max((options.timeoutPerModelMs || 6000) * 2, 12000);
+    // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless hangs)
+    const hasBansosCandidate = candidateChain.some(id => bansosProvider.isRegisteredModel(id));
+    const maxLoopBudgetMs = hasBansosCandidate
+      ? Math.max((options.timeoutPerModelMs || 48_000) * 3, 120_000)
+      : Math.max((options.timeoutPerModelMs || 6000) * 2, 12000);
     for (let i = 0; i < candidateChain.length; i++) {
       if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
         logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
@@ -195,6 +201,9 @@ export class AIOrchestrator {
       if (this.testMode.failureInjectionEnabled && i === 0) {
         const failureCategory = this.testMode.simulatedFailureType || 'RATE_LIMIT';
         logger.info(`[SIMULATION TEST] Injected failure ${failureCategory} on model ${modelId}`);
+        if (bansosProvider.isRegisteredModel(modelId)) {
+          bansosProvider.recordModelFailure(modelId, failureCategory, `Simulated ${failureCategory}`, 12);
+        }
         lastError = `Simulated failure injection: ${failureCategory}`;
         db.recordAudit({
           workspaceId,
@@ -205,13 +214,25 @@ export class AIOrchestrator {
         continue;
       }
 
-      const isGeminiModel = modelId.startsWith('gemini') || modelId.includes('gemini-');
-      const isOpenRouterModel = !isGeminiModel && modelId !== 'heuristic';
+      const isBansosModel = bansosProvider.isRegisteredModel(modelId);
+      const isGeminiModel = !isBansosModel && (modelId.startsWith('gemini') || modelId.includes('gemini-'));
+      const isOpenRouterModel = !isBansosModel && !isGeminiModel && modelId !== 'heuristic';
 
       try {
         let res: AIProviderResponse<T>;
 
-        if (isOpenRouterModel && openRouterProvider.isConfigured()) {
+        if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
+          res = await bansosProvider.generateStructured<T>(modelId, {
+            taskType: options.taskType,
+            prompt: budgeted.finalUserPrompt,
+            systemInstruction: budgeted.systemPrompt,
+            schema: options.schema,
+            temperature: options.temperature ?? 0.2,
+            workspaceId,
+            userId: options.userId,
+            timeoutMs: options.timeoutPerModelMs || bansosProvider.getConfig(workspaceId).perModelTimeoutMs,
+          });
+        } else if (isOpenRouterModel && openRouterProvider.isConfigured()) {
           res = await openRouterProvider.generateStructured<T>(modelId, {
             taskType: options.taskType,
             prompt: budgeted.finalUserPrompt,
@@ -242,7 +263,7 @@ export class AIOrchestrator {
           if (validated.isValid) {
             successfulData = validated.data;
             usedModel = modelId;
-            usedProvider = isOpenRouterModel ? 'openrouter' : 'gemini';
+            usedProvider = isBansosModel ? 'bansos' : (isOpenRouterModel ? 'openrouter' : 'gemini');
             validationStatus = res.repaired ? 'REPAIRED' : 'VALID';
             inputTokens = res.inputTokens || 0;
             outputTokens = res.outputTokens || 0;
@@ -362,21 +383,45 @@ export class AIOrchestrator {
       return options.customFallbackModels;
     }
 
+    const wsId = options.workspaceId || 'ws_default_prod';
     const chain: string[] = [];
+    const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
     const hasGemini = geminiProvider.isConfigured();
     const hasOpenRouter = openRouterProvider.isConfigured();
     const activeGemini = ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-flash-latest']
       .filter(m => this.isGeminiAvailable(m));
+    const bansosModels = hasBansos
+      ? bansosProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel)
+      : [];
+    const wsConfig = db.getWorkspaceAIConfig(wsId);
+    const strictByokBansos =
+      wsConfig.mode === 'BYOK' && wsConfig.strictBYOKOnly && wsConfig.activeProvider === 'BANSOS';
+
+    if (strictByokBansos) {
+      if (bansosModels.length > 0) return bansosModels;
+      throw new Error('Strict BYOK mode active for BANSOS, but BANSOS provider is disabled or missing a valid key.');
+    }
+
+    const preferBansosFirst = wsConfig.activeProvider === 'BANSOS' || (hasBansos && activeGemini.length === 0);
 
     if (this.routingMode === 'BALANCED') {
+      if (preferBansosFirst && bansosModels.length > 0) {
+        chain.push(...bansosModels.slice(0, 3));
+      }
       if (hasGemini && activeGemini.length > 0) {
         chain.push(...activeGemini.slice(0, 2));
+      }
+      if (!preferBansosFirst && bansosModels.length > 0) {
+        chain.push(...bansosModels.slice(0, 3));
       }
       if (hasOpenRouter) {
         const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
         chain.push(...freeModels.slice(0, 2));
       }
     } else if (this.routingMode === 'FREE_ONLY') {
+      if (hasBansos && bansosModels.length > 0) {
+        chain.push(...bansosModels.slice(0, 2));
+      }
       if (hasOpenRouter) {
         const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
         chain.push(...freeModels.slice(0, 3));
@@ -386,6 +431,7 @@ export class AIOrchestrator {
       }
     } else {
       if (options.preferredModel) chain.push(options.preferredModel);
+      if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
       if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
       if (hasOpenRouter) chain.push('openrouter/free');
     }
@@ -405,16 +451,27 @@ export class AIOrchestrator {
     const missing: string[] = [];
 
     switch (taskType) {
-      case 'RESEARCH_EXTRACTION':
-        if (
-          !Array.isArray(data) &&
-          !Array.isArray(data.evidence) &&
-          !Array.isArray(data.items) &&
-          !Array.isArray(data.competitors)
-        ) {
+      case 'RESEARCH_EXTRACTION': {
+        const extracted = Array.isArray(data)
+          ? data
+          : Array.isArray(data.evidence)
+            ? data.evidence
+            : Array.isArray(data.items)
+              ? data.items
+              : Array.isArray(data.claims)
+                ? data.claims
+                : Array.isArray(data.facts)
+                  ? data.facts
+                  : Array.isArray(data.competitors)
+                    ? data.competitors
+                    : Array.isArray(data.data)
+                      ? data.data
+                      : (data.claim && data.category ? [data] : null);
+        if (!extracted) {
           missing.push('evidence_array');
         }
         break;
+      }
 
       case 'INTELLIGENCE_SYNTHESIS':
         if (!data.positioningGaps && !data.findings) missing.push('positioningGaps/findings');
@@ -422,8 +479,9 @@ export class AIOrchestrator {
         break;
 
       case 'CAMPAIGN_STRATEGY':
-        if (!data.campaignAngle) missing.push('campaignAngle');
-        if (!data.targetPersona) missing.push('targetPersona');
+        if (!data.campaignAngle && !data.positioning && !data.primaryMessage && !data.strategicAngles) {
+          missing.push('campaignAngle/positioning');
+        }
         break;
 
       case 'CONTENT_GENERATION':

@@ -75,3 +75,14 @@ export function maskApiKey(rawKey: string): string {
   const suffix = trimmed.slice(-4);
   return `${prefix}...${suffix}`;
 }
+
+/**
+ * Redacts API keys and bearer tokens from error strings or logs.
+ */
+export function redactSecrets(input: string): string {
+  if (!input) return '';
+  return input
+    .replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, 'sk-[REDACTED]')
+    .replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, 'AIzaSy[REDACTED]');
+}

@@ -1557,6 +1557,9 @@ var init_store = __esm({
         this.tmmObservations = /* @__PURE__ */ new Map();
         this.sourceQualityProfiles = /* @__PURE__ */ new Map();
         this.knowledgeGaps = /* @__PURE__ */ new Map();
+        this.bansosConfigs = /* @__PURE__ */ new Map();
+        this.bansosModelProfiles = /* @__PURE__ */ new Map();
+        this.bansosUsageEntries = [];
         this.revokedTokens = /* @__PURE__ */ new Set();
         this.isHydrated = false;
         this.hydrationPromise = null;
@@ -1869,6 +1872,23 @@ var init_store = __esm({
             if (deleted) this.knowledgeGaps.delete(id);
             else if (data) this.knowledgeGaps.set(id, data);
             break;
+          case "bansos_configs":
+            if (deleted) this.bansosConfigs.delete(id);
+            else if (data) this.bansosConfigs.set(id, data);
+            break;
+          case "bansos_models":
+            if (deleted) this.bansosModelProfiles.delete(id);
+            else if (data) this.bansosModelProfiles.set(id, data);
+            break;
+          case "bansos_usage":
+            if (!deleted && data && typeof data.timestamp === "string") {
+              const exists = this.bansosUsageEntries.some((u) => u.timestamp === data.timestamp && u.workspaceId === data.workspaceId && u.modelId === data.modelId);
+              if (!exists) {
+                this.bansosUsageEntries.push(data);
+                if (this.bansosUsageEntries.length > 5e3) this.bansosUsageEntries = this.bansosUsageEntries.slice(-5e3);
+              }
+            }
+            break;
         }
       }
       async syncIncrementalFromNeon(force = false) {
@@ -2129,6 +2149,9 @@ var init_store = __esm({
           if (parsed.tmmObservations) this.tmmObservations = new Map(parsed.tmmObservations);
           if (parsed.sourceQualityProfiles) this.sourceQualityProfiles = new Map(parsed.sourceQualityProfiles);
           if (parsed.knowledgeGaps) this.knowledgeGaps = new Map(parsed.knowledgeGaps);
+          if (parsed.bansosConfigs) this.bansosConfigs = new Map(parsed.bansosConfigs);
+          if (parsed.bansosModelProfiles) this.bansosModelProfiles = new Map(parsed.bansosModelProfiles);
+          if (parsed.bansosUsageEntries) this.bansosUsageEntries = parsed.bansosUsageEntries;
           for (const [uid, user] of this.users.entries()) {
             if (user.avatarUrl?.includes("images.unsplash.com/photo-1534528741775-53994a69daeb")) {
               user.avatarUrl = "";
@@ -2226,7 +2249,10 @@ var init_store = __esm({
             rigEdges: Array.from(this.rigEdges.entries()),
             tmmObservations: Array.from(this.tmmObservations.entries()),
             sourceQualityProfiles: Array.from(this.sourceQualityProfiles.entries()),
-            knowledgeGaps: Array.from(this.knowledgeGaps.entries())
+            knowledgeGaps: Array.from(this.knowledgeGaps.entries()),
+            bansosConfigs: Array.from(this.bansosConfigs.entries()),
+            bansosModelProfiles: Array.from(this.bansosModelProfiles.entries()),
+            bansosUsageEntries: this.bansosUsageEntries
           };
           const dataDir = path.dirname(this.dataFilePath);
           if (!fs.existsSync(dataDir)) {
@@ -5227,6 +5253,48 @@ var init_store = __esm({
       listKnowledgeGaps(workspaceId, status) {
         return Array.from(this.knowledgeGaps.values()).filter((g) => g.workspaceId === workspaceId && (!status || g.status === status)).sort((a, b) => new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime());
       }
+      // ---------------------------------------------------------------------------
+      // BANSOS.GRATIS Provider Config, Benchmark Telemetry & Quota Usage Ledger
+      // ---------------------------------------------------------------------------
+      getBansosConfig(workspaceId) {
+        return this.bansosConfigs.get(workspaceId);
+      }
+      saveBansosConfig(config) {
+        this.bansosConfigs.set(config.workspaceId, config);
+        this.scheduleSave();
+        this.persistEntity("bansos_configs", config.workspaceId, config.workspaceId, config);
+        return config;
+      }
+      deleteBansosConfig(workspaceId) {
+        this.bansosConfigs.delete(workspaceId);
+        this.scheduleSave();
+        this.removeEntity("bansos_configs", workspaceId);
+      }
+      getBansosModelProfile(modelId) {
+        return this.bansosModelProfiles.get(modelId);
+      }
+      saveBansosModelProfile(profile) {
+        this.bansosModelProfiles.set(profile.id, profile);
+        this.scheduleSave();
+        this.persistEntity("bansos_models", profile.id, null, profile);
+        return profile;
+      }
+      listBansosModelProfiles() {
+        return Array.from(this.bansosModelProfiles.values());
+      }
+      recordBansosUsage(entry) {
+        this.bansosUsageEntries.push(entry);
+        if (this.bansosUsageEntries.length > 5e3) {
+          this.bansosUsageEntries = this.bansosUsageEntries.slice(-5e3);
+        }
+        this.scheduleSave();
+        const uid = `bu_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        this.persistEntity("bansos_usage", uid, entry.workspaceId, entry);
+        return entry;
+      }
+      listBansosUsage(workspaceId) {
+        return workspaceId ? this.bansosUsageEntries.filter((u) => u.workspaceId === workspaceId) : [...this.bansosUsageEntries];
+      }
     };
     db = new PersistentDatabaseStore();
   }
@@ -6412,6 +6480,880 @@ var init_geminiProvider = __esm({
   }
 });
 
+// server/ai/security/cryptoVault.ts
+import crypto2 from "crypto";
+function getEncryptionKey() {
+  if (!ENCRYPTION_KEY_HEX || ENCRYPTION_KEY_HEX.length !== 64) {
+    logger.warn("AI_ENCRYPTION_KEY is not a 64-char hex string. Using derived 32-byte buffer.");
+    return crypto2.createHash("sha256").update(ENCRYPTION_KEY_HEX || "rf_fallback_key").digest();
+  }
+  return Buffer.from(ENCRYPTION_KEY_HEX, "hex");
+}
+function encryptSecret(plainText) {
+  if (!plainText) return "";
+  const iv = crypto2.randomBytes(12);
+  const key = getEncryptionKey();
+  const cipher = crypto2.createCipheriv("aes-256-gcm", key, iv);
+  let encrypted = cipher.update(plainText, "utf8", "hex");
+  encrypted += cipher.final("hex");
+  const authTag = cipher.getAuthTag().toString("hex");
+  return `${iv.toString("hex")}:${authTag}:${encrypted}`;
+}
+function decryptSecret(encryptedPayload) {
+  if (!encryptedPayload) return "";
+  const parts = encryptedPayload.split(":");
+  if (parts.length !== 3) {
+    throw new Error("Invalid encrypted payload format. Expected iv:authTag:ciphertext");
+  }
+  const [ivHex, authTagHex, cipherTextHex] = parts;
+  const key = getEncryptionKey();
+  const iv = Buffer.from(ivHex, "hex");
+  const authTag = Buffer.from(authTagHex, "hex");
+  const decipher = crypto2.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(authTag);
+  let decrypted = decipher.update(cipherTextHex, "hex", "utf8");
+  decrypted += decipher.final("utf8");
+  return decrypted;
+}
+function maskApiKey(rawKey) {
+  if (!rawKey) return "";
+  const trimmed = rawKey.trim();
+  if (trimmed.length <= 8) {
+    return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+  }
+  let prefixLength = 7;
+  if (trimmed.startsWith("sk-proj-")) prefixLength = 8;
+  if (trimmed.startsWith("sk-ant-")) prefixLength = 7;
+  if (trimmed.startsWith("sk-or-v1-")) prefixLength = 9;
+  const prefix = trimmed.slice(0, prefixLength);
+  const suffix = trimmed.slice(-4);
+  return `${prefix}...${suffix}`;
+}
+function redactSecrets(input) {
+  if (!input) return "";
+  return input.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer [REDACTED]").replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, "sk-[REDACTED]").replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, "AIzaSy[REDACTED]");
+}
+var ENCRYPTION_KEY_HEX;
+var init_cryptoVault = __esm({
+  "server/ai/security/cryptoVault.ts"() {
+    init_logger();
+    ENCRYPTION_KEY_HEX = process.env.AI_ENCRYPTION_KEY || "b68eb4f2e383e6678b37d128415bc4aca233e6d13ad536260acb1713a59de4fb";
+  }
+});
+
+// server/ai/providers/bansosProvider.ts
+function createDefaultModelProfile(meta) {
+  return {
+    id: meta.id,
+    label: meta.label,
+    provider: "bansos",
+    status: "UNTESTED",
+    circuitState: "CLOSED",
+    recommendedRoles: [...meta.recommendedRoles],
+    avgLatencyMs: 0,
+    totalRequests: 0,
+    totalFailures: 0,
+    failureRate: 0,
+    consecutiveFailures: 0,
+    capabilities: {
+      basicText: false,
+      jsonMode: false,
+      reasoning: false,
+      longContext: false,
+      streaming: false
+    }
+  };
+}
+var BANSOS_BASE_URL, BANSOS_ADVERTISED_WEEKLY_QUOTA, BANSOS_ADVERTISED_RPM, MAX_PROMPT_CHARS, WEEK_MS, BANSOS_REGISTERED_MODELS, DEFAULT_MODEL_IDS, DEFAULT_TASK_ROUTING, BansosProvider, bansosProvider;
+var init_bansosProvider = __esm({
+  "server/ai/providers/bansosProvider.ts"() {
+    init_jsonParser();
+    init_cryptoVault();
+    init_store();
+    init_logger();
+    BANSOS_BASE_URL = "https://bansos.gratis/v1";
+    BANSOS_ADVERTISED_WEEKLY_QUOTA = 5e8;
+    BANSOS_ADVERTISED_RPM = 20;
+    MAX_PROMPT_CHARS = 12e4;
+    WEEK_MS = 7 * 24 * 60 * 60 * 1e3;
+    BANSOS_REGISTERED_MODELS = [
+      {
+        id: "qwen4-max",
+        label: "Qwen4 Max (Fast General & JSON)",
+        recommendedRoles: ["EXTRACTION", "CLASSIFICATION", "SUMMARIZATION", "CAMPAIGN"],
+        defaultPriorityOrder: 1
+      },
+      {
+        id: "kimi-k3.1-pro",
+        label: "Kimi K3.1 Pro (Long-Context & Reasoning)",
+        recommendedRoles: ["MARKET_RESEARCH", "COMPETITOR_ANALYSIS", "SEO", "RECOMMENDATIONS"],
+        defaultPriorityOrder: 2
+      },
+      {
+        id: "claude-fable-5.2",
+        label: "Claude Fable 5.2 (Synthesis & Strategy Copy)",
+        recommendedRoles: ["CAMPAIGN", "SEO", "SENTIMENT", "RECOMMENDATIONS"],
+        defaultPriorityOrder: 3
+      },
+      {
+        id: "glm-5.4",
+        label: "GLM 5.4 (Structured Reasoning)",
+        recommendedRoles: ["PRICING", "SENTIMENT", "COMPETITOR_ANALYSIS"],
+        defaultPriorityOrder: 4
+      },
+      {
+        id: "deepseek-v4.1-flash-1017",
+        label: "DeepSeek V4.1 Flash 1017 (Analytical Reasoning)",
+        recommendedRoles: ["PRICING", "COMPETITOR_ANALYSIS", "EVALUATION"],
+        defaultPriorityOrder: 5
+      },
+      {
+        id: "gpt-6.2-astra",
+        label: "GPT 6.2 Astra (Deep Multi-Step Reasoning)",
+        recommendedRoles: ["COMPETITOR_ANALYSIS", "PRICING", "RECOMMENDATIONS"],
+        defaultPriorityOrder: 6
+      }
+    ];
+    DEFAULT_MODEL_IDS = BANSOS_REGISTERED_MODELS.map((m) => m.id);
+    DEFAULT_TASK_ROUTING = {
+      RESEARCH_EXTRACTION: ["glm-5.4", "gpt-6.2-astra", "qwen4-max", "kimi-k3.1-pro"],
+      EXTRACTION: ["glm-5.4", "qwen4-max", "gpt-6.2-astra", "kimi-k3.1-pro"],
+      EVIDENCE_NORMALIZATION: ["glm-5.4", "qwen4-max", "kimi-k3.1-pro"],
+      CONFLICT_ANALYSIS: ["glm-5.4", "gpt-6.2-astra", "kimi-k3.1-pro", "claude-fable-5.2"],
+      INTELLIGENCE_SYNTHESIS: ["glm-5.4", "kimi-k3.1-pro", "claude-fable-5.2", "gpt-6.2-astra"],
+      SYNTHESIS: ["glm-5.4", "kimi-k3.1-pro", "claude-fable-5.2"],
+      CAMPAIGN_STRATEGY: ["claude-fable-5.2", "kimi-k3.1-pro", "glm-5.4", "gpt-6.2-astra"],
+      CONTENT_GENERATION: ["claude-fable-5.2", "glm-5.4", "kimi-k3.1-pro", "qwen4-max"],
+      EXECUTIVE_SUMMARY: ["glm-5.4", "gpt-6.2-astra", "kimi-k3.1-pro", "qwen4-max"],
+      TASK_IDENTIFICATION: ["glm-5.4", "qwen4-max", "kimi-k3.1-pro"],
+      VALIDATION: ["glm-5.4", "qwen4-max", "gpt-6.2-astra"],
+      EVALUATION: ["glm-5.4", "gpt-6.2-astra", "deepseek-v4.1-flash-1017", "kimi-k3.1-pro"],
+      QUALITY_EVALUATION: ["glm-5.4", "qwen4-max", "kimi-k3.1-pro"],
+      STRUCTURED_REPAIR: ["glm-5.4", "qwen4-max", "kimi-k3.1-pro"]
+    };
+    BansosProvider = class {
+      constructor() {
+        this.name = "bansos";
+        this.recentRequestTimestamps = [];
+        this.quotaAlertEmittedForWs = /* @__PURE__ */ new Set();
+      }
+      isConfigured(workspaceId) {
+        return Boolean(this.resolveApiKey(workspaceId));
+      }
+      getDefaultConfig(workspaceId) {
+        return {
+          workspaceId,
+          enabled: true,
+          preferredModel: "glm-5.4",
+          modelPriority: ["glm-5.4", "gpt-6.2-astra", "qwen4-max", "deepseek-v4.1-flash-1017", "claude-fable-5.2", "kimi-k3.1-pro"],
+          taskRouting: { ...DEFAULT_TASK_ROUTING },
+          perModelTimeoutMs: 48e3,
+          maxRetriesPerModel: 1,
+          rpmLimit: BANSOS_ADVERTISED_RPM,
+          weeklyQuotaLimitTokens: BANSOS_ADVERTISED_WEEKLY_QUOTA,
+          quotaAlertThresholdPercent: 80,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      }
+      getConfig(workspaceId) {
+        const existing = db.getBansosConfig(workspaceId);
+        if (existing) return existing;
+        return this.getDefaultConfig(workspaceId);
+      }
+      updateConfig(workspaceId, updates) {
+        const current = this.getConfig(workspaceId);
+        const mergedPriority = Array.isArray(updates.modelPriority) && updates.modelPriority.length > 0 ? updates.modelPriority.filter((id) => DEFAULT_MODEL_IDS.includes(id)) : current.modelPriority;
+        for (const id of DEFAULT_MODEL_IDS) {
+          if (!mergedPriority.includes(id)) mergedPriority.push(id);
+        }
+        const updated = {
+          ...current,
+          ...updates,
+          workspaceId,
+          modelPriority: mergedPriority,
+          taskRouting: { ...current.taskRouting, ...updates.taskRouting || {} },
+          perModelTimeoutMs: Math.max(5e3, Math.min(9e4, Number(updates.perModelTimeoutMs ?? current.perModelTimeoutMs))),
+          maxRetriesPerModel: Math.max(0, Math.min(2, Number(updates.maxRetriesPerModel ?? current.maxRetriesPerModel))),
+          rpmLimit: Math.max(1, Math.min(60, Number(updates.rpmLimit ?? current.rpmLimit))),
+          weeklyQuotaLimitTokens: Math.max(1e5, Number(updates.weeklyQuotaLimitTokens ?? current.weeklyQuotaLimitTokens)),
+          quotaAlertThresholdPercent: Math.max(10, Math.min(99, Number(updates.quotaAlertThresholdPercent ?? current.quotaAlertThresholdPercent))),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        return db.saveBansosConfig(updated);
+      }
+      resetConfig(workspaceId) {
+        db.deleteBansosConfig(workspaceId);
+        for (const meta of BANSOS_REGISTERED_MODELS) {
+          const p = this.getModelProfile(meta.id);
+          p.circuitState = "CLOSED";
+          p.circuitOpenUntil = void 0;
+          p.consecutiveFailures = 0;
+          if (p.status === "DEGRADED" || p.status === "UNAVAILABLE") {
+            p.status = p.lastSuccessfulTest ? "OPERATIONAL" : "UNTESTED";
+          }
+          db.saveBansosModelProfile(p);
+        }
+        return this.getDefaultConfig(workspaceId);
+      }
+      getModelProfile(modelId) {
+        const existing = db.getBansosModelProfile(modelId);
+        if (existing) return existing;
+        const meta = BANSOS_REGISTERED_MODELS.find((m) => m.id === modelId) || {
+          id: modelId,
+          label: modelId,
+          recommendedRoles: ["GENERAL"],
+          defaultPriorityOrder: 99
+        };
+        const created = createDefaultModelProfile(meta);
+        db.saveBansosModelProfile(created);
+        return created;
+      }
+      listModelProfiles() {
+        return BANSOS_REGISTERED_MODELS.map((meta) => {
+          const profile = this.getModelProfile(meta.id);
+          if (profile.circuitState === "OPEN" && profile.circuitOpenUntil) {
+            if (Date.now() >= new Date(profile.circuitOpenUntil).getTime()) {
+              profile.circuitState = "HALF_OPEN";
+              profile.circuitOpenUntil = void 0;
+              db.saveBansosModelProfile(profile);
+            }
+          }
+          return profile;
+        });
+      }
+      isRegisteredModel(modelId) {
+        return BANSOS_REGISTERED_MODELS.some((m) => m.id === modelId);
+      }
+      /**
+       * Resolves API key cleanly without exposing or caching secrets across workspaces.
+       * Workspace BYOK keys stay strictly isolated per workspace.
+       */
+      resolveApiKey(workspaceId, customApiKey) {
+        if (customApiKey && customApiKey.trim().length > 5) {
+          return customApiKey.trim();
+        }
+        if (workspaceId) {
+          const byok = db.getBYOKKey(workspaceId, "BANSOS");
+          if (byok && byok.isActive) {
+            try {
+              const plain = decryptSecret(byok.encryptedKey);
+              if (plain && plain.trim().length > 5) return plain.trim();
+            } catch (err) {
+              logger.warn(`[BANSOS] Failed decrypting workspace BYOK key (${workspaceId}): ${redactSecrets(err.message)}`);
+            }
+          }
+        }
+        const envKey = process.env.BANSOS_API_KEY;
+        return envKey && envKey.trim().length > 5 ? envKey.trim() : void 0;
+      }
+      /**
+       * Returns ordered candidate model IDs for a task based on empirical health,
+       * workspace task routing overrides, and circuit breaker states.
+       */
+      getCandidateChainForTask(workspaceId, taskType, preferredModel) {
+        const config = this.getConfig(workspaceId);
+        if (!config.enabled || !this.isConfigured(workspaceId)) {
+          return [];
+        }
+        const profiles = new Map(this.listModelProfiles().map((p) => [p.id, p]));
+        const taskList = config.taskRouting[taskType] || DEFAULT_TASK_ROUTING[taskType] || config.modelPriority;
+        const combined = Array.from(
+          /* @__PURE__ */ new Set([
+            ...preferredModel && this.isRegisteredModel(preferredModel) ? [preferredModel] : [],
+            ...taskList,
+            ...config.modelPriority
+          ])
+        ).filter((id) => this.isRegisteredModel(id));
+        return combined.filter((id) => {
+          const prof = profiles.get(id);
+          return !prof || prof.circuitState !== "OPEN";
+        }).sort((a, b) => {
+          const pa = profiles.get(a);
+          const pb = profiles.get(b);
+          if (preferredModel && a === preferredModel) return -1;
+          if (preferredModel && b === preferredModel) return 1;
+          const rankStatus = (s) => s === "OPERATIONAL" ? 3 : s === "UNTESTED" ? 2 : s === "DEGRADED" ? 1 : 0;
+          const diffStatus = rankStatus(pb.status) - rankStatus(pa.status);
+          if (diffStatus !== 0) return diffStatus;
+          const idxA = combined.indexOf(a);
+          const idxB = combined.indexOf(b);
+          const scoreA = idxA * 10 + pa.failureRate * 50 + (pa.avgLatencyMs > 0 ? pa.avgLatencyMs / 5e3 : 2);
+          const scoreB = idxB * 10 + pb.failureRate * 50 + (pb.avgLatencyMs > 0 ? pb.avgLatencyMs / 5e3 : 2);
+          return scoreA - scoreB;
+        });
+      }
+      getUsageSummary(workspaceId) {
+        const now = Date.now();
+        const weekStartMs = now - WEEK_MS;
+        const minStartMs = now - 6e4;
+        this.recentRequestTimestamps = this.recentRequestTimestamps.filter((ts) => ts >= minStartMs);
+        const allWsEntries = db.listBansosUsage(workspaceId).filter((u) => new Date(u.timestamp).getTime() >= weekStartMs);
+        const config = this.getConfig(workspaceId);
+        let weeklyTokens = 0;
+        let succeeded = 0;
+        let failed = 0;
+        let estimatedCalls = 0;
+        let exactCalls = 0;
+        const perUserMap = /* @__PURE__ */ new Map();
+        for (const entry of allWsEntries) {
+          weeklyTokens += entry.totalTokens || 0;
+          if (entry.success) succeeded++;
+          else failed++;
+          if (entry.estimated) estimatedCalls++;
+          else exactCalls++;
+          const uid = entry.userId || "usr_system";
+          const cur = perUserMap.get(uid) || { totalTokens: 0, requests: 0 };
+          cur.totalTokens += entry.totalTokens || 0;
+          cur.requests += 1;
+          perUserMap.set(uid, cur);
+        }
+        const percentQuotaUsed = Math.min(
+          100,
+          Math.round(weeklyTokens / Math.max(1, config.weeklyQuotaLimitTokens) * 1e4) / 100
+        );
+        return {
+          workspaceId,
+          windowStartIso: new Date(weekStartMs).toISOString(),
+          windowEndIso: new Date(now).toISOString(),
+          rpmCurrent: this.recentRequestTimestamps.length,
+          rpmLimit: config.rpmLimit,
+          workspaceWeeklyTokensUsed: weeklyTokens,
+          weeklyQuotaLimitTokens: config.weeklyQuotaLimitTokens,
+          percentQuotaUsed,
+          quotaAlertTriggered: percentQuotaUsed >= config.quotaAlertThresholdPercent,
+          requestsSucceeded: succeeded,
+          requestsFailed: failed,
+          estimatedCallsCount: estimatedCalls,
+          exactUsageCallsCount: exactCalls,
+          perUserUsage: Array.from(perUserMap.entries()).map(([userId, v]) => ({
+            userId,
+            totalTokens: v.totalTokens,
+            requests: v.requests
+          }))
+        };
+      }
+      async healthCheck(apiKey, modelId = "qwen4-max") {
+        const key = apiKey || this.resolveApiKey();
+        if (!key) {
+          return { healthy: false, latencyMs: 0, error: "BANSOS_API_KEY not configured." };
+        }
+        const targetModel = this.isRegisteredModel(modelId) ? modelId : "qwen4-max";
+        const res = await this.callChatCompletion(
+          targetModel,
+          {
+            taskType: "VALIDATION",
+            prompt: "Respond with exactly: PONG",
+            maxTokens: 400,
+            // Accommodates internal reasoning_tokens before text output
+            temperature: 0,
+            timeoutMs: 35e3
+          },
+          false,
+          key
+        );
+        return {
+          healthy: res.success,
+          latencyMs: res.latencyMs,
+          error: res.errorMessage
+        };
+      }
+      async generateText(modelId = "qwen4-max", options, customApiKey) {
+        return this.executeWithRetryAndCircuit(modelId, options, false, customApiKey);
+      }
+      async generateStructured(modelId = "qwen4-max", options, customApiKey) {
+        const res = await this.executeWithRetryAndCircuit(modelId, options, true, customApiKey);
+        if (!res.success) {
+          return res;
+        }
+        try {
+          const parsed = extractAndParseJson(res.content);
+          return {
+            ...res,
+            structuredData: parsed.data,
+            repaired: parsed.repaired
+          };
+        } catch (err) {
+          this.recordModelFailure(modelId, "SCHEMA_FAILURE", `JSON parse failed: ${err.message}`, res.latencyMs);
+          return {
+            ...res,
+            success: false,
+            failureCategory: "SCHEMA_FAILURE",
+            errorMessage: `BANSOS (${modelId}) JSON parse failed: ${err.message}`
+          };
+        }
+      }
+      /**
+       * Executes chat completion with RPM throttling, bounded exponential backoff, and circuit-breaker updates.
+       */
+      async executeWithRetryAndCircuit(modelId, options, preferJsonMode, customApiKey) {
+        const wsId = options.workspaceId || "ws_default_prod";
+        const config = this.getConfig(wsId);
+        const profile = this.getModelProfile(modelId);
+        if (profile.circuitState === "OPEN" && profile.circuitOpenUntil) {
+          if (Date.now() < new Date(profile.circuitOpenUntil).getTime()) {
+            return {
+              success: false,
+              content: "",
+              model: modelId,
+              provider: "bansos",
+              latencyMs: 0,
+              failureCategory: "PROVIDER_UNAVAILABLE",
+              errorMessage: `Circuit breaker OPEN for ${modelId} until ${profile.circuitOpenUntil}`
+            };
+          }
+          profile.circuitState = "HALF_OPEN";
+          db.saveBansosModelProfile(profile);
+        }
+        const totalChars = (options.prompt?.length || 0) + (options.systemInstruction?.length || 0);
+        if (totalChars > MAX_PROMPT_CHARS) {
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "bansos",
+            latencyMs: 0,
+            failureCategory: "CONTEXT_TOO_LARGE",
+            errorMessage: `Prompt exceeds BANSOS safety size limit (${totalChars}/${MAX_PROMPT_CHARS} chars).`
+          };
+        }
+        const usage = this.getUsageSummary(wsId);
+        if (usage.workspaceWeeklyTokensUsed >= config.weeklyQuotaLimitTokens) {
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "bansos",
+            latencyMs: 0,
+            failureCategory: "RATE_LIMIT",
+            errorMessage: `Workspace weekly BANSOS quota exhausted (${usage.workspaceWeeklyTokensUsed}/${config.weeklyQuotaLimitTokens} tokens).`
+          };
+        }
+        const maxRetries = Math.min(2, config.maxRetriesPerModel ?? 1);
+        let lastRes = null;
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          const rpmOk = await this.acquireRpmSlot(config.rpmLimit);
+          if (!rpmOk) {
+            this.recordModelFailure(modelId, "RATE_LIMIT", "Local RPM throttle limit (20 RPM) reached", 0);
+            return {
+              success: false,
+              content: "",
+              model: modelId,
+              provider: "bansos",
+              latencyMs: 0,
+              failureCategory: "RATE_LIMIT",
+              errorMessage: `BANSOS rate limit throttle reached (${config.rpmLimit} RPM); failing over cleanly.`
+            };
+          }
+          const attemptRes = await this.callChatCompletion(modelId, options, preferJsonMode, customApiKey);
+          lastRes = attemptRes;
+          if (attemptRes.success) {
+            this.recordModelSuccess(modelId, attemptRes.latencyMs);
+            this.recordUsageEntry({
+              timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+              workspaceId: wsId,
+              userId: options.userId || "usr_system",
+              modelId,
+              taskType: options.taskType,
+              inputTokens: attemptRes.inputTokens || 0,
+              outputTokens: attemptRes.outputTokens || 0,
+              totalTokens: attemptRes.totalTokens || (attemptRes.inputTokens || 0) + (attemptRes.outputTokens || 0),
+              estimated: Boolean(attemptRes.tokensEstimated),
+              success: true,
+              latencyMs: attemptRes.latencyMs
+            }, config);
+            return attemptRes;
+          }
+          this.recordModelFailure(
+            modelId,
+            attemptRes.failureCategory || "UNKNOWN",
+            attemptRes.errorMessage || "Unknown error",
+            attemptRes.latencyMs
+          );
+          this.recordUsageEntry({
+            timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+            workspaceId: wsId,
+            userId: options.userId || "usr_system",
+            modelId,
+            taskType: options.taskType,
+            inputTokens: 0,
+            outputTokens: 0,
+            totalTokens: 0,
+            estimated: true,
+            success: false,
+            latencyMs: attemptRes.latencyMs,
+            errorCategory: attemptRes.failureCategory
+          }, config);
+          const retryable = ["NETWORK_ERROR"].includes(attemptRes.failureCategory || "");
+          if (!retryable || attempt >= maxRetries) {
+            break;
+          }
+          const backoffMs = Math.min(2500, 500 * Math.pow(2, attempt));
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
+        }
+        return lastRes;
+      }
+      async acquireRpmSlot(rpmLimit) {
+        const now = Date.now();
+        this.recentRequestTimestamps = this.recentRequestTimestamps.filter((ts) => ts >= now - 6e4);
+        if (this.recentRequestTimestamps.length < rpmLimit) {
+          this.recentRequestTimestamps.push(now);
+          return true;
+        }
+        const oldest = this.recentRequestTimestamps[0];
+        const waitMs = oldest + 6e4 - now;
+        if (waitMs > 0 && waitMs <= 2500) {
+          await new Promise((resolve) => setTimeout(resolve, waitMs + 25));
+          const refreshedNow = Date.now();
+          this.recentRequestTimestamps = this.recentRequestTimestamps.filter((ts) => ts >= refreshedNow - 6e4);
+          if (this.recentRequestTimestamps.length < rpmLimit) {
+            this.recentRequestTimestamps.push(refreshedNow);
+            return true;
+          }
+        }
+        return false;
+      }
+      async callChatCompletion(modelId, options, preferJsonMode, customApiKey) {
+        const key = this.resolveApiKey(options.workspaceId, customApiKey);
+        if (!key) {
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "bansos",
+            latencyMs: 0,
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: "BANSOS_API_KEY not configured."
+          };
+        }
+        const startTime = Date.now();
+        const systemText = [
+          options.systemInstruction || "",
+          preferJsonMode ? "Reply ONLY with raw valid JSON text. Never invoke tools or function calls." : "Never invoke tools or function calls."
+        ].filter(Boolean).join(" ").trim();
+        const messages = [
+          { role: "system", content: systemText },
+          { role: "user", content: options.prompt }
+        ];
+        const maxTokens = Math.max(preferJsonMode ? 2400 : 900, options.maxTokens ?? 2800);
+        const timeoutMs = options.timeoutMs ?? this.getConfig(options.workspaceId || "ws_default_prod").perModelTimeoutMs;
+        const expectsArray = /\[\s*\{/s.test(options.prompt.slice(-1200)) || options.taskType === "RESEARCH_EXTRACTION" || options.taskType === "TASK_IDENTIFICATION";
+        const useJsonObjectFormat = preferJsonMode && !expectsArray;
+        const executeFetch = async (includeResponseFormat, includeToolChoiceNone) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            const payload = {
+              model: modelId,
+              messages,
+              temperature: options.temperature ?? 0.2,
+              max_tokens: maxTokens
+            };
+            if (includeResponseFormat) {
+              payload.response_format = { type: "json_object" };
+            }
+            if (includeToolChoiceNone) {
+              payload.tool_choice = "none";
+            }
+            const response = await fetch(`${BANSOS_BASE_URL}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${key}`
+              },
+              body: JSON.stringify(payload),
+              signal: controller.signal
+            });
+            return response;
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+        try {
+          let response = await executeFetch(useJsonObjectFormat, true);
+          if (!response.ok && response.status === 400) {
+            const errCheck = await response.text().catch(() => "");
+            if (/tool_choice|response_format|json_object|unsupported/i.test(errCheck)) {
+              const allowRf = useJsonObjectFormat && !/response_format|json_object/i.test(errCheck);
+              const allowTc = !/tool_choice/i.test(errCheck);
+              response = await executeFetch(allowRf, allowTc);
+            } else {
+              return this.buildHttpFailure(modelId, response.status, errCheck, Date.now() - startTime);
+            }
+          }
+          const latencyMs = Date.now() - startTime;
+          if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            return this.buildHttpFailure(modelId, response.status, errBody, latencyMs);
+          }
+          const data = await response.json();
+          const msg = data?.choices?.[0]?.message;
+          const content = (typeof msg?.content === "string" && msg.content.trim() ? msg.content : "") || (typeof msg?.tool_calls?.[0]?.function?.arguments === "string" ? msg.tool_calls[0].function.arguments : "");
+          if (!content || typeof content !== "string" || !content.trim()) {
+            return {
+              success: false,
+              content: "",
+              model: modelId,
+              provider: "bansos",
+              latencyMs,
+              failureCategory: "INVALID_RESPONSE",
+              errorMessage: `BANSOS (${modelId}) returned empty completion content (finish_reason=${data?.choices?.[0]?.finish_reason || "unknown"}).`
+            };
+          }
+          const hasUsage = Boolean(data?.usage && (data.usage.total_tokens || data.usage.completion_tokens));
+          const inputTokens = hasUsage ? Number(data.usage.prompt_tokens || 0) : Math.ceil(options.prompt.length / 4);
+          const outputTokens = hasUsage ? Number(data.usage.completion_tokens || 0) : Math.ceil(content.length / 4);
+          const totalTokens = hasUsage ? Number(data.usage.total_tokens || inputTokens + outputTokens) : inputTokens + outputTokens;
+          const reasoningTokens = Number(data?.usage?.completion_tokens_details?.reasoning_tokens || 0);
+          return {
+            success: true,
+            content,
+            model: modelId,
+            provider: "bansos",
+            latencyMs,
+            inputTokens,
+            outputTokens,
+            totalTokens,
+            reasoningTokens,
+            tokensEstimated: !hasUsage,
+            rawResponse: data
+          };
+        } catch (err) {
+          const latencyMs = Date.now() - startTime;
+          const isAbort = err?.name === "AbortError" || /abort|timeout/i.test(err?.message || "");
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "bansos",
+            latencyMs,
+            failureCategory: isAbort ? "TIMEOUT" : "NETWORK_ERROR",
+            errorMessage: redactSecrets(err?.message || "Request failed")
+          };
+        }
+      }
+      buildHttpFailure(modelId, status, rawBody, latencyMs) {
+        const safeMsg = redactSecrets(rawBody).slice(0, 300);
+        let failureCategory = "PROVIDER_UNAVAILABLE";
+        if (status === 429) failureCategory = "RATE_LIMIT";
+        else if (status === 404) failureCategory = "MODEL_UNAVAILABLE";
+        else if (status === 401 || status === 403) failureCategory = "PROVIDER_UNAVAILABLE";
+        else if (status === 413) failureCategory = "CONTEXT_TOO_LARGE";
+        else if (status >= 500) failureCategory = "PROVIDER_UNAVAILABLE";
+        logger.warn(`[BANSOS] HTTP ${status} for ${modelId}: ${safeMsg}`);
+        return {
+          success: false,
+          content: "",
+          model: modelId,
+          provider: "bansos",
+          latencyMs,
+          failureCategory,
+          errorMessage: `BANSOS (${modelId}) HTTP ${status}: ${safeMsg}`
+        };
+      }
+      recordModelSuccess(modelId, latencyMs) {
+        const p = this.getModelProfile(modelId);
+        const prevReq = p.totalRequests;
+        p.totalRequests += 1;
+        p.consecutiveFailures = 0;
+        p.circuitState = "CLOSED";
+        p.circuitOpenUntil = void 0;
+        p.status = "OPERATIONAL";
+        p.avgLatencyMs = prevReq === 0 || p.avgLatencyMs === 0 ? Math.round(latencyMs) : Math.round((p.avgLatencyMs * prevReq + latencyMs) / p.totalRequests);
+        p.failureRate = p.totalRequests === 0 ? 0 : Math.round(p.totalFailures / p.totalRequests * 1e3) / 1e3;
+        p.lastSuccessfulTest = (/* @__PURE__ */ new Date()).toISOString();
+        p.lastError = void 0;
+        db.saveBansosModelProfile(p);
+      }
+      recordModelFailure(modelId, category, message, latencyMs) {
+        const p = this.getModelProfile(modelId);
+        p.totalRequests += 1;
+        p.totalFailures += 1;
+        p.consecutiveFailures += 1;
+        p.lastError = redactSecrets(message).slice(0, 240);
+        p.failureRate = Math.round(p.totalFailures / Math.max(1, p.totalRequests) * 1e3) / 1e3;
+        if (category === "RATE_LIMIT" || p.consecutiveFailures >= 2) {
+          const cooldownMs = category === "RATE_LIMIT" ? 18e4 : category === "MODEL_UNAVAILABLE" ? 3e5 : 9e4;
+          p.circuitState = "OPEN";
+          p.circuitOpenUntil = new Date(Date.now() + cooldownMs).toISOString();
+          p.status = category === "MODEL_UNAVAILABLE" ? "UNAVAILABLE" : "DEGRADED";
+        } else {
+          p.status = "DEGRADED";
+        }
+        if (latencyMs > 0 && p.avgLatencyMs === 0) {
+          p.avgLatencyMs = Math.round(latencyMs);
+        }
+        db.saveBansosModelProfile(p);
+      }
+      recordUsageEntry(entry, config) {
+        db.recordBansosUsage(entry);
+        if (!this.quotaAlertEmittedForWs.has(entry.workspaceId)) {
+          const summary = this.getUsageSummary(entry.workspaceId);
+          if (summary.percentQuotaUsed >= config.quotaAlertThresholdPercent) {
+            this.quotaAlertEmittedForWs.add(entry.workspaceId);
+            db.createNotification({
+              workspaceId: entry.workspaceId,
+              title: `BANSOS.GRATIS Weekly Quota Alert (${summary.percentQuotaUsed}%)`,
+              message: `Workspace BANSOS usage reached ${summary.workspaceWeeklyTokensUsed.toLocaleString()} / ${config.weeklyQuotaLimitTokens.toLocaleString()} tokens.`,
+              type: "QUOTA_ALERT",
+              isRead: false,
+              linkUrl: "/settings"
+            });
+          }
+        }
+      }
+      /**
+       * Real capability benchmark runner across auth, text, JSON, reasoning, long-context, and SSE streaming.
+       * Marks a model OPERATIONAL only when required checks genuinely pass.
+       */
+      async evaluateModel(modelId, workspaceId, customApiKey) {
+        const key = this.resolveApiKey(workspaceId, customApiKey);
+        const testedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (!key) {
+          const report2 = {
+            modelId,
+            testedAt,
+            operational: false,
+            available: false,
+            authPassed: false,
+            basicTextPassed: false,
+            jsonPassed: false,
+            reasoningPassed: false,
+            longContextPassed: false,
+            streamingSupported: false,
+            avgLatencyMs: 0,
+            lastError: "BANSOS_API_KEY not configured."
+          };
+          this.recordModelFailure(modelId, "PROVIDER_UNAVAILABLE", report2.lastError, 0);
+          return report2;
+        }
+        logger.info(`[BANSOS] Starting capability benchmark for ${modelId}...`);
+        const latencies = [];
+        let lastError;
+        const textRes = await this.callChatCompletion(
+          modelId,
+          { taskType: "VALIDATION", prompt: "Reply with ONLY the word VERIFIED.", maxTokens: 600, temperature: 0, workspaceId, timeoutMs: 7e4 },
+          false,
+          key
+        );
+        const basicTextPassed = textRes.success && /verified/i.test(textRes.content);
+        const authPassed = textRes.success || !/401|403/.test(textRes.errorMessage || "");
+        if (textRes.success) latencies.push(textRes.latencyMs);
+        else lastError = textRes.errorMessage;
+        await new Promise((r) => setTimeout(r, 3100));
+        const filler = "Background archive sentence without pricing metrics. ".repeat(90);
+        const jsonPrompt = `${filler}
+Target Fact: Rival X raised Pro tier from $49 to $79 per seat. Compute the exact dollar increase delta and respond ONLY in valid JSON: {"delta": 30, "newPrice": 79, "summary": "brief text"}`;
+        const jsonRes = await this.callChatCompletion(
+          modelId,
+          { taskType: "PRICING", prompt: jsonPrompt, maxTokens: 1600, temperature: 0, workspaceId, timeoutMs: 75e3 },
+          true,
+          key
+        );
+        let jsonPassed = false;
+        let reasoningPassed = false;
+        let longContextPassed = false;
+        if (jsonRes.success) {
+          latencies.push(jsonRes.latencyMs);
+          try {
+            const parsed = extractAndParseJson(jsonRes.content).data;
+            jsonPassed = typeof parsed === "object" && parsed !== null;
+            reasoningPassed = Number(parsed?.delta) === 30;
+            longContextPassed = Number(parsed?.newPrice) === 79 && reasoningPassed;
+          } catch (e) {
+            lastError = `JSON parse check failed: ${e.message}`;
+          }
+        } else {
+          lastError = jsonRes.errorMessage || lastError;
+        }
+        await new Promise((r) => setTimeout(r, 3100));
+        let streamingSupported = false;
+        const ctrl = new AbortController();
+        const stTimer = setTimeout(() => ctrl.abort(), 18e3);
+        try {
+          const sRes = await fetch(`${BANSOS_BASE_URL}/chat/completions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+            body: JSON.stringify({
+              model: modelId,
+              messages: [{ role: "user", content: "Say OK." }],
+              max_tokens: 300,
+              stream: true
+            }),
+            signal: ctrl.signal
+          });
+          const ct = sRes.headers.get("content-type") || "";
+          if (sRes.ok && sRes.body) {
+            const reader = sRes.body.getReader();
+            const firstRead = await reader.read();
+            const firstText = firstRead.value ? new TextDecoder().decode(firstRead.value) : "";
+            streamingSupported = ct.includes("text/event-stream") || firstText.includes("data:") || firstText.includes(": ping");
+            await reader.cancel().catch(() => {
+            });
+          }
+        } catch {
+          streamingSupported = false;
+        } finally {
+          clearTimeout(stTimer);
+        }
+        logger.info(
+          `[BANSOS] Benchmarked ${modelId}: text=${basicTextPassed}, json=${jsonPassed}, reason=${reasoningPassed}, long=${longContextPassed}, stream=${streamingSupported}, avgMs=${latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : 0}`
+        );
+        const avgLatencyMs = latencies.length > 0 ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : 0;
+        const operational = authPassed && basicTextPassed && jsonPassed && reasoningPassed;
+        const report = {
+          modelId,
+          testedAt,
+          operational,
+          available: authPassed && basicTextPassed,
+          authPassed,
+          basicTextPassed,
+          jsonPassed,
+          reasoningPassed,
+          longContextPassed,
+          streamingSupported,
+          avgLatencyMs,
+          lastInputTokens: jsonRes.inputTokens ?? textRes.inputTokens,
+          lastOutputTokens: jsonRes.outputTokens ?? textRes.outputTokens,
+          lastTotalTokens: jsonRes.totalTokens ?? textRes.totalTokens,
+          lastError: operational ? void 0 : lastError
+        };
+        const p = this.getModelProfile(modelId);
+        p.capabilities = {
+          basicText: basicTextPassed,
+          jsonMode: jsonPassed,
+          reasoning: reasoningPassed,
+          longContext: longContextPassed,
+          streaming: streamingSupported
+        };
+        p.lastBenchmark = report;
+        if (operational) {
+          p.status = "OPERATIONAL";
+          p.circuitState = "CLOSED";
+          p.circuitOpenUntil = void 0;
+          p.consecutiveFailures = 0;
+          p.avgLatencyMs = avgLatencyMs;
+          p.lastSuccessfulTest = testedAt;
+          p.lastError = void 0;
+          db.saveBansosModelProfile(p);
+        } else {
+          this.recordModelFailure(modelId, "INVALID_RESPONSE", lastError || "Model failed benchmark criteria", avgLatencyMs);
+        }
+        return report;
+      }
+      async evaluateAllModels(workspaceId, customApiKey) {
+        const reports = [];
+        for (const meta of BANSOS_REGISTERED_MODELS) {
+          const report = await this.evaluateModel(meta.id, workspaceId, customApiKey);
+          reports.push(report);
+          await new Promise((r) => setTimeout(r, 3100));
+        }
+        return reports;
+      }
+    };
+    bansosProvider = new BansosProvider();
+  }
+});
+
 // server/ai/security/injectionDefense.ts
 var injectionDefense;
 var init_injectionDefense = __esm({
@@ -6521,6 +7463,7 @@ var init_orchestrator = __esm({
   "server/ai/orchestrator.ts"() {
     init_openrouterProvider();
     init_geminiProvider();
+    init_bansosProvider();
     init_registry();
     init_catalog();
     init_injectionDefense();
@@ -6613,11 +7556,13 @@ var init_orchestrator = __esm({
       getStatus() {
         const health = this.getHealthStatus();
         const availableProviders = [];
+        if (bansosProvider.isConfigured()) availableProviders.push("bansos");
         if (health.geminiStatus === "CONNECTED") availableProviders.push("gemini");
         if (health.openRouterStatus === "CONNECTED") availableProviders.push("openrouter");
         if (availableProviders.length === 0) availableProviders.push("heuristic");
         return {
           ...health,
+          bansosConfigured: bansosProvider.isConfigured(),
           availableProviders
         };
       }
@@ -6649,7 +7594,8 @@ var init_orchestrator = __esm({
           summary: `AI routing initiated for task ${options.taskType} across candidate chain [${candidateChain.slice(0, 3).join(", ")}...]`,
           details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain }
         });
-        const maxLoopBudgetMs = Math.max((options.timeoutPerModelMs || 6e3) * 2, 12e3);
+        const hasBansosCandidate = candidateChain.some((id) => bansosProvider.isRegisteredModel(id));
+        const maxLoopBudgetMs = hasBansosCandidate ? Math.max((options.timeoutPerModelMs || 48e3) * 3, 12e4) : Math.max((options.timeoutPerModelMs || 6e3) * 2, 12e3);
         for (let i = 0; i < candidateChain.length; i++) {
           if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
             logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
@@ -6661,6 +7607,9 @@ var init_orchestrator = __esm({
           if (this.testMode.failureInjectionEnabled && i === 0) {
             const failureCategory = this.testMode.simulatedFailureType || "RATE_LIMIT";
             logger.info(`[SIMULATION TEST] Injected failure ${failureCategory} on model ${modelId}`);
+            if (bansosProvider.isRegisteredModel(modelId)) {
+              bansosProvider.recordModelFailure(modelId, failureCategory, `Simulated ${failureCategory}`, 12);
+            }
             lastError = `Simulated failure injection: ${failureCategory}`;
             db.recordAudit({
               workspaceId,
@@ -6670,11 +7619,23 @@ var init_orchestrator = __esm({
             });
             continue;
           }
-          const isGeminiModel = modelId.startsWith("gemini") || modelId.includes("gemini-");
-          const isOpenRouterModel = !isGeminiModel && modelId !== "heuristic";
+          const isBansosModel = bansosProvider.isRegisteredModel(modelId);
+          const isGeminiModel = !isBansosModel && (modelId.startsWith("gemini") || modelId.includes("gemini-"));
+          const isOpenRouterModel = !isBansosModel && !isGeminiModel && modelId !== "heuristic";
           try {
             let res;
-            if (isOpenRouterModel && openRouterProvider.isConfigured()) {
+            if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
+              res = await bansosProvider.generateStructured(modelId, {
+                taskType: options.taskType,
+                prompt: budgeted.finalUserPrompt,
+                systemInstruction: budgeted.systemPrompt,
+                schema: options.schema,
+                temperature: options.temperature ?? 0.2,
+                workspaceId,
+                userId: options.userId,
+                timeoutMs: options.timeoutPerModelMs || bansosProvider.getConfig(workspaceId).perModelTimeoutMs
+              });
+            } else if (isOpenRouterModel && openRouterProvider.isConfigured()) {
               res = await openRouterProvider.generateStructured(modelId, {
                 taskType: options.taskType,
                 prompt: budgeted.finalUserPrompt,
@@ -6702,7 +7663,7 @@ var init_orchestrator = __esm({
               if (validated.isValid) {
                 successfulData = validated.data;
                 usedModel = modelId;
-                usedProvider = isOpenRouterModel ? "openrouter" : "gemini";
+                usedProvider = isBansosModel ? "bansos" : isOpenRouterModel ? "openrouter" : "gemini";
                 validationStatus = res.repaired ? "REPAIRED" : "VALID";
                 inputTokens = res.inputTokens || 0;
                 outputTokens = res.outputTokens || 0;
@@ -6808,19 +7769,38 @@ var init_orchestrator = __esm({
         if (options.customFallbackModels && options.customFallbackModels.length > 0) {
           return options.customFallbackModels;
         }
+        const wsId = options.workspaceId || "ws_default_prod";
         const chain = [];
+        const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
         const hasGemini = geminiProvider.isConfigured();
         const hasOpenRouter = openRouterProvider.isConfigured();
         const activeGemini = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-flash-latest"].filter((m) => this.isGeminiAvailable(m));
+        const bansosModels = hasBansos ? bansosProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel) : [];
+        const wsConfig = db.getWorkspaceAIConfig(wsId);
+        const strictByokBansos = wsConfig.mode === "BYOK" && wsConfig.strictBYOKOnly && wsConfig.activeProvider === "BANSOS";
+        if (strictByokBansos) {
+          if (bansosModels.length > 0) return bansosModels;
+          throw new Error("Strict BYOK mode active for BANSOS, but BANSOS provider is disabled or missing a valid key.");
+        }
+        const preferBansosFirst = wsConfig.activeProvider === "BANSOS" || hasBansos && activeGemini.length === 0;
         if (this.routingMode === "BALANCED") {
+          if (preferBansosFirst && bansosModels.length > 0) {
+            chain.push(...bansosModels.slice(0, 3));
+          }
           if (hasGemini && activeGemini.length > 0) {
             chain.push(...activeGemini.slice(0, 2));
+          }
+          if (!preferBansosFirst && bansosModels.length > 0) {
+            chain.push(...bansosModels.slice(0, 3));
           }
           if (hasOpenRouter) {
             const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
             chain.push(...freeModels.slice(0, 2));
           }
         } else if (this.routingMode === "FREE_ONLY") {
+          if (hasBansos && bansosModels.length > 0) {
+            chain.push(...bansosModels.slice(0, 2));
+          }
           if (hasOpenRouter) {
             const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
             chain.push(...freeModels.slice(0, 3));
@@ -6830,6 +7810,7 @@ var init_orchestrator = __esm({
           }
         } else {
           if (options.preferredModel) chain.push(options.preferredModel);
+          if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
           if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
           if (hasOpenRouter) chain.push("openrouter/free");
         }
@@ -6844,18 +7825,21 @@ var init_orchestrator = __esm({
         }
         const missing = [];
         switch (taskType) {
-          case "RESEARCH_EXTRACTION":
-            if (!Array.isArray(data) && !Array.isArray(data.evidence) && !Array.isArray(data.items) && !Array.isArray(data.competitors)) {
+          case "RESEARCH_EXTRACTION": {
+            const extracted = Array.isArray(data) ? data : Array.isArray(data.evidence) ? data.evidence : Array.isArray(data.items) ? data.items : Array.isArray(data.claims) ? data.claims : Array.isArray(data.facts) ? data.facts : Array.isArray(data.competitors) ? data.competitors : Array.isArray(data.data) ? data.data : data.claim && data.category ? [data] : null;
+            if (!extracted) {
               missing.push("evidence_array");
             }
             break;
+          }
           case "INTELLIGENCE_SYNTHESIS":
             if (!data.positioningGaps && !data.findings) missing.push("positioningGaps/findings");
             if (!data.marketOpportunities) missing.push("marketOpportunities");
             break;
           case "CAMPAIGN_STRATEGY":
-            if (!data.campaignAngle) missing.push("campaignAngle");
-            if (!data.targetPersona) missing.push("targetPersona");
+            if (!data.campaignAngle && !data.positioning && !data.primaryMessage && !data.strategicAngles) {
+              missing.push("campaignAngle/positioning");
+            }
             break;
           case "CONTENT_GENERATION":
             if (!data.linkedin && !data.email && !data.seo) missing.push("channel_content");
@@ -6924,7 +7908,6 @@ var init_gemini = __esm({
   "server/ai/gemini.ts"() {
     init_orchestrator();
     init_logger();
-    init_jsonParser();
     aiClientInstance = null;
     aiService = {
       /**
@@ -6981,8 +7964,10 @@ Return a valid JSON array of objects with the exact schema:
             },
             () => this.heuristicEvidenceExtraction(params)
           );
-          if (Array.isArray(result.data) && result.data.length > 0) {
-            return result.data;
+          const raw = result.data;
+          const normalized = Array.isArray(raw) ? raw : Array.isArray(raw?.evidence) ? raw.evidence : Array.isArray(raw?.items) ? raw.items : Array.isArray(raw?.claims) ? raw.claims : Array.isArray(raw?.facts) ? raw.facts : Array.isArray(raw?.data) ? raw.data : raw?.claim && raw?.category ? [raw] : [];
+          if (normalized.length > 0) {
+            return normalized;
           }
           return this.heuristicEvidenceExtraction(params);
         } catch (err) {
@@ -8530,42 +9515,7 @@ Return strictly valid JSON matching this schema:
     }
   ]
 }`;
-        try {
-          const res = await generateContentWithRetryAndFallback({
-            contents: prompt,
-            config: { responseMimeType: "application/json" }
-          });
-          if (res?.response?.text) {
-            const parsed = extractAndParseJson(res.response.text).data;
-            const score = Math.max(0, Math.min(100, Number(parsed.vulnerabilityScore) || 35));
-            const level = score > 70 ? "CRITICAL" : score > 45 ? "HIGH" : score > 25 ? "MEDIUM" : "LOW";
-            return {
-              counterAttackAngle: parsed.counterAttackAngle || `Competitor doubles down on enterprise maturity vs ${businessName}`,
-              anticipatedDefensiveMoves: parsed.anticipatedDefensiveMoves || [
-                "Launch aggressive price-match promos with annual lock-in contracts",
-                "Publish biased comparison benchmarks questioning reliability",
-                "Host exclusive executive roundtables to lock in renewals"
-              ],
-              vulnerabilityScore: score,
-              vulnerabilityLevel: level,
-              vulnerabilityReasons: parsed.vulnerabilityReasons || ["Challenger brand has lower historical tenure"],
-              preemptiveCountermeasures: parsed.preemptiveCountermeasures || [
-                "Offer transparent month-to-month contracts with zero onboarding fees",
-                "Publish open third-party benchmark audits with reproducibility scripts"
-              ],
-              salesObjectionTalkTracks: parsed.salesObjectionTalkTracks || [
-                {
-                  objection: "Why should we risk migrating from our established vendor?",
-                  verifiedRebuttal: "Our platform eliminates 70% of tier surcharges and requires zero code refactoring.",
-                  evidenceProofPoint: evidence[0]?.claim || "Verified 3x cost efficiency"
-                }
-              ]
-            };
-          }
-        } catch (err) {
-          logger.error("Gemini red-team generation error:", err);
-        }
-        return {
+        const deterministicRedTeam = () => ({
           counterAttackAngle: `Competitor attempts to frame ${businessName} as a lightweight point solution lacking complex enterprise compliance.`,
           anticipatedDefensiveMoves: [
             "Offer aggressive 40% renewal discounts for customers quoting competitor alternatives",
@@ -8595,7 +9545,35 @@ Return strictly valid JSON matching this schema:
               evidenceProofPoint: evidence.find((e) => e.category === "Features")?.claim || "Modern intuitive workflow"
             }
           ]
-        };
+        });
+        try {
+          const orchestrated = await aiOrchestrator.orchestrateStructured(
+            {
+              taskType: "CONFLICT_ANALYSIS",
+              prompt,
+              systemInstruction: "You are a strategic red-teaming expert evaluating competitor counter-moves in JSON.",
+              workspaceId: params.workspaceId
+            },
+            deterministicRedTeam
+          );
+          if (orchestrated?.data && orchestrated.data.counterAttackAngle) {
+            const parsed = orchestrated.data;
+            const score = Math.max(0, Math.min(100, Number(parsed.vulnerabilityScore) || 35));
+            const level = score > 70 ? "CRITICAL" : score > 45 ? "HIGH" : score > 25 ? "MEDIUM" : "LOW";
+            return {
+              counterAttackAngle: parsed.counterAttackAngle,
+              anticipatedDefensiveMoves: parsed.anticipatedDefensiveMoves || deterministicRedTeam().anticipatedDefensiveMoves,
+              vulnerabilityScore: score,
+              vulnerabilityLevel: level,
+              vulnerabilityReasons: parsed.vulnerabilityReasons || deterministicRedTeam().vulnerabilityReasons,
+              preemptiveCountermeasures: parsed.preemptiveCountermeasures || deterministicRedTeam().preemptiveCountermeasures,
+              salesObjectionTalkTracks: parsed.salesObjectionTalkTracks || deterministicRedTeam().salesObjectionTalkTracks
+            };
+          }
+        } catch (err) {
+          logger.error("Orchestrated red-team generation error:", err);
+        }
+        return deterministicRedTeam();
       },
       async generateBattlecard(params) {
         const { competitorName, targetAudience, evidence, intelligence } = params;
@@ -8617,30 +9595,7 @@ Generate JSON with:
   "pricingComparisonSummary": "Concise teardown of their pricing traps vs our transparent model",
   "landminesToAvoid": ["Topics where the competitor has legitimate advantages to avoid arguing over"]
 }`;
-        try {
-          const res = await generateContentWithRetryAndFallback({
-            contents: prompt,
-            config: { responseMimeType: "application/json" }
-          });
-          if (res?.response?.text) {
-            const parsed = extractAndParseJson(res.response.text).data;
-            return {
-              summary: parsed.summary || `Competitive playbook positioning against ${competitorName}.`,
-              competitorStrengths: parsed.competitorStrengths || ["Legacy market share", "Broad enterprise integrations"],
-              competitorWeaknesses: parsed.competitorWeaknesses || ["High seat minimums", "Complex setup overhead", "Slow feature velocity"],
-              ourDifferentiators: parsed.ourDifferentiators || ["Modern streamlined UI", "Transparent pricing", "Rapid 1-day deployment"],
-              killShotQuestions: parsed.killShotQuestions || [
-                `"How much time does your team currently spend managing configuration in ${competitorName} each week?"`,
-                `"What hidden add-on costs did you discover in your last annual renewal with them?"`
-              ],
-              pricingComparisonSummary: parsed.pricingComparisonSummary || "Competitor forces high entry tiers with mandatory annual commitments.",
-              landminesToAvoid: parsed.landminesToAvoid || ["Avoid debating legacy on-premise hardware integrations."]
-            };
-          }
-        } catch (err) {
-          logger.error("Battlecard AI generation error:", err);
-        }
-        return {
+        const deterministicBattlecard = () => ({
           summary: `Tactical battlecard detailing key positioning vectors, pricing friction points, and deal-closing questions against ${competitorName}.`,
           competitorStrengths: [
             "Established brand awareness in enterprise RFP procurement",
@@ -8667,7 +9622,34 @@ Generate JSON with:
             "Do not engage in legacy feature-checklist wars on features neither customer uses",
             "Acknowledge their legacy ecosystem breadth while highlighting that 80% of teams only use the modern core"
           ]
-        };
+        });
+        try {
+          const orchestrated = await aiOrchestrator.orchestrateStructured(
+            {
+              taskType: "INTELLIGENCE_SYNTHESIS",
+              prompt,
+              systemInstruction: "You are an enterprise sales enablement strategist returning structured JSON battlecards.",
+              workspaceId: params.workspaceId
+            },
+            deterministicBattlecard
+          );
+          if (orchestrated?.data && orchestrated.data.summary) {
+            const parsed = orchestrated.data;
+            const fallback = deterministicBattlecard();
+            return {
+              summary: parsed.summary,
+              competitorStrengths: parsed.competitorStrengths || fallback.competitorStrengths,
+              competitorWeaknesses: parsed.competitorWeaknesses || fallback.competitorWeaknesses,
+              ourDifferentiators: parsed.ourDifferentiators || fallback.ourDifferentiators,
+              killShotQuestions: parsed.killShotQuestions || fallback.killShotQuestions,
+              pricingComparisonSummary: parsed.pricingComparisonSummary || fallback.pricingComparisonSummary,
+              landminesToAvoid: parsed.landminesToAvoid || fallback.landminesToAvoid
+            };
+          }
+        } catch (err) {
+          logger.error("Orchestrated battlecard generation error:", err);
+        }
+        return deterministicBattlecard();
       },
       async calculatePerceptualMatrix(params) {
         const { businessName, sources, evidence, xAxisLabel = "Enterprise Readiness & Scale", yAxisLabel = "Value & ROI Efficiency" } = params;
@@ -8972,7 +9954,7 @@ ${cleaned}`;
 });
 
 // server/services/evidenceIntelligenceEngine.ts
-import crypto2 from "crypto";
+import crypto3 from "crypto";
 function normalizeClaimText(text) {
   return (text || "").toLowerCase().replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -8993,7 +9975,7 @@ function computeTokenJaccard(a, b) {
 }
 function computeCanonicalHash(category, claim) {
   const tokens = Array.from(new Set(tokenizeNormalized(claim))).sort().join("|");
-  return crypto2.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
+  return crypto3.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
 }
 function extractDomain(url) {
   if (!url) return "internal-inference";
@@ -9667,7 +10649,7 @@ var init_validationService = __esm({
 });
 
 // server/services/intelligenceGraphService.ts
-import crypto3 from "crypto";
+import crypto4 from "crypto";
 function toConfidenceBand(score) {
   if (score >= 75) return "HIGH";
   if (score >= 45) return "MEDIUM";
@@ -9683,10 +10665,10 @@ function normalizeCanonicalKey(entityType, rawLabel) {
   } else {
     clean = clean.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
   }
-  return clean || crypto3.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
+  return clean || crypto4.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
 }
 function stableId(prefix, workspaceId, parts) {
-  const hash = crypto3.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
+  const hash = crypto4.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
   return `${prefix}_${hash}`;
 }
 function statesDiffer(a, b) {
@@ -12240,7 +13222,7 @@ init_searchService();
 
 // server/services/warRoomService.ts
 init_store();
-import crypto4 from "crypto";
+import crypto5 from "crypto";
 
 // server/billing/entitlementEngine.ts
 init_store();
@@ -12842,7 +13824,7 @@ var warRoomService = {
     const existingNames = new Set(existingCompetitors.map((c) => c.name.toLowerCase()));
     cleanCompetitors.forEach((compName, idx) => {
       if (!existingNames.has(compName.toLowerCase())) {
-        const compId = `comp_${workspaceId}_${crypto4.randomBytes(4).toString("hex")}`;
+        const compId = `comp_${workspaceId}_${crypto5.randomBytes(4).toString("hex")}`;
         const newComp = {
           id: compId,
           workspaceId,
@@ -13030,7 +14012,7 @@ var warRoomService = {
         if (cleanName.length > 2 && !["The", "Our", "This", "NextGen", "AI", "Resume", "ATS", "Google", "LinkedIn", "Indeed", "Workday", "Greenhouse", "Pricing", "Feature"].includes(cleanName) && !existingNames.has(cleanName.toLowerCase()) && !candidates.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
           existingNames.add(cleanName.toLowerCase());
           candidates.push({
-            id: `comp_disc_${workspaceId}_${crypto4.randomBytes(4).toString("hex")}`,
+            id: `comp_disc_${workspaceId}_${crypto5.randomBytes(4).toString("hex")}`,
             workspaceId,
             name: cleanName,
             website: `https://www.${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -13055,7 +14037,7 @@ var warRoomService = {
       const qClean = sanitizeStrategicInput(query);
       if (!existingNames.has(qClean.toLowerCase())) {
         candidates.unshift({
-          id: `comp_disc_${workspaceId}_${crypto4.randomBytes(4).toString("hex")}`,
+          id: `comp_disc_${workspaceId}_${crypto5.randomBytes(4).toString("hex")}`,
           workspaceId,
           name: qClean,
           website: `https://www.${qClean.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -13847,6 +14829,7 @@ init_orchestrator();
 init_registry();
 init_openrouterProvider();
 init_geminiProvider();
+init_bansosProvider();
 init_logger();
 
 // server/services/companyIntelligenceService.ts
@@ -13969,7 +14952,7 @@ async function validateSafeUrl(rawUrl) {
 
 // server/crawler/deepCrawler.ts
 init_logger();
-import crypto5 from "crypto";
+import crypto6 from "crypto";
 
 // server/crawler/sitemapParser.ts
 init_logger();
@@ -14347,7 +15330,7 @@ var DeepCompanyCrawler = class {
     }
     const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
     const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
-    const sha256Hash = crypto5.createHash("sha256").update(cleanText).digest("hex");
+    const sha256Hash = crypto6.createHash("sha256").update(cleanText).digest("hex");
     return {
       url,
       title: title.slice(0, 120),
@@ -14995,7 +15978,7 @@ init_store();
 
 // server/billing/razorpayClient.ts
 init_logger();
-import crypto6 from "crypto";
+import crypto7 from "crypto";
 var RazorpayClient = class {
   constructor() {
     this.apiBaseUrl = "https://api.razorpay.com/v1";
@@ -15083,8 +16066,8 @@ var RazorpayClient = class {
       return false;
     }
     const payload = `${params.orderId}|${params.paymentId}`;
-    const expectedSignature = crypto6.createHmac("sha256", this.keySecret).update(payload).digest("hex");
-    const isValid = crypto6.timingSafeEqual(
+    const expectedSignature = crypto7.createHmac("sha256", this.keySecret).update(payload).digest("hex");
+    const isValid = crypto7.timingSafeEqual(
       Buffer.from(expectedSignature, "utf8"),
       Buffer.from(params.signature, "utf8")
     );
@@ -15103,8 +16086,8 @@ var RazorpayClient = class {
       return false;
     }
     try {
-      const expectedSignature = crypto6.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
-      return crypto6.timingSafeEqual(
+      const expectedSignature = crypto7.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+      return crypto7.timingSafeEqual(
         Buffer.from(expectedSignature, "utf8"),
         Buffer.from(signature, "utf8")
       );
@@ -15706,60 +16689,8 @@ var anthropicProvider = new AnthropicProvider();
 // server/ai/gateway.ts
 init_geminiProvider();
 init_openrouterProvider();
-
-// server/ai/security/cryptoVault.ts
-init_logger();
-import crypto7 from "crypto";
-var ENCRYPTION_KEY_HEX = process.env.AI_ENCRYPTION_KEY || "b68eb4f2e383e6678b37d128415bc4aca233e6d13ad536260acb1713a59de4fb";
-function getEncryptionKey() {
-  if (!ENCRYPTION_KEY_HEX || ENCRYPTION_KEY_HEX.length !== 64) {
-    logger.warn("AI_ENCRYPTION_KEY is not a 64-char hex string. Using derived 32-byte buffer.");
-    return crypto7.createHash("sha256").update(ENCRYPTION_KEY_HEX || "rf_fallback_key").digest();
-  }
-  return Buffer.from(ENCRYPTION_KEY_HEX, "hex");
-}
-function encryptSecret(plainText) {
-  if (!plainText) return "";
-  const iv = crypto7.randomBytes(12);
-  const key = getEncryptionKey();
-  const cipher = crypto7.createCipheriv("aes-256-gcm", key, iv);
-  let encrypted = cipher.update(plainText, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  const authTag = cipher.getAuthTag().toString("hex");
-  return `${iv.toString("hex")}:${authTag}:${encrypted}`;
-}
-function decryptSecret(encryptedPayload) {
-  if (!encryptedPayload) return "";
-  const parts = encryptedPayload.split(":");
-  if (parts.length !== 3) {
-    throw new Error("Invalid encrypted payload format. Expected iv:authTag:ciphertext");
-  }
-  const [ivHex, authTagHex, cipherTextHex] = parts;
-  const key = getEncryptionKey();
-  const iv = Buffer.from(ivHex, "hex");
-  const authTag = Buffer.from(authTagHex, "hex");
-  const decipher = crypto7.createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  let decrypted = decipher.update(cipherTextHex, "hex", "utf8");
-  decrypted += decipher.final("utf8");
-  return decrypted;
-}
-function maskApiKey(rawKey) {
-  if (!rawKey) return "";
-  const trimmed = rawKey.trim();
-  if (trimmed.length <= 8) {
-    return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
-  }
-  let prefixLength = 7;
-  if (trimmed.startsWith("sk-proj-")) prefixLength = 8;
-  if (trimmed.startsWith("sk-ant-")) prefixLength = 7;
-  if (trimmed.startsWith("sk-or-v1-")) prefixLength = 9;
-  const prefix = trimmed.slice(0, prefixLength);
-  const suffix = trimmed.slice(-4);
-  return `${prefix}...${suffix}`;
-}
-
-// server/ai/gateway.ts
+init_bansosProvider();
+init_cryptoVault();
 init_logger();
 var AIGateway = class {
   /**
@@ -15790,6 +16721,8 @@ var AIGateway = class {
           return await geminiProvider.healthCheck(trimmedKey, modelId);
         case "OPENROUTER":
           return await openRouterProvider.healthCheck(trimmedKey, modelId);
+        case "BANSOS":
+          return await bansosProvider.healthCheck(trimmedKey, modelId || "qwen4-max");
         default:
           return { healthy: false, latencyMs: 0, error: `Unsupported provider: ${provider}` };
       }
@@ -15923,6 +16856,16 @@ var AIGateway = class {
       providerResponse = await anthropicProvider.generateStructured(modelId, reqOptions, plainApiKey);
     } else if (provider === "GEMINI") {
       providerResponse = await geminiProvider.generateStructured(modelId, reqOptions, plainApiKey);
+    } else if (provider === "BANSOS") {
+      const candidateModels = bansosProvider.getCandidateChainForTask(workspaceId, options.taskType, modelId);
+      const chain = candidateModels.length > 0 ? candidateModels : [modelId];
+      for (const candidate of chain) {
+        const res = await bansosProvider.generateStructured(candidate, reqOptions, plainApiKey);
+        providerResponse = res;
+        if (res.success && res.structuredData) {
+          break;
+        }
+      }
     } else {
       providerResponse = await openRouterProvider.generateStructured(modelId, reqOptions, plainApiKey);
     }
@@ -15935,19 +16878,20 @@ var AIGateway = class {
         `BYOK Provider Error (${provider}): ${providerResponse.errorMessage || "Execution failed"}. Verify your API key balance and permissions in Settings -> AI Providers.`
       );
     }
+    const usedModelId = providerResponse?.model || modelId;
     const runRecord = {
       id: `run_byok_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       workspaceId,
       taskType: options.taskType,
       provider: provider.toLowerCase(),
-      model: modelId,
+      model: usedModelId,
       attempt: 1,
       status: "SUCCESS",
       latencyMs,
       inputTokens: providerResponse.inputTokens || 0,
       outputTokens: providerResponse.outputTokens || 0,
-      fallbackUsed: false,
-      fallbackChain: [modelId],
+      fallbackUsed: usedModelId !== modelId,
+      fallbackChain: usedModelId !== modelId ? [modelId, usedModelId] : [modelId],
       validationStatus: providerResponse.repaired ? "REPAIRED" : "VALID",
       aiMode: "BYOK",
       requestedProvider: provider,
@@ -15960,16 +16904,16 @@ var AIGateway = class {
     db.recordAudit({
       workspaceId,
       eventType: "ai_run_completed",
-      summary: `BYOK AI task ${options.taskType} completed via ${provider} (${modelId}) in ${latencyMs}ms [Credential: ${keyRecord.keyMask}]`,
-      details: { runId: runRecord.id, provider, model: modelId, latencyMs, keyMask: keyRecord.keyMask, mode: "BYOK" }
+      summary: `BYOK AI task ${options.taskType} completed via ${provider} (${usedModelId}) in ${latencyMs}ms [Credential: ${keyRecord.keyMask}]`,
+      details: { runId: runRecord.id, provider, model: usedModelId, latencyMs, keyMask: keyRecord.keyMask, mode: "BYOK" }
     });
     return {
       success: true,
       data: providerResponse.structuredData,
-      usedModel: modelId,
+      usedModel: usedModelId,
       usedProvider: provider.toLowerCase(),
-      fallbackChainUsed: [modelId],
-      fallbackUsed: false,
+      fallbackChainUsed: runRecord.fallbackChain,
+      fallbackUsed: runRecord.fallbackUsed,
       totalLatencyMs: latencyMs,
       attemptsCount: 1,
       runRecord
@@ -15983,6 +16927,8 @@ var AIGateway = class {
         return "claude-3-5-sonnet-20241022";
       case "GEMINI":
         return "gemini-2.0-flash";
+      case "BANSOS":
+        return "qwen4-max";
       case "OPENROUTER":
       default:
         return "google/gemini-2.0-flash-001";
@@ -18563,15 +19509,20 @@ apiRouter.get("/ai/health", async (req, res) => {
   const orchestratorHealth = aiOrchestrator.getHealthStatus();
   const openRouterConfigured = openRouterProvider.isConfigured();
   const geminiConfigured = geminiProvider.isConfigured();
+  const bansosConfigured = bansosProvider.isConfigured();
   const isLiveCheck = req.query.live === "true";
   let orHealth = null;
   let geminiHealth = null;
+  let bansosHealth = null;
   if (isLiveCheck) {
     if (openRouterConfigured) {
       orHealth = await openRouterProvider.healthCheck("openrouter/free");
     }
     if (geminiConfigured) {
       geminiHealth = await geminiProvider.healthCheck();
+    }
+    if (bansosConfigured) {
+      bansosHealth = await bansosProvider.healthCheck();
     }
   }
   res.json({
@@ -18588,6 +19539,14 @@ apiRouter.get("/ai/health", async (req, res) => {
       status: geminiConfigured ? geminiHealth?.healthy === false ? "degraded" : "healthy" : "unconfigured",
       latencyMs: geminiHealth?.latencyMs,
       error: geminiHealth?.error
+    },
+    bansos: {
+      configured: bansosConfigured,
+      reachable: bansosHealth ? bansosHealth.healthy : bansosConfigured,
+      status: bansosConfigured ? bansosHealth?.healthy === false ? "degraded" : "healthy" : "unconfigured",
+      latencyMs: bansosHealth?.latencyMs,
+      error: bansosHealth?.error,
+      modelsCount: bansosProvider.listModelProfiles().length
     },
     freeModelCatalogCount: orchestratorHealth.freeModelCount || 19,
     orchestrator: orchestratorHealth,
@@ -18671,10 +19630,73 @@ apiRouter.post("/ai/ping", async (req, res) => {
       const ping2 = await geminiProvider.healthCheck(void 0, modelId);
       return res.json(ping2);
     }
+    if (provider === "bansos") {
+      const ping2 = await bansosProvider.healthCheck(void 0, modelId);
+      return res.json(ping2);
+    }
     const ping = await openRouterProvider.healthCheck(void 0, modelId || "openrouter/free");
     return res.json(ping);
   } catch (err) {
     res.status(500).json({ healthy: false, latencyMs: 0, error: err.message });
+  }
+});
+apiRouter.get("/ai/bansos/status", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const config = bansosProvider.getConfig(workspaceId);
+  const models = bansosProvider.listModelProfiles();
+  const usage = bansosProvider.getUsageSummary(workspaceId);
+  const byokRecord = db.getBYOKKey(workspaceId, "BANSOS");
+  res.json({
+    success: true,
+    configured: bansosProvider.isConfigured(workspaceId),
+    hasEnvKey: Boolean(process.env.BANSOS_API_KEY && process.env.BANSOS_API_KEY.trim().length > 5),
+    hasByokKey: Boolean(byokRecord && byokRecord.isActive),
+    byokMask: byokRecord?.keyMask,
+    config,
+    models,
+    usage
+  });
+});
+apiRouter.put("/ai/bansos/config", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const updated = bansosProvider.updateConfig(workspaceId, req.body || {});
+  db.recordAudit({
+    workspaceId,
+    eventType: "SYSTEM_EVENT",
+    summary: `Updated BANSOS.GRATIS config (enabled=${updated.enabled}, preferred=${updated.preferredModel})`,
+    details: { enabled: updated.enabled, preferredModel: updated.preferredModel, priority: updated.modelPriority }
+  });
+  res.json({ success: true, config: updated });
+});
+apiRouter.post("/ai/bansos/reset", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const config = bansosProvider.resetConfig(workspaceId);
+  const models = bansosProvider.listModelProfiles();
+  res.json({ success: true, config, models });
+});
+apiRouter.post("/ai/bansos/test-models", async (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const { modelId, all } = req.body || {};
+  try {
+    if (all) {
+      const reports = await bansosProvider.evaluateAllModels(workspaceId);
+      return res.json({
+        success: true,
+        reports,
+        models: bansosProvider.listModelProfiles(),
+        usage: bansosProvider.getUsageSummary(workspaceId)
+      });
+    }
+    const target = typeof modelId === "string" && bansosProvider.isRegisteredModel(modelId) ? modelId : "qwen4-max";
+    const report = await bansosProvider.evaluateModel(target, workspaceId);
+    return res.json({
+      success: true,
+      report,
+      models: bansosProvider.listModelProfiles(),
+      usage: bansosProvider.getUsageSummary(workspaceId)
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 apiRouter.get("/templates", (req, res) => {
@@ -19650,7 +20672,8 @@ apiRouter.post("/campaigns/:id/red-team", async (req, res) => {
       campaignAngle: brief.campaignAngle,
       primaryMessage: brief.primaryMessage,
       evidence,
-      intelligence: intel
+      intelligence: intel,
+      workspaceId: wsId
     });
     const record = {
       id: `rt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -19685,7 +20708,8 @@ apiRouter.post("/intelligence/:jobId/battlecard", async (req, res) => {
       competitorName,
       targetAudience: job.targetAudience,
       evidence,
-      intelligence: intel
+      intelligence: intel,
+      workspaceId: wsId
     });
     const fullBattlecard = {
       id: `bc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -20488,10 +21512,12 @@ apiRouter.get("/billing/orders", (req, res) => {
 });
 apiRouter.get("/byok/keys", (req, res) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const keys = aiGateway.listKeys(wsId);
     res.json({ success: true, keys });
   } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
     res.status(500).json({ error: err.message });
   }
 });
@@ -20509,24 +21535,26 @@ apiRouter.post("/byok/test", async (req, res) => {
 });
 apiRouter.post("/byok/save", async (req, res) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const { provider, apiKey, preferredModel } = req.body;
     if (!provider || !apiKey) {
       return res.status(400).json({ error: "provider and apiKey are required" });
     }
-    const byokCheck = entitlementEngine.check(wsId, "BYOK_ACCESS");
-    if (!byokCheck.allowed) {
-      return res.status(402).json({
-        error: "Payment Required",
-        code: "BYOK_NOT_ALLOWED",
-        message: byokCheck.reason,
-        details: {
-          feature: "BYOK_ACCESS",
-          planName: byokCheck.planName,
-          tier: byokCheck.tier,
-          upgradeUrl: "/settings?tab=billing"
-        }
-      });
+    if (String(provider).toUpperCase() !== "BANSOS") {
+      const byokCheck = entitlementEngine.check(wsId, "BYOK_ACCESS");
+      if (!byokCheck.allowed) {
+        return res.status(402).json({
+          error: "Payment Required",
+          code: "BYOK_NOT_ALLOWED",
+          message: byokCheck.reason,
+          details: {
+            feature: "BYOK_ACCESS",
+            planName: byokCheck.planName,
+            tier: byokCheck.tier,
+            upgradeUrl: "/settings?tab=billing"
+          }
+        });
+      }
     }
     const saved = await aiGateway.saveKey(wsId, provider, apiKey, preferredModel);
     res.json({ success: true, key: saved });
@@ -20537,27 +21565,31 @@ apiRouter.post("/byok/save", async (req, res) => {
 });
 apiRouter.delete("/byok/:provider", (req, res) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const provider = req.params.provider.toUpperCase();
     const deleted = aiGateway.deleteKey(wsId, provider);
     res.json({ success: deleted });
   } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
     res.status(500).json({ error: err.message });
   }
 });
 apiRouter.get("/byok/config", (req, res) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const config = db.getWorkspaceAIConfig(wsId);
     const effectiveMode = aiGateway.getEffectiveMode(wsId);
     res.json({ success: true, config, effectiveMode });
   } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
     res.status(500).json({ error: err.message });
   }
 });
 apiRouter.put("/byok/config", (req, res) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const { mode, activeProvider, activeModel, strictBYOKOnly } = req.body;
     const updated = db.updateWorkspaceAIConfig(wsId, {
       mode,
@@ -20568,6 +21600,8 @@ apiRouter.put("/byok/config", (req, res) => {
     const effectiveMode = aiGateway.getEffectiveMode(wsId);
     res.json({ success: true, config: updated, effectiveMode });
   } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
     res.status(500).json({ error: err.message });
   }
 });

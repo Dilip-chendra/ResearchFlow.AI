@@ -211,8 +211,23 @@ Return a valid JSON array of objects with the exact schema:
         () => this.heuristicEvidenceExtraction(params)
       );
 
-      if (Array.isArray(result.data) && result.data.length > 0) {
-        return result.data;
+      const raw = result.data as any;
+      const normalized = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.evidence)
+          ? raw.evidence
+          : Array.isArray(raw?.items)
+            ? raw.items
+            : Array.isArray(raw?.claims)
+              ? raw.claims
+              : Array.isArray(raw?.facts)
+                ? raw.facts
+                : Array.isArray(raw?.data)
+                  ? raw.data
+                  : (raw?.claim && raw?.category ? [raw] : []);
+
+      if (normalized.length > 0) {
+        return normalized;
       }
       return this.heuristicEvidenceExtraction(params);
     } catch (err) {
@@ -1971,6 +1986,7 @@ Return a JSON array of actionable task objects.`;
     primaryMessage: string;
     evidence: Evidence[];
     intelligence: any;
+    workspaceId?: string;
   }): Promise<{
     counterAttackAngle: string;
     anticipatedDefensiveMoves: string[];
@@ -2020,45 +2036,7 @@ Return strictly valid JSON matching this schema:
   ]
 }`;
 
-    try {
-      const res = await generateContentWithRetryAndFallback({
-        contents: prompt,
-        config: { responseMimeType: 'application/json' },
-      });
-
-      if (res?.response?.text) {
-        const parsed = extractAndParseJson<any>(res.response.text).data;
-        const score = Math.max(0, Math.min(100, Number(parsed.vulnerabilityScore) || 35));
-        const level = score > 70 ? 'CRITICAL' : score > 45 ? 'HIGH' : score > 25 ? 'MEDIUM' : 'LOW';
-        return {
-          counterAttackAngle: parsed.counterAttackAngle || `Competitor doubles down on enterprise maturity vs ${businessName}`,
-          anticipatedDefensiveMoves: parsed.anticipatedDefensiveMoves || [
-            'Launch aggressive price-match promos with annual lock-in contracts',
-            'Publish biased comparison benchmarks questioning reliability',
-            'Host exclusive executive roundtables to lock in renewals',
-          ],
-          vulnerabilityScore: score,
-          vulnerabilityLevel: level,
-          vulnerabilityReasons: parsed.vulnerabilityReasons || ['Challenger brand has lower historical tenure'],
-          preemptiveCountermeasures: parsed.preemptiveCountermeasures || [
-            'Offer transparent month-to-month contracts with zero onboarding fees',
-            'Publish open third-party benchmark audits with reproducibility scripts',
-          ],
-          salesObjectionTalkTracks: parsed.salesObjectionTalkTracks || [
-            {
-              objection: 'Why should we risk migrating from our established vendor?',
-              verifiedRebuttal: 'Our platform eliminates 70% of tier surcharges and requires zero code refactoring.',
-              evidenceProofPoint: evidence[0]?.claim || 'Verified 3x cost efficiency',
-            },
-          ],
-        };
-      }
-    } catch (err) {
-      logger.error('Gemini red-team generation error:', err);
-    }
-
-    // Fallback deterministic simulation
-    return {
+    const deterministicRedTeam = () => ({
       counterAttackAngle: `Competitor attempts to frame ${businessName} as a lightweight point solution lacking complex enterprise compliance.`,
       anticipatedDefensiveMoves: [
         'Offer aggressive 40% renewal discounts for customers quoting competitor alternatives',
@@ -2066,7 +2044,7 @@ Return strictly valid JSON matching this schema:
         'Emphasize vendor lock-in through proprietary data formats and migration friction',
       ],
       vulnerabilityScore: 38,
-      vulnerabilityLevel: 'MEDIUM',
+      vulnerabilityLevel: 'MEDIUM' as const,
       vulnerabilityReasons: [
         'Enterprise buyers may hesitate to migrate without SOC2 / ISO assurances',
         'Competitor has deeper brand recognition among legacy procurement teams',
@@ -2088,7 +2066,38 @@ Return strictly valid JSON matching this schema:
           evidenceProofPoint: evidence.find((e) => e.category === 'Features')?.claim || 'Modern intuitive workflow',
         },
       ],
-    };
+    });
+
+    try {
+      const orchestrated = await aiOrchestrator.orchestrateStructured<any>(
+        {
+          taskType: 'CONFLICT_ANALYSIS',
+          prompt,
+          systemInstruction: 'You are a strategic red-teaming expert evaluating competitor counter-moves in JSON.',
+          workspaceId: params.workspaceId,
+        },
+        deterministicRedTeam
+      );
+
+      if (orchestrated?.data && orchestrated.data.counterAttackAngle) {
+        const parsed = orchestrated.data;
+        const score = Math.max(0, Math.min(100, Number(parsed.vulnerabilityScore) || 35));
+        const level = score > 70 ? 'CRITICAL' : score > 45 ? 'HIGH' : score > 25 ? 'MEDIUM' : 'LOW';
+        return {
+          counterAttackAngle: parsed.counterAttackAngle,
+          anticipatedDefensiveMoves: parsed.anticipatedDefensiveMoves || deterministicRedTeam().anticipatedDefensiveMoves,
+          vulnerabilityScore: score,
+          vulnerabilityLevel: level,
+          vulnerabilityReasons: parsed.vulnerabilityReasons || deterministicRedTeam().vulnerabilityReasons,
+          preemptiveCountermeasures: parsed.preemptiveCountermeasures || deterministicRedTeam().preemptiveCountermeasures,
+          salesObjectionTalkTracks: parsed.salesObjectionTalkTracks || deterministicRedTeam().salesObjectionTalkTracks,
+        };
+      }
+    } catch (err) {
+      logger.error('Orchestrated red-team generation error:', err);
+    }
+
+    return deterministicRedTeam();
   },
 
   async generateBattlecard(params: {
@@ -2096,6 +2105,7 @@ Return strictly valid JSON matching this schema:
     targetAudience: string;
     evidence: Evidence[];
     intelligence: any;
+    workspaceId?: string;
   }): Promise<{
     summary: string;
     competitorStrengths: string[];
@@ -2126,32 +2136,7 @@ Generate JSON with:
   "landminesToAvoid": ["Topics where the competitor has legitimate advantages to avoid arguing over"]
 }`;
 
-    try {
-      const res = await generateContentWithRetryAndFallback({
-        contents: prompt,
-        config: { responseMimeType: 'application/json' },
-      });
-
-      if (res?.response?.text) {
-        const parsed = extractAndParseJson<any>(res.response.text).data;
-        return {
-          summary: parsed.summary || `Competitive playbook positioning against ${competitorName}.`,
-          competitorStrengths: parsed.competitorStrengths || ['Legacy market share', 'Broad enterprise integrations'],
-          competitorWeaknesses: parsed.competitorWeaknesses || ['High seat minimums', 'Complex setup overhead', 'Slow feature velocity'],
-          ourDifferentiators: parsed.ourDifferentiators || ['Modern streamlined UI', 'Transparent pricing', 'Rapid 1-day deployment'],
-          killShotQuestions: parsed.killShotQuestions || [
-            `"How much time does your team currently spend managing configuration in ${competitorName} each week?"`,
-            `"What hidden add-on costs did you discover in your last annual renewal with them?"`,
-          ],
-          pricingComparisonSummary: parsed.pricingComparisonSummary || 'Competitor forces high entry tiers with mandatory annual commitments.',
-          landminesToAvoid: parsed.landminesToAvoid || ['Avoid debating legacy on-premise hardware integrations.'],
-        };
-      }
-    } catch (err) {
-      logger.error('Battlecard AI generation error:', err);
-    }
-
-    return {
+    const deterministicBattlecard = () => ({
       summary: `Tactical battlecard detailing key positioning vectors, pricing friction points, and deal-closing questions against ${competitorName}.`,
       competitorStrengths: [
         'Established brand awareness in enterprise RFP procurement',
@@ -2178,7 +2163,37 @@ Generate JSON with:
         'Do not engage in legacy feature-checklist wars on features neither customer uses',
         'Acknowledge their legacy ecosystem breadth while highlighting that 80% of teams only use the modern core',
       ],
-    };
+    });
+
+    try {
+      const orchestrated = await aiOrchestrator.orchestrateStructured<any>(
+        {
+          taskType: 'INTELLIGENCE_SYNTHESIS',
+          prompt,
+          systemInstruction: 'You are an enterprise sales enablement strategist returning structured JSON battlecards.',
+          workspaceId: params.workspaceId,
+        },
+        deterministicBattlecard
+      );
+
+      if (orchestrated?.data && orchestrated.data.summary) {
+        const parsed = orchestrated.data;
+        const fallback = deterministicBattlecard();
+        return {
+          summary: parsed.summary,
+          competitorStrengths: parsed.competitorStrengths || fallback.competitorStrengths,
+          competitorWeaknesses: parsed.competitorWeaknesses || fallback.competitorWeaknesses,
+          ourDifferentiators: parsed.ourDifferentiators || fallback.ourDifferentiators,
+          killShotQuestions: parsed.killShotQuestions || fallback.killShotQuestions,
+          pricingComparisonSummary: parsed.pricingComparisonSummary || fallback.pricingComparisonSummary,
+          landminesToAvoid: parsed.landminesToAvoid || fallback.landminesToAvoid,
+        };
+      }
+    } catch (err) {
+      logger.error('Orchestrated battlecard generation error:', err);
+    }
+
+    return deterministicBattlecard();
   },
 
   async calculatePerceptualMatrix(params: {

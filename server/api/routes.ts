@@ -11,6 +11,7 @@ import { aiOrchestrator } from '../ai/orchestrator';
 import { freeModelRegistry } from '../ai/openrouter/registry';
 import { openRouterProvider } from '../ai/providers/openrouterProvider';
 import { geminiProvider } from '../ai/providers/geminiProvider';
+import { bansosProvider } from '../ai/providers/bansosProvider';
 import { logger } from '../utils/logger';
 import { companyIntelligenceService } from '../services/companyIntelligenceService';
 import { DEFAULT_PLANS, getPlanById } from '../billing/planCatalog';
@@ -1563,11 +1564,13 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
   const orchestratorHealth = aiOrchestrator.getHealthStatus();
   const openRouterConfigured = openRouterProvider.isConfigured();
   const geminiConfigured = geminiProvider.isConfigured();
+  const bansosConfigured = bansosProvider.isConfigured();
 
   const isLiveCheck = req.query.live === 'true';
 
   let orHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
   let geminiHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
+  let bansosHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
 
   if (isLiveCheck) {
     if (openRouterConfigured) {
@@ -1575,6 +1578,9 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
     }
     if (geminiConfigured) {
       geminiHealth = await geminiProvider.healthCheck();
+    }
+    if (bansosConfigured) {
+      bansosHealth = await bansosProvider.healthCheck();
     }
   }
 
@@ -1592,6 +1598,14 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
       status: geminiConfigured ? (geminiHealth?.healthy === false ? 'degraded' : 'healthy') : 'unconfigured',
       latencyMs: geminiHealth?.latencyMs,
       error: geminiHealth?.error,
+    },
+    bansos: {
+      configured: bansosConfigured,
+      reachable: bansosHealth ? bansosHealth.healthy : bansosConfigured,
+      status: bansosConfigured ? (bansosHealth?.healthy === false ? 'degraded' : 'healthy') : 'unconfigured',
+      latencyMs: bansosHealth?.latencyMs,
+      error: bansosHealth?.error,
+      modelsCount: bansosProvider.listModelProfiles().length,
     },
     freeModelCatalogCount: orchestratorHealth.freeModelCount || 19,
     orchestrator: orchestratorHealth,
@@ -1685,10 +1699,81 @@ apiRouter.post('/ai/ping', async (req: Request, res: Response) => {
       const ping = await geminiProvider.healthCheck(undefined, modelId);
       return res.json(ping);
     }
+    if (provider === 'bansos') {
+      const ping = await bansosProvider.healthCheck(undefined, modelId);
+      return res.json(ping);
+    }
     const ping = await openRouterProvider.healthCheck(undefined, modelId || 'openrouter/free');
     return res.json(ping);
   } catch (err: any) {
     res.status(500).json({ healthy: false, latencyMs: 0, error: err.message });
+  }
+});
+
+// ----------------------------------------------------
+// BANSOS.GRATIS Multi-Model Control, Benchmark & Quota APIs
+// ----------------------------------------------------
+apiRouter.get('/ai/bansos/status', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const config = bansosProvider.getConfig(workspaceId);
+  const models = bansosProvider.listModelProfiles();
+  const usage = bansosProvider.getUsageSummary(workspaceId);
+  const byokRecord = db.getBYOKKey(workspaceId, 'BANSOS');
+
+  res.json({
+    success: true,
+    configured: bansosProvider.isConfigured(workspaceId),
+    hasEnvKey: Boolean(process.env.BANSOS_API_KEY && process.env.BANSOS_API_KEY.trim().length > 5),
+    hasByokKey: Boolean(byokRecord && byokRecord.isActive),
+    byokMask: byokRecord?.keyMask,
+    config,
+    models,
+    usage,
+  });
+});
+
+apiRouter.put('/ai/bansos/config', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const updated = bansosProvider.updateConfig(workspaceId, req.body || {});
+  db.recordAudit({
+    workspaceId,
+    eventType: 'SYSTEM_EVENT',
+    summary: `Updated BANSOS.GRATIS config (enabled=${updated.enabled}, preferred=${updated.preferredModel})`,
+    details: { enabled: updated.enabled, preferredModel: updated.preferredModel, priority: updated.modelPriority },
+  });
+  res.json({ success: true, config: updated });
+});
+
+apiRouter.post('/ai/bansos/reset', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const config = bansosProvider.resetConfig(workspaceId);
+  const models = bansosProvider.listModelProfiles();
+  res.json({ success: true, config, models });
+});
+
+apiRouter.post('/ai/bansos/test-models', async (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const { modelId, all } = req.body || {};
+  try {
+    if (all) {
+      const reports = await bansosProvider.evaluateAllModels(workspaceId);
+      return res.json({
+        success: true,
+        reports,
+        models: bansosProvider.listModelProfiles(),
+        usage: bansosProvider.getUsageSummary(workspaceId),
+      });
+    }
+    const target = typeof modelId === 'string' && bansosProvider.isRegisteredModel(modelId) ? modelId : 'qwen4-max';
+    const report = await bansosProvider.evaluateModel(target, workspaceId);
+    return res.json({
+      success: true,
+      report,
+      models: bansosProvider.listModelProfiles(),
+      usage: bansosProvider.getUsageSummary(workspaceId),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -2836,6 +2921,7 @@ apiRouter.post('/campaigns/:id/red-team', async (req: Request, res: Response) =>
       primaryMessage: brief.primaryMessage,
       evidence,
       intelligence: intel,
+      workspaceId: wsId,
     });
 
     const record = {
@@ -2881,6 +2967,7 @@ apiRouter.post('/intelligence/:jobId/battlecard', async (req: Request, res: Resp
       targetAudience: job.targetAudience,
       evidence,
       intelligence: intel,
+      workspaceId: wsId,
     });
 
     const fullBattlecard = {
@@ -3804,10 +3891,12 @@ apiRouter.get('/billing/orders', (req: Request, res: Response) => {
 
 apiRouter.get('/byok/keys', (req: Request, res: Response) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const keys = aiGateway.listKeys(wsId);
     res.json({ success: true, keys });
   } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
     res.status(500).json({ error: err.message });
   }
 });
@@ -3828,26 +3917,28 @@ apiRouter.post('/byok/test', async (req: Request, res: Response) => {
 
 apiRouter.post('/byok/save', async (req: Request, res: Response) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const { provider, apiKey, preferredModel } = req.body;
 
     if (!provider || !apiKey) {
       return res.status(400).json({ error: 'provider and apiKey are required' });
     }
 
-    const byokCheck = entitlementEngine.check(wsId, 'BYOK_ACCESS');
-    if (!byokCheck.allowed) {
-      return res.status(402).json({
-        error: 'Payment Required',
-        code: 'BYOK_NOT_ALLOWED',
-        message: byokCheck.reason,
-        details: {
-          feature: 'BYOK_ACCESS',
-          planName: byokCheck.planName,
-          tier: byokCheck.tier,
-          upgradeUrl: '/settings?tab=billing',
-        },
-      });
+    if (String(provider).toUpperCase() !== 'BANSOS') {
+      const byokCheck = entitlementEngine.check(wsId, 'BYOK_ACCESS');
+      if (!byokCheck.allowed) {
+        return res.status(402).json({
+          error: 'Payment Required',
+          code: 'BYOK_NOT_ALLOWED',
+          message: byokCheck.reason,
+          details: {
+            feature: 'BYOK_ACCESS',
+            planName: byokCheck.planName,
+            tier: byokCheck.tier,
+            upgradeUrl: '/settings?tab=billing',
+          },
+        });
+      }
     }
 
     const saved = await aiGateway.saveKey(wsId, provider as AIProviderType, apiKey, preferredModel);
@@ -3860,29 +3951,33 @@ apiRouter.post('/byok/save', async (req: Request, res: Response) => {
 
 apiRouter.delete('/byok/:provider', (req: Request, res: Response) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const provider = req.params.provider.toUpperCase() as AIProviderType;
     const deleted = aiGateway.deleteKey(wsId, provider);
     res.json({ success: deleted });
   } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
     res.status(500).json({ error: err.message });
   }
 });
 
 apiRouter.get('/byok/config', (req: Request, res: Response) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const config = db.getWorkspaceAIConfig(wsId);
     const effectiveMode = aiGateway.getEffectiveMode(wsId);
     res.json({ success: true, config, effectiveMode });
   } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
     res.status(500).json({ error: err.message });
   }
 });
 
 apiRouter.put('/byok/config', (req: Request, res: Response) => {
   try {
-    const wsId = getWorkspaceId(req, res);
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const { mode, activeProvider, activeModel, strictBYOKOnly } = req.body;
     const updated = db.updateWorkspaceAIConfig(wsId, {
       mode,
@@ -3893,6 +3988,8 @@ apiRouter.put('/byok/config', (req: Request, res: Response) => {
     const effectiveMode = aiGateway.getEffectiveMode(wsId);
     res.json({ success: true, config: updated, effectiveMode });
   } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
     res.status(500).json({ error: err.message });
   }
 });

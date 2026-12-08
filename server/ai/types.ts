@@ -17,6 +17,7 @@ export interface AIProviderRequestOptions {
   stopSequences?: string[];
   contextBudgetTokens?: number;
   workspaceId?: string;
+  userId?: string;
   timeoutMs?: number;
 }
 
@@ -26,17 +27,20 @@ export interface AIProviderResponse<T = any> {
   structuredData?: T;
   rawResponse?: any;
   model: string;
-  provider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'heuristic';
+  provider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'heuristic';
   latencyMs: number;
   inputTokens?: number;
   outputTokens?: number;
+  totalTokens?: number;
+  reasoningTokens?: number;
+  tokensEstimated?: boolean;
   failureCategory?: FailureCategory;
   errorMessage?: string;
   repaired?: boolean;
 }
 
 export interface AIProvider {
-  readonly name: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'heuristic';
+  readonly name: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'heuristic';
   isConfigured(): boolean;
   generateText(modelId: string, options: AIProviderRequestOptions): Promise<AIProviderResponse<string>>;
   generateStructured<T>(modelId: string, options: AIProviderRequestOptions): Promise<AIProviderResponse<T>>;
@@ -50,6 +54,7 @@ export interface AIOrchestrationOptions {
   schema?: any;
   untrustedWebData?: string;
   workspaceId?: string;
+  userId?: string;
   priority?: 'HIGH' | 'NORMAL' | 'BACKGROUND';
   preferredModel?: string;
   customFallbackModels?: string[];
@@ -62,7 +67,7 @@ export interface OrchestrationResult<T = any> {
   success: boolean;
   data: T;
   usedModel: string;
-  usedProvider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'heuristic';
+  usedProvider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'heuristic';
   fallbackChainUsed: string[];
   fallbackUsed: boolean;
   totalLatencyMs: number;

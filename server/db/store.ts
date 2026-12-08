@@ -66,6 +66,9 @@ import {
   SourceQualityProfile,
   KnowledgeGapItem,
   RIGEntityType,
+  BansosProviderConfig,
+  BansosModelProfile,
+  BansosUsageEntry,
 } from '../types';
 import { logger } from '../utils/logger';
 import { neonAdapter } from './neonAdapter';
@@ -267,6 +270,9 @@ export class PersistentDatabaseStore {
   private tmmObservations: Map<string, MarketObservation> = new Map();
   private sourceQualityProfiles: Map<string, SourceQualityProfile> = new Map();
   private knowledgeGaps: Map<string, KnowledgeGapItem> = new Map();
+  private bansosConfigs: Map<string, BansosProviderConfig> = new Map();
+  private bansosModelProfiles: Map<string, BansosModelProfile> = new Map();
+  private bansosUsageEntries: BansosUsageEntry[] = [];
   private revokedTokens: Set<string> = new Set();
   public isHydrated = false;
   private hydrationPromise: Promise<void> | null = null;
@@ -533,6 +539,23 @@ export class PersistentDatabaseStore {
       case 'knowledge_gaps':
         if (deleted) this.knowledgeGaps.delete(id);
         else if (data) this.knowledgeGaps.set(id, data);
+        break;
+      case 'bansos_configs':
+        if (deleted) this.bansosConfigs.delete(id);
+        else if (data) this.bansosConfigs.set(id, data);
+        break;
+      case 'bansos_models':
+        if (deleted) this.bansosModelProfiles.delete(id);
+        else if (data) this.bansosModelProfiles.set(id, data);
+        break;
+      case 'bansos_usage':
+        if (!deleted && data && typeof data.timestamp === 'string') {
+          const exists = this.bansosUsageEntries.some(u => u.timestamp === data.timestamp && u.workspaceId === data.workspaceId && u.modelId === data.modelId);
+          if (!exists) {
+            this.bansosUsageEntries.push(data);
+            if (this.bansosUsageEntries.length > 5000) this.bansosUsageEntries = this.bansosUsageEntries.slice(-5000);
+          }
+        }
         break;
     }
   }
@@ -872,6 +895,9 @@ export class PersistentDatabaseStore {
       if (parsed.tmmObservations) this.tmmObservations = new Map(parsed.tmmObservations);
       if (parsed.sourceQualityProfiles) this.sourceQualityProfiles = new Map(parsed.sourceQualityProfiles);
       if (parsed.knowledgeGaps) this.knowledgeGaps = new Map(parsed.knowledgeGaps);
+      if (parsed.bansosConfigs) this.bansosConfigs = new Map(parsed.bansosConfigs);
+      if (parsed.bansosModelProfiles) this.bansosModelProfiles = new Map(parsed.bansosModelProfiles);
+      if (parsed.bansosUsageEntries) this.bansosUsageEntries = parsed.bansosUsageEntries;
 
       // Auto-migrate legacy avatar URLs to individual distinct initials / custom avatars
       for (const [uid, user] of this.users.entries()) {
@@ -975,6 +1001,9 @@ export class PersistentDatabaseStore {
         tmmObservations: Array.from(this.tmmObservations.entries()),
         sourceQualityProfiles: Array.from(this.sourceQualityProfiles.entries()),
         knowledgeGaps: Array.from(this.knowledgeGaps.entries()),
+        bansosConfigs: Array.from(this.bansosConfigs.entries()),
+        bansosModelProfiles: Array.from(this.bansosModelProfiles.entries()),
+        bansosUsageEntries: this.bansosUsageEntries,
       };
 
       const dataDir = path.dirname(this.dataFilePath);
@@ -4468,6 +4497,59 @@ export class PersistentDatabaseStore {
     return Array.from(this.knowledgeGaps.values())
       .filter(g => g.workspaceId === workspaceId && (!status || g.status === status))
       .sort((a, b) => new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime());
+  }
+
+  // ---------------------------------------------------------------------------
+  // BANSOS.GRATIS Provider Config, Benchmark Telemetry & Quota Usage Ledger
+  // ---------------------------------------------------------------------------
+
+  getBansosConfig(workspaceId: string): BansosProviderConfig | undefined {
+    return this.bansosConfigs.get(workspaceId);
+  }
+
+  saveBansosConfig(config: BansosProviderConfig): BansosProviderConfig {
+    this.bansosConfigs.set(config.workspaceId, config);
+    this.scheduleSave();
+    this.persistEntity('bansos_configs', config.workspaceId, config.workspaceId, config);
+    return config;
+  }
+
+  deleteBansosConfig(workspaceId: string): void {
+    this.bansosConfigs.delete(workspaceId);
+    this.scheduleSave();
+    this.removeEntity('bansos_configs', workspaceId);
+  }
+
+  getBansosModelProfile(modelId: string): BansosModelProfile | undefined {
+    return this.bansosModelProfiles.get(modelId);
+  }
+
+  saveBansosModelProfile(profile: BansosModelProfile): BansosModelProfile {
+    this.bansosModelProfiles.set(profile.id, profile);
+    this.scheduleSave();
+    this.persistEntity('bansos_models', profile.id, null, profile);
+    return profile;
+  }
+
+  listBansosModelProfiles(): BansosModelProfile[] {
+    return Array.from(this.bansosModelProfiles.values());
+  }
+
+  recordBansosUsage(entry: BansosUsageEntry): BansosUsageEntry {
+    this.bansosUsageEntries.push(entry);
+    if (this.bansosUsageEntries.length > 5000) {
+      this.bansosUsageEntries = this.bansosUsageEntries.slice(-5000);
+    }
+    this.scheduleSave();
+    const uid = `bu_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.persistEntity('bansos_usage', uid, entry.workspaceId, entry);
+    return entry;
+  }
+
+  listBansosUsage(workspaceId?: string): BansosUsageEntry[] {
+    return workspaceId
+      ? this.bansosUsageEntries.filter(u => u.workspaceId === workspaceId)
+      : [...this.bansosUsageEntries];
   }
 }
 
