@@ -70,6 +70,7 @@ export function maskApiKey(rawKey: string): string {
   if (trimmed.startsWith('sk-proj-')) prefixLength = 8;
   if (trimmed.startsWith('sk-ant-')) prefixLength = 7;
   if (trimmed.startsWith('sk-or-v1-')) prefixLength = 9;
+  if (trimmed.startsWith('dl_sk_')) prefixLength = 6;
 
   const prefix = trimmed.slice(0, prefixLength);
   const suffix = trimmed.slice(-4);
@@ -83,6 +84,7 @@ export function redactSecrets(input: string): string {
   if (!input) return '';
   return input
     .replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bdl_sk_[A-Za-z0-9_\-]{12,}\b/g, 'dl_sk_[REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, 'sk-[REDACTED]')
     .replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, 'AIzaSy[REDACTED]');
 }

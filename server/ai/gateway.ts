@@ -5,6 +5,7 @@ import { anthropicProvider } from './providers/anthropicProvider';
 import { geminiProvider } from './providers/geminiProvider';
 import { openRouterProvider } from './providers/openrouterProvider';
 import { bansosProvider } from './providers/bansosProvider';
+import { dlNewProvider, DL_NEW_DEFAULT_MODEL } from './providers/dlNewProvider';
 import { encryptSecret, decryptSecret, maskApiKey } from './security/cryptoVault';
 import { entitlementEngine } from '../billing/entitlementEngine';
 import {
@@ -60,6 +61,8 @@ export class AIGateway {
           return await openRouterProvider.healthCheck(trimmedKey, modelId);
         case 'BANSOS':
           return await bansosProvider.healthCheck(trimmedKey, modelId || 'qwen4-max');
+        case 'DL_NEW':
+          return await dlNewProvider.healthCheck(trimmedKey, modelId || DL_NEW_DEFAULT_MODEL);
         default:
           return { healthy: false, latencyMs: 0, error: `Unsupported provider: ${provider}` };
       }
@@ -233,6 +236,25 @@ export class AIGateway {
           break;
         }
       }
+    } else if (provider === 'DL_NEW') {
+      const candidateModels = dlNewProvider.getCandidateChainForTask(workspaceId, options.taskType, modelId);
+      const chain = candidateModels.length > 0 ? candidateModels : [modelId];
+      for (const candidate of chain) {
+        const res = await dlNewProvider.generateStructured<T>(candidate, reqOptions, plainApiKey);
+        providerResponse = res;
+        if (res.success && res.structuredData) {
+          break;
+        }
+      }
+      if (!providerResponse) {
+        const pauseState = dlNewProvider.isModelPaused(modelId);
+        providerResponse = {
+          success: false,
+          errorMessage: pauseState
+            ? pauseState.message
+            : `All dl.new models are currently paused until ${dlNewProvider.getRateLimitStates()[0]?.resetAtUtc || 'Monday 00:00 UTC'}. Switch models or fallback providers.`,
+        };
+      }
     } else {
       providerResponse = await openRouterProvider.generateStructured<T>(modelId, reqOptions, plainApiKey);
     }
@@ -305,6 +327,8 @@ export class AIGateway {
         return 'gemini-2.0-flash';
       case 'BANSOS':
         return 'qwen4-max';
+      case 'DL_NEW':
+        return DL_NEW_DEFAULT_MODEL;
       case 'OPENROUTER':
       default:
         return 'google/gemini-2.0-flash-001';

@@ -12,6 +12,12 @@ import { freeModelRegistry } from '../ai/openrouter/registry';
 import { openRouterProvider } from '../ai/providers/openrouterProvider';
 import { geminiProvider } from '../ai/providers/geminiProvider';
 import { bansosProvider } from '../ai/providers/bansosProvider';
+import {
+  dlNewProvider,
+  DL_NEW_BASE_URL,
+  DL_NEW_DEFAULT_MODEL,
+  computeNextMondayUtcResetIso,
+} from '../ai/providers/dlNewProvider';
 import { logger } from '../utils/logger';
 import { companyIntelligenceService } from '../services/companyIntelligenceService';
 import { DEFAULT_PLANS, getPlanById } from '../billing/planCatalog';
@@ -834,6 +840,14 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
   }
 
   try {
+    const preferredModel = typeof req.body?.preferredModel === 'string' ? req.body.preferredModel.trim() : '';
+    if (preferredModel) {
+      db.updateWorkspaceAIConfig(wsId, {
+        activeProvider: dlNewProvider.isRegisteredModel(preferredModel) ? 'DL_NEW' : db.getWorkspaceAIConfig(wsId).activeProvider,
+        activeModel: preferredModel,
+      });
+    }
+
     const job = researchService.createJob(
       {
         businessName: String(businessName).trim(),
@@ -1565,12 +1579,14 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
   const openRouterConfigured = openRouterProvider.isConfigured();
   const geminiConfigured = geminiProvider.isConfigured();
   const bansosConfigured = bansosProvider.isConfigured();
+  const dlNewConfigured = dlNewProvider.isConfigured();
 
   const isLiveCheck = req.query.live === 'true';
 
   let orHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
   let geminiHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
   let bansosHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
+  let dlNewHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
 
   if (isLiveCheck) {
     if (openRouterConfigured) {
@@ -1581,6 +1597,9 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
     }
     if (bansosConfigured) {
       bansosHealth = await bansosProvider.healthCheck();
+    }
+    if (dlNewConfigured) {
+      dlNewHealth = await dlNewProvider.healthCheck();
     }
   }
 
@@ -1606,6 +1625,15 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
       latencyMs: bansosHealth?.latencyMs,
       error: bansosHealth?.error,
       modelsCount: bansosProvider.listModelProfiles().length,
+    },
+    dl_new: {
+      configured: dlNewConfigured,
+      reachable: dlNewHealth ? dlNewHealth.healthy : dlNewConfigured,
+      status: dlNewConfigured ? (dlNewHealth?.healthy === false ? 'degraded' : 'healthy') : 'unconfigured',
+      latencyMs: dlNewHealth?.latencyMs,
+      error: dlNewHealth?.error,
+      defaultModel: DL_NEW_DEFAULT_MODEL,
+      modelsCount: dlNewProvider.getModels().length,
     },
     freeModelCatalogCount: orchestratorHealth.freeModelCount || 19,
     orchestrator: orchestratorHealth,
@@ -1703,6 +1731,10 @@ apiRouter.post('/ai/ping', async (req: Request, res: Response) => {
       const ping = await bansosProvider.healthCheck(undefined, modelId);
       return res.json(ping);
     }
+    if (provider === 'dl_new') {
+      const ping = await dlNewProvider.healthCheck(undefined, modelId || DL_NEW_DEFAULT_MODEL);
+      return res.json(ping);
+    }
     const ping = await openRouterProvider.healthCheck(undefined, modelId || 'openrouter/free');
     return res.json(ping);
   } catch (err: any) {
@@ -1778,6 +1810,179 @@ apiRouter.post('/ai/bansos/test-models', async (req: Request, res: Response) => 
 });
 
 // ----------------------------------------------------
+// dl.new OpenAI-Compatible Provider, Streaming & Rate-Limit APIs
+// ----------------------------------------------------
+apiRouter.get('/ai/dlnew/status', (req: Request, res: Response) => {
+  try {
+    const { workspaceId } = requireAuthorizedWorkspace(req);
+    const byokRecord = db.getBYOKKey(workspaceId, 'DL_NEW');
+    const wsConfig = db.getWorkspaceAIConfig(workspaceId);
+    const activeModel =
+      wsConfig.activeProvider === 'DL_NEW' &&
+      wsConfig.activeModel &&
+      dlNewProvider.isRegisteredModel(wsConfig.activeModel)
+        ? wsConfig.activeModel
+        : DL_NEW_DEFAULT_MODEL;
+
+    res.json({
+      success: true,
+      configured: dlNewProvider.isConfigured(workspaceId),
+      hasEnvKey: Boolean(process.env.DL_NEW_API_KEY && process.env.DL_NEW_API_KEY.trim().length > 5),
+      hasByokKey: Boolean(byokRecord && byokRecord.isActive),
+      byokMask: byokRecord?.keyMask,
+      baseUrl: DL_NEW_BASE_URL,
+      defaultModel: DL_NEW_DEFAULT_MODEL,
+      activeModel,
+      models: dlNewProvider.getModels(),
+      rateLimitStates: dlNewProvider.getRateLimitStates(),
+      nextMondayResetUtc: computeNextMondayUtcResetIso(),
+    });
+  } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/ai/dlnew/reset-pause', (req: Request, res: Response) => {
+  try {
+    requireAuthorizedWorkspace(req);
+    const { modelId } = req.body || {};
+    dlNewProvider.clearWeeklyPause(typeof modelId === 'string' ? modelId : undefined);
+    res.json({
+      success: true,
+      rateLimitStates: dlNewProvider.getRateLimitStates(),
+      nextMondayResetUtc: computeNextMondayUtcResetIso(),
+    });
+  } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/ai/dlnew/stream', async (req: Request, res: Response) => {
+  let workspaceId: string;
+  let userId: string;
+  try {
+    const auth = requireAuthorizedWorkspace(req);
+    workspaceId = auth.workspaceId;
+    userId = auth.user.id;
+  } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
+    return res.status(500).json({ error: err.message });
+  }
+
+  const { prompt, systemInstruction, modelId, temperature, maxTokens } = req.body || {};
+  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ error: 'prompt is required for streaming' });
+  }
+
+  const resolvedModel =
+    typeof modelId === 'string' && dlNewProvider.isRegisteredModel(modelId)
+      ? modelId
+      : DL_NEW_DEFAULT_MODEL;
+
+  const existingPause = dlNewProvider.isModelPaused(resolvedModel);
+  if (existingPause) {
+    const fallbackCandidate = dlNewProvider
+      .getModels()
+      .find(m => m.id !== resolvedModel && !dlNewProvider.isModelPaused(m.id))?.id;
+    return res.status(429).json({
+      success: false,
+      code: 'DL_NEW_WEEKLY_RATE_LIMIT',
+      error: existingPause.message,
+      modelId: resolvedModel,
+      resetAtUtc: existingPause.resetAtUtc,
+      suggestedFallbackModel: fallbackCandidate || 'gemini-3-flash-preview',
+    });
+  }
+
+  if (!dlNewProvider.isConfigured(workspaceId)) {
+    return res.status(503).json({
+      success: false,
+      error: 'DL_NEW_API_KEY is not configured on the server. Add your dl.new key in Settings -> AI Providers.',
+    });
+  }
+
+  const iterator = dlNewProvider.streamChatCompletion(resolvedModel, {
+    taskType: 'RESEARCH_EXTRACTION',
+    prompt: prompt.trim(),
+    systemInstruction:
+      typeof systemInstruction === 'string' && systemInstruction.trim()
+        ? systemInstruction.trim()
+        : 'You are ResearchFlow AI, an authoritative market intelligence assistant. Provide crisp, cited, factual analysis.',
+    temperature: typeof temperature === 'number' ? temperature : 0.3,
+    maxTokens: typeof maxTokens === 'number' ? maxTokens : 1800,
+    workspaceId,
+    userId,
+  });
+
+  // Peek at first event so an immediate HTTP 429 or upstream config error returns proper JSON status code
+  const firstStep = await iterator.next();
+  const firstEvent = !firstStep.done ? firstStep.value : undefined;
+  if (firstEvent && firstEvent.type === 'rate_limit') {
+    const fallbackCandidate = dlNewProvider
+      .getModels()
+      .find(m => m.id !== resolvedModel && !dlNewProvider.isModelPaused(m.id))?.id;
+    return res.status(429).json({
+      success: false,
+      code: 'DL_NEW_WEEKLY_RATE_LIMIT',
+      error: firstEvent.error,
+      modelId: resolvedModel,
+      resetAtUtc: firstEvent.resetAtUtc || computeNextMondayUtcResetIso(),
+      suggestedFallbackModel: fallbackCandidate || 'gemini-3-flash-preview',
+    });
+  }
+  if (firstEvent && firstEvent.type === 'error') {
+    return res.status(502).json({
+      success: false,
+      error: firstEvent.error,
+      modelId: resolvedModel,
+    });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let clientClosed = false;
+  req.on('close', () => {
+    clientClosed = true;
+  });
+
+  const emitSse = (event: any) => {
+    if (!clientClosed) {
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    }
+  };
+
+  if (!firstStep.done && firstStep.value) {
+    emitSse(firstStep.value);
+  }
+
+  try {
+    for await (const evt of iterator) {
+      if (clientClosed) break;
+      emitSse(evt);
+    }
+  } catch (err: any) {
+    emitSse({
+      type: 'error',
+      model: resolvedModel,
+      error: err?.message || 'Unexpected stream interruption',
+    });
+  } finally {
+    if (!clientClosed) {
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
+  }
+});
+
+// ----------------------------------------------------
 // Research Templates
 // ----------------------------------------------------
 apiRouter.get('/templates', (req: Request, res: Response) => {
@@ -1833,6 +2038,14 @@ apiRouter.post('/templates/:id/run', async (req: Request, res: Response) => {
   if (!template) return res.status(404).json({ error: 'Template not found' });
 
   try {
+    const preferredModel = typeof req.body?.preferredModel === 'string' ? req.body.preferredModel.trim() : '';
+    if (preferredModel) {
+      db.updateWorkspaceAIConfig(wsId, {
+        activeProvider: dlNewProvider.isRegisteredModel(preferredModel) ? 'DL_NEW' : db.getWorkspaceAIConfig(wsId).activeProvider,
+        activeModel: preferredModel,
+      });
+    }
+
     const job = researchService.createJob(
       {
         businessName: req.body.businessName || `${template.name} Execution`,
@@ -3924,7 +4137,7 @@ apiRouter.post('/byok/save', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'provider and apiKey are required' });
     }
 
-    if (String(provider).toUpperCase() !== 'BANSOS') {
+    if (!['BANSOS', 'DL_NEW'].includes(String(provider).toUpperCase())) {
       const byokCheck = entitlementEngine.check(wsId, 'BYOK_ACCESS');
       if (!byokCheck.allowed) {
         return res.status(402).json({

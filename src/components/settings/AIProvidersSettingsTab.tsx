@@ -25,6 +25,7 @@ import {
   Check,
 } from 'lucide-react';
 import { BansosControlPanel } from './BansosControlPanel';
+import { DlNewControlPanel } from './DlNewControlPanel';
 
 const PROVIDER_METADATA: Record<
   AIProviderType,
@@ -93,6 +94,18 @@ const PROVIDER_METADATA: Record<
       { id: 'glm-5.4', label: 'GLM 5.4 (Structured Reasoning)' },
       { id: 'deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash 1017 (Analytical)' },
       { id: 'gpt-6.2-astra', label: 'GPT 6.2 Astra (Deep Multi-Step)' },
+    ],
+  },
+  DL_NEW: {
+    name: 'dl.new Multi-Model',
+    description: 'OpenAI-compatible unified gateway (https://api.dl.new/v1) for DeepSeek, Kimi, GLM, and Hy4 with SSE streaming.',
+    docsUrl: 'https://dl.new',
+    keyPlaceholder: 'dl_sk_...',
+    models: [
+      { id: 'deepseek/deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash (Fast General Research)', badge: 'Free • Default' },
+      { id: 'moonshotai/kimi-k3.1-pro', label: 'Kimi K3.1 Pro (Complex Reasoning & Synthesis)', badge: 'Reasoning' },
+      { id: 'z-ai/glm-5.3-flash', label: 'GLM 5.3 Flash (Structured Extraction)', badge: 'Extraction' },
+      { id: 'tencent/hy4-flash', label: 'Hy4 Flash (High-Throughput Lightweight)', badge: 'Lightweight' },
     ],
   },
 };
@@ -345,7 +358,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {(Object.keys(PROVIDER_METADATA) as AIProviderType[]).map((prov) => {
             const meta = PROVIDER_METADATA[prov];
             const isSelected = selectedProvider === prov;
@@ -508,6 +521,11 @@ export const AIProvidersSettingsTab: React.FC = () => {
                     : `Connection Error: ${testResult.error}`}
                 </span>
               </div>
+              {!testResult.healthy && /429|weekly|monday/i.test(testResult.error || '') && (
+                <span className="text-[11px] font-semibold text-amber-800 ml-2 shrink-0">
+                  Switch models or wait for Monday 00:00 UTC reset
+                </span>
+              )}
             </div>
           )}
 
@@ -564,6 +582,9 @@ export const AIProvidersSettingsTab: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* dl.new Multi-Model Gateway, Selector & SSE Streaming Console */}
+      <DlNewControlPanel onStatusRefresh={loadData} />
 
       {/* BANSOS.GRATIS Multi-Model Control, Benchmark & Quota Console */}
       <BansosControlPanel onStatusRefresh={loadData} />

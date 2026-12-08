@@ -14,6 +14,7 @@ import {
 import { openRouterProvider } from './providers/openrouterProvider';
 import { geminiProvider } from './providers/geminiProvider';
 import { bansosProvider } from './providers/bansosProvider';
+import { dlNewProvider, DL_NEW_DEFAULT_MODEL } from './providers/dlNewProvider';
 import { freeModelRegistry } from './openrouter/registry';
 import { openRouterCatalog } from './openrouter/catalog';
 import { injectionDefense } from './security/injectionDefense';
@@ -134,12 +135,14 @@ export class AIOrchestrator {
   public getStatus() {
     const health = this.getHealthStatus();
     const availableProviders: string[] = [];
+    if (dlNewProvider.isConfigured()) availableProviders.push('dl_new');
     if (bansosProvider.isConfigured()) availableProviders.push('bansos');
     if (health.geminiStatus === 'CONNECTED') availableProviders.push('gemini');
     if (health.openRouterStatus === 'CONNECTED') availableProviders.push('openrouter');
     if (availableProviders.length === 0) availableProviders.push('heuristic');
     return {
       ...health,
+      dlNewConfigured: dlNewProvider.isConfigured(),
       bansosConfigured: bansosProvider.isConfigured(),
       availableProviders,
     };
@@ -184,7 +187,8 @@ export class AIOrchestrator {
 
     // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless hangs)
     const hasBansosCandidate = candidateChain.some(id => bansosProvider.isRegisteredModel(id));
-    const maxLoopBudgetMs = hasBansosCandidate
+    const hasDlNewCandidate = candidateChain.some(id => dlNewProvider.isRegisteredModel(id));
+    const maxLoopBudgetMs = hasBansosCandidate || hasDlNewCandidate
       ? Math.max((options.timeoutPerModelMs || 48_000) * 3, 120_000)
       : Math.max((options.timeoutPerModelMs || 6000) * 2, 12000);
     for (let i = 0; i < candidateChain.length; i++) {
@@ -214,14 +218,26 @@ export class AIOrchestrator {
         continue;
       }
 
-      const isBansosModel = bansosProvider.isRegisteredModel(modelId);
-      const isGeminiModel = !isBansosModel && (modelId.startsWith('gemini') || modelId.includes('gemini-'));
-      const isOpenRouterModel = !isBansosModel && !isGeminiModel && modelId !== 'heuristic';
+      const isDlNewModel = dlNewProvider.isRegisteredModel(modelId);
+      const isBansosModel = !isDlNewModel && bansosProvider.isRegisteredModel(modelId);
+      const isGeminiModel = !isDlNewModel && !isBansosModel && (modelId.startsWith('gemini') || modelId.includes('gemini-'));
+      const isOpenRouterModel = !isDlNewModel && !isBansosModel && !isGeminiModel && modelId !== 'heuristic';
 
       try {
         let res: AIProviderResponse<T>;
 
-        if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
+        if (isDlNewModel && dlNewProvider.isConfigured(workspaceId)) {
+          res = await dlNewProvider.generateStructured<T>(modelId, {
+            taskType: options.taskType,
+            prompt: budgeted.finalUserPrompt,
+            systemInstruction: budgeted.systemPrompt,
+            schema: options.schema,
+            temperature: options.temperature ?? 0.2,
+            workspaceId,
+            userId: options.userId,
+            timeoutMs: options.timeoutPerModelMs || 45_000,
+          });
+        } else if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
           res = await bansosProvider.generateStructured<T>(modelId, {
             taskType: options.taskType,
             prompt: budgeted.finalUserPrompt,
@@ -263,7 +279,7 @@ export class AIOrchestrator {
           if (validated.isValid) {
             successfulData = validated.data;
             usedModel = modelId;
-            usedProvider = isBansosModel ? 'bansos' : (isOpenRouterModel ? 'openrouter' : 'gemini');
+            usedProvider = isDlNewModel ? 'dl_new' : (isBansosModel ? 'bansos' : (isOpenRouterModel ? 'openrouter' : 'gemini'));
             validationStatus = res.repaired ? 'REPAIRED' : 'VALID';
             inputTokens = res.inputTokens || 0;
             outputTokens = res.outputTokens || 0;
@@ -385,31 +401,58 @@ export class AIOrchestrator {
 
     const wsId = options.workspaceId || 'ws_default_prod';
     const chain: string[] = [];
+    const hasDlNew = dlNewProvider.isConfigured(wsId);
     const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
     const hasGemini = geminiProvider.isConfigured();
     const hasOpenRouter = openRouterProvider.isConfigured();
     const activeGemini = ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-flash-latest']
       .filter(m => this.isGeminiAvailable(m));
+    const dlNewModels = hasDlNew
+      ? dlNewProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel)
+      : [];
     const bansosModels = hasBansos
       ? bansosProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel)
       : [];
     const wsConfig = db.getWorkspaceAIConfig(wsId);
     const strictByokBansos =
       wsConfig.mode === 'BYOK' && wsConfig.strictBYOKOnly && wsConfig.activeProvider === 'BANSOS';
+    const strictByokDlNew =
+      wsConfig.mode === 'BYOK' && wsConfig.strictBYOKOnly && wsConfig.activeProvider === 'DL_NEW';
+
+    if (strictByokDlNew) {
+      if (dlNewModels.length > 0) return dlNewModels;
+      const pause = dlNewProvider.getRateLimitStates().find(s => s.paused);
+      throw new Error(
+        pause
+          ? pause.message
+          : 'Strict BYOK mode active for dl.new, but dl.new is missing a valid key or paused until Monday 00:00 UTC.'
+      );
+    }
 
     if (strictByokBansos) {
       if (bansosModels.length > 0) return bansosModels;
       throw new Error('Strict BYOK mode active for BANSOS, but BANSOS provider is disabled or missing a valid key.');
     }
 
-    const preferBansosFirst = wsConfig.activeProvider === 'BANSOS' || (hasBansos && activeGemini.length === 0);
+    const preferDlNewFirst =
+      wsConfig.activeProvider === 'DL_NEW' ||
+      (options.preferredModel && dlNewProvider.isRegisteredModel(options.preferredModel)) ||
+      (hasDlNew && !hasBansos && activeGemini.length === 0);
+    const preferBansosFirst =
+      !preferDlNewFirst && (wsConfig.activeProvider === 'BANSOS' || (hasBansos && activeGemini.length === 0));
 
     if (this.routingMode === 'BALANCED') {
+      if (preferDlNewFirst && dlNewModels.length > 0) {
+        chain.push(...dlNewModels.slice(0, 3));
+      }
       if (preferBansosFirst && bansosModels.length > 0) {
         chain.push(...bansosModels.slice(0, 3));
       }
       if (hasGemini && activeGemini.length > 0) {
         chain.push(...activeGemini.slice(0, 2));
+      }
+      if (!preferDlNewFirst && dlNewModels.length > 0) {
+        chain.push(...dlNewModels.slice(0, 2));
       }
       if (!preferBansosFirst && bansosModels.length > 0) {
         chain.push(...bansosModels.slice(0, 3));
@@ -419,6 +462,9 @@ export class AIOrchestrator {
         chain.push(...freeModels.slice(0, 2));
       }
     } else if (this.routingMode === 'FREE_ONLY') {
+      if (hasDlNew && dlNewModels.length > 0) {
+        chain.push(...dlNewModels.slice(0, 2));
+      }
       if (hasBansos && bansosModels.length > 0) {
         chain.push(...bansosModels.slice(0, 2));
       }
@@ -431,13 +477,14 @@ export class AIOrchestrator {
       }
     } else {
       if (options.preferredModel) chain.push(options.preferredModel);
+      if (dlNewModels.length > 0) chain.push(...dlNewModels.slice(0, 2));
       if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
       if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
       if (hasOpenRouter) chain.push('openrouter/free');
     }
 
     if (chain.length === 0) {
-      chain.push('gemini-3-flash-preview', 'openrouter/free');
+      chain.push(DL_NEW_DEFAULT_MODEL, 'gemini-3-flash-preview', 'openrouter/free');
     }
 
     return Array.from(new Set(chain));

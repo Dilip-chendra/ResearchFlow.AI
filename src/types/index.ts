@@ -742,7 +742,7 @@ export type AIRoutingMode = 'FREE_ONLY' | 'BALANCED' | 'CUSTOM';
 export interface ModelCapabilityProfile {
   id: string;
   name: string;
-  provider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'heuristic';
+  provider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'dl_new' | 'heuristic';
   contextWindow: number;
   supportsStructuredOutput: boolean;
   supportsJsonSchema: boolean;
@@ -1685,7 +1685,7 @@ export interface WebhookEventRecord {
 // Enterprise-Grade BYOK (Bring Your Own Key) & AI Gateway
 // ---------------------------------------------------------------------------
 
-export type AIProviderType = 'OPENROUTER' | 'GEMINI' | 'OPENAI' | 'ANTHROPIC' | 'BANSOS';
+export type AIProviderType = 'OPENROUTER' | 'GEMINI' | 'OPENAI' | 'ANTHROPIC' | 'BANSOS' | 'DL_NEW';
 
 export interface BYOKKeyRecord {
   id: string;
@@ -2124,6 +2124,47 @@ export interface BansosUsageSummary {
     totalTokens: number;
     requests: number;
   }[];
+}
+
+// ---------------------------------------------------------------------------
+// dl.new OpenAI-Compatible Multi-Model Gateway Types
+// ---------------------------------------------------------------------------
+export type DlNewModelId =
+  | 'deepseek/deepseek-v4.1-flash-1017'
+  | 'moonshotai/kimi-k3.1-pro'
+  | 'z-ai/glm-5.3-flash'
+  | 'tencent/hy4-flash';
+
+export interface DlNewModelMetadata {
+  id: DlNewModelId;
+  label: string;
+  shortLabel: string;
+  tierLabel: string;
+  description: string;
+  isDefault: boolean;
+  recommendedTasks: string[];
+}
+
+export interface DlNewRateLimitState {
+  modelId: string;
+  paused: boolean;
+  pausedAt?: string;
+  resetAtUtc: string;
+  message: string;
+}
+
+export interface DlNewStatusResponse {
+  success: boolean;
+  configured: boolean;
+  hasEnvKey: boolean;
+  hasByokKey: boolean;
+  byokMask?: string;
+  baseUrl: string;
+  defaultModel: DlNewModelId;
+  activeModel: string;
+  models: DlNewModelMetadata[];
+  rateLimitStates: DlNewRateLimitState[];
+  nextMondayResetUtc: string;
 }
 
 

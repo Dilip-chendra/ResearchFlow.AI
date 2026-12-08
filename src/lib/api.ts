@@ -65,6 +65,8 @@ import {
   BansosModelProfile,
   BansosUsageSummary,
   BansosModelBenchmarkReport,
+  DlNewStatusResponse,
+  DlNewRateLimitState,
 } from '../types';
 
 const getStorageItem = (key: string): string | null => {
@@ -113,22 +115,25 @@ export function setDemoModeHeader(isDemo: boolean) {
   }
 }
 
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = currentAuthToken || getStorageItem('rf_auth_token');
+  const demoMode = currentDemoMode || getStorageItem('rf_demo_mode') === 'true';
+  const wsId = currentWorkspaceId || getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
+  return {
+    'Content-Type': 'application/json',
+    'x-workspace-id': wsId,
+    ...(demoMode ? { 'x-demo-mode': 'true' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extra || {}),
+  };
+}
+
 async function request<T>(endpoint: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   const timeoutMs = options.timeoutMs || 60000;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  const token = currentAuthToken || getStorageItem('rf_auth_token');
-  const demoMode = currentDemoMode || getStorageItem('rf_demo_mode') === 'true';
-  const wsId = currentWorkspaceId || getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'x-workspace-id': wsId,
-    ...(demoMode ? { 'x-demo-mode': 'true' } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...((options.headers as Record<string, string>) || {}),
-  };
+  const headers = buildAuthHeaders((options.headers as Record<string, string>) || {});
 
   try {
     const response = await fetch(endpoint, {
@@ -247,6 +252,7 @@ export const api = {
     targetAudience: string;
     competitorUrls: string[];
     additionalUrls?: string[];
+    preferredModel?: string;
   }) => request<ResearchJob>('/api/research/jobs', { method: 'POST', body: JSON.stringify(data) }),
   discoverCompetitors: (data: {
     businessName?: string;
@@ -746,8 +752,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ modelId }),
     }),
-  pingAi: (provider: 'openrouter' | 'gemini', modelId?: string) =>
-    request<{ healthy: boolean; latencyMs: number; error?: string }>('/api/ai/ping', {
+  pingAi: (provider: 'openrouter' | 'gemini' | 'bansos' | 'dl_new', modelId?: string) =>
+    request<{ healthy: boolean; latencyMs: number; error?: string; code?: string; resetAtUtc?: string }>('/api/ai/ping', {
       method: 'POST',
       body: JSON.stringify({ provider, modelId }),
     }),
@@ -865,5 +871,115 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(opts),
     }),
+
+  // dl.new OpenAI-Compatible Multi-Model Gateway & SSE Streaming
+  getDlNewStatus: () => request<DlNewStatusResponse>('/api/ai/dlnew/status'),
+  resetDlNewPause: (modelId?: string) =>
+    request<{ success: boolean; rateLimitStates: DlNewRateLimitState[]; nextMondayResetUtc: string }>(
+      '/api/ai/dlnew/reset-pause',
+      { method: 'POST', body: JSON.stringify({ modelId }) }
+    ),
+  streamDlNewChat: async (
+    params: {
+      prompt: string;
+      modelId?: string;
+      systemInstruction?: string;
+      temperature?: number;
+      maxTokens?: number;
+      signal?: AbortSignal;
+    },
+    callbacks: {
+      onDelta?: (text: string) => void;
+      onReasoning?: (text: string) => void;
+      onNotice?: (message: string) => void;
+      onDone?: (meta: { model?: string; latencyMs?: number; usage?: any }) => void;
+      onRateLimit?: (info: { error: string; resetAtUtc: string; suggestedFallbackModel?: string }) => void;
+    }
+  ): Promise<void> => {
+    const response = await fetch('/api/ai/dlnew/stream', {
+      method: 'POST',
+      headers: buildAuthHeaders(),
+      body: JSON.stringify({
+        prompt: params.prompt,
+        modelId: params.modelId,
+        systemInstruction: params.systemInstruction,
+        temperature: params.temperature,
+        maxTokens: params.maxTokens,
+      }),
+      signal: params.signal,
+    });
+
+    if (response.status === 429) {
+      const body = await response.json().catch(() => ({}));
+      const resetAtUtc = body.resetAtUtc || 'Monday 00:00 UTC';
+      const msg =
+        body.error ||
+        `dl.new weekly rate limit reached (HTTP 429). Please switch models or wait for the Monday 00:00 UTC reset (${resetAtUtc}).`;
+      callbacks.onRateLimit?.({
+        error: msg,
+        resetAtUtc,
+        suggestedFallbackModel: body.suggestedFallbackModel,
+      });
+      const err: any = new Error(msg);
+      err.status = 429;
+      err.code = 'DL_NEW_WEEKLY_RATE_LIMIT';
+      err.resetAtUtc = resetAtUtc;
+      err.suggestedFallbackModel = body.suggestedFallbackModel;
+      throw err;
+    }
+
+    if (!response.ok || !response.body) {
+      const errBody = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(errBody.error || `dl.new stream failed (${response.status})`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') return;
+        try {
+          const evt = JSON.parse(payload);
+          if (evt.type === 'delta' && evt.content) {
+            callbacks.onDelta?.(evt.content);
+          } else if (evt.type === 'delta' && evt.reasoning) {
+            callbacks.onReasoning?.(evt.reasoning);
+          } else if (evt.type === 'notice' && evt.message) {
+            callbacks.onNotice?.(evt.message);
+          } else if (evt.type === 'done') {
+            callbacks.onDone?.({ model: evt.model, latencyMs: evt.latencyMs, usage: evt.usage });
+          } else if (evt.type === 'rate_limit') {
+            callbacks.onRateLimit?.({
+              error: evt.error,
+              resetAtUtc: evt.resetAtUtc || 'Monday 00:00 UTC',
+              suggestedFallbackModel: evt.suggestedFallbackModel,
+            });
+            throw Object.assign(new Error(evt.error || 'Weekly rate limit reached (HTTP 429)'), {
+              status: 429,
+              code: 'DL_NEW_WEEKLY_RATE_LIMIT',
+              resetAtUtc: evt.resetAtUtc,
+            });
+          } else if (evt.type === 'error') {
+            throw new Error(evt.error || 'dl.new stream error');
+          }
+        } catch (err: any) {
+          if (err?.status === 429 || err?.message === 'dl.new stream error' || err?.code === 'DL_NEW_WEEKLY_RATE_LIMIT') {
+            throw err;
+          }
+        }
+      }
+    }
+  },
 };
 

@@ -49,6 +49,7 @@ export const NewResearchModal: React.FC = () => {
     activeWorkspace?.targetAudience || 'University CS seniors, bootcamp grads, and junior tech pivoters.'
   );
   const [researchNotes, setResearchNotes] = useState('');
+  const [preferredModel, setPreferredModel] = useState<string>('deepseek/deepseek-v4.1-flash-1017');
 
   // Ingestion Mode State
   const [ingestionMode, setIngestionMode] = useState<IngestionMode>('file');
@@ -84,6 +85,13 @@ export const NewResearchModal: React.FC = () => {
       if (activeWorkspace.businessName) setBusinessName(activeWorkspace.businessName);
       if (activeWorkspace.description) setBusinessDescription(activeWorkspace.description);
       if (activeWorkspace.targetAudience) setTargetAudience(activeWorkspace.targetAudience);
+      api.getAIConfig()
+        .then(res => {
+          if (res?.config?.activeModel) {
+            setPreferredModel(res.config.activeModel);
+          }
+        })
+        .catch(() => {});
     }
   }, [isNewResearchModalOpen, activeWorkspace?.id]);
 
@@ -367,6 +375,7 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
         campaignObjective,
         targetAudience,
         competitorUrls,
+        preferredModel,
       });
 
       addToast(`Created research job with ${competitorUrls.length} source(s). Running pipeline...`, 'success');
@@ -567,6 +576,36 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
               />
             </div>
           )}
+
+          {/* AI Research Model Selector */}
+          <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <label htmlFor="research-model-selector" className="font-bold text-zinc-800 text-xs block">
+                AI Model Routing (dl.new / Workspace)
+              </label>
+              <span className="text-[11px] text-zinc-500">
+                Defaults to DeepSeek V4.1 Flash on the free tier with automatic failover.
+              </span>
+            </div>
+            <select
+              id="research-model-selector"
+              value={preferredModel}
+              onChange={(e) => setPreferredModel(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <optgroup label="dl.new Multi-Model Gateway">
+                <option value="deepseek/deepseek-v4.1-flash-1017">DeepSeek V4.1 Flash (Free • Default)</option>
+                <option value="moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro (Complex Reasoning)</option>
+                <option value="z-ai/glm-5.3-flash">GLM 5.3 Flash (Structured Extraction)</option>
+                <option value="tencent/hy4-flash">Hy4 Flash (High-Throughput Lightweight)</option>
+              </optgroup>
+              <optgroup label="Additional Configured Providers">
+                <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
+                <option value="openrouter/free">OpenRouter Free Auto-Router</option>
+                <option value="qwen4-max">BANSOS Qwen4 Max</option>
+              </optgroup>
+            </select>
+          </div>
 
           {/* ========================================================= */}
           {/* BULK COMPETITOR INGESTION SUITE */}

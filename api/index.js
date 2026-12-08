@@ -6525,13 +6525,14 @@ function maskApiKey(rawKey) {
   if (trimmed.startsWith("sk-proj-")) prefixLength = 8;
   if (trimmed.startsWith("sk-ant-")) prefixLength = 7;
   if (trimmed.startsWith("sk-or-v1-")) prefixLength = 9;
+  if (trimmed.startsWith("dl_sk_")) prefixLength = 6;
   const prefix = trimmed.slice(0, prefixLength);
   const suffix = trimmed.slice(-4);
   return `${prefix}...${suffix}`;
 }
 function redactSecrets(input) {
   if (!input) return "";
-  return input.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer [REDACTED]").replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, "sk-[REDACTED]").replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, "AIzaSy[REDACTED]");
+  return input.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer [REDACTED]").replace(/\bdl_sk_[A-Za-z0-9_\-]{12,}\b/g, "dl_sk_[REDACTED]").replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, "sk-[REDACTED]").replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, "AIzaSy[REDACTED]");
 }
 var ENCRYPTION_KEY_HEX;
 var init_cryptoVault = __esm({
@@ -7354,6 +7355,576 @@ Target Fact: Rival X raised Pro tier from $49 to $79 per seat. Compute the exact
   }
 });
 
+// server/ai/providers/dlNewProvider.ts
+function computeNextMondayUtcResetIso(now = /* @__PURE__ */ new Date()) {
+  const day = now.getUTCDay();
+  const daysUntilMonday = (8 - day) % 7 || 7;
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysUntilMonday, 0, 0, 0, 0)
+  ).toISOString();
+}
+function buildWeeklyPauseMessage(modelId, resetAtUtc, upstreamDetail) {
+  const detail = upstreamDetail ? ` (${redactSecrets(upstreamDetail).slice(0, 140)})` : "";
+  return `dl.new weekly rate limit reached (HTTP 429) on ${modelId}${detail}. Switch models or fallback providers, or wait until the Monday 00:00 UTC reset (${resetAtUtc}).`;
+}
+function stripDlNewPlanNotice(text) {
+  const match = text.match(/^(\[dl\.new\][^\r\n]+)\r?\n\r?\n([\s\S]*)$/);
+  if (!match) {
+    return { cleanText: text };
+  }
+  return {
+    planNotice: match[1].trim(),
+    cleanText: match[2]
+  };
+}
+var DL_NEW_BASE_URL, DL_NEW_DEFAULT_MODEL, DEFAULT_TIMEOUT_MS, DL_NEW_MODELS, DL_NEW_TASK_ROUTING, DlNewProvider, dlNewProvider;
+var init_dlNewProvider = __esm({
+  "server/ai/providers/dlNewProvider.ts"() {
+    init_jsonParser();
+    init_cryptoVault();
+    init_store();
+    init_logger();
+    DL_NEW_BASE_URL = "https://api.dl.new/v1";
+    DL_NEW_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+    DEFAULT_TIMEOUT_MS = 45e3;
+    DL_NEW_MODELS = [
+      {
+        id: "deepseek/deepseek-v4.1-flash-1017",
+        label: "DeepSeek V4.1 Flash (Default \u2022 Free Tier)",
+        shortLabel: "DeepSeek V4.1 Flash",
+        tierLabel: "Free \u2022 Default",
+        description: "Default free-tier fast general research, analysis, and rapid synthesis model.",
+        isDefault: true,
+        recommendedTasks: ["RESEARCH_EXTRACTION", "EXTRACTION", "VALIDATION", "GENERAL"]
+      },
+      {
+        id: "moonshotai/kimi-k3.1-pro",
+        label: "Kimi K3.1 Pro (Complex Reasoning)",
+        shortLabel: "Kimi K3.1 Pro",
+        tierLabel: "Reasoning",
+        description: "Complex reasoning, deep synthesis, and multi-document analysis.",
+        isDefault: false,
+        recommendedTasks: ["INTELLIGENCE_SYNTHESIS", "CONFLICT_ANALYSIS", "CAMPAIGN_STRATEGY", "SYNTHESIS"]
+      },
+      {
+        id: "z-ai/glm-5.3-flash",
+        label: "GLM 5.3 Flash (Structured Extraction)",
+        shortLabel: "GLM 5.3 Flash",
+        tierLabel: "Extraction",
+        description: "Structured JSON extraction and fast evidence summarization.",
+        isDefault: false,
+        recommendedTasks: ["EVIDENCE_NORMALIZATION", "EXECUTIVE_SUMMARY", "STRUCTURED_REPAIR", "RESEARCH_EXTRACTION"]
+      },
+      {
+        id: "tencent/hy4-flash",
+        label: "Hy4 Flash (High-Throughput)",
+        shortLabel: "Hy4 Flash",
+        tierLabel: "Lightweight",
+        description: "High-throughput lightweight classification and fast verification tasks.",
+        isDefault: false,
+        recommendedTasks: ["TASK_IDENTIFICATION", "QUALITY_EVALUATION", "EVALUATION", "VALIDATION"]
+      }
+    ];
+    DL_NEW_TASK_ROUTING = {
+      RESEARCH_EXTRACTION: ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash", "moonshotai/kimi-k3.1-pro"],
+      EXTRACTION: ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash", "tencent/hy4-flash"],
+      EVIDENCE_NORMALIZATION: ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017", "tencent/hy4-flash"],
+      CONFLICT_ANALYSIS: ["moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"],
+      INTELLIGENCE_SYNTHESIS: ["moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"],
+      SYNTHESIS: ["moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"],
+      CAMPAIGN_STRATEGY: ["moonshotai/kimi-k3.1-pro", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"],
+      CONTENT_GENERATION: ["deepseek/deepseek-v4.1-flash-1017", "moonshotai/kimi-k3.1-pro", "z-ai/glm-5.3-flash"],
+      EXECUTIVE_SUMMARY: ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017", "moonshotai/kimi-k3.1-pro"],
+      TASK_IDENTIFICATION: ["tencent/hy4-flash", "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"],
+      VALIDATION: ["deepseek/deepseek-v4.1-flash-1017", "tencent/hy4-flash", "z-ai/glm-5.3-flash"],
+      EVALUATION: ["tencent/hy4-flash", "deepseek/deepseek-v4.1-flash-1017", "moonshotai/kimi-k3.1-pro"],
+      QUALITY_EVALUATION: ["tencent/hy4-flash", "z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017"],
+      STRUCTURED_REPAIR: ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017", "tencent/hy4-flash"]
+    };
+    DlNewProvider = class {
+      constructor() {
+        this.name = "dl_new";
+        this.weeklyPauses = /* @__PURE__ */ new Map();
+      }
+      isRegisteredModel(modelId) {
+        return DL_NEW_MODELS.some((m) => m.id === modelId);
+      }
+      getModels() {
+        return DL_NEW_MODELS.map((m) => ({ ...m }));
+      }
+      /**
+       * Resolves DL_NEW API key strictly on server side (per-workspace BYOK -> DL_NEW_API_KEY env).
+       */
+      resolveApiKey(workspaceId, customApiKey) {
+        if (customApiKey && customApiKey.trim().length > 5) {
+          return customApiKey.trim();
+        }
+        if (workspaceId) {
+          const byok = db.getBYOKKey(workspaceId, "DL_NEW");
+          if (byok && byok.isActive) {
+            try {
+              const plain = decryptSecret(byok.encryptedKey);
+              if (plain && plain.trim().length > 5) return plain.trim();
+            } catch (err) {
+              logger.warn(`[dl.new] Failed decrypting workspace BYOK key (${workspaceId}): ${redactSecrets(err.message)}`);
+            }
+          }
+        }
+        const envKey = process.env.DL_NEW_API_KEY;
+        return envKey && envKey.trim().length > 5 ? envKey.trim() : void 0;
+      }
+      isConfigured(workspaceId) {
+        return Boolean(this.resolveApiKey(workspaceId));
+      }
+      isModelPaused(modelId) {
+        const state = this.weeklyPauses.get(modelId);
+        if (!state || !state.paused) return null;
+        if (Date.now() >= new Date(state.resetAtUtc).getTime()) {
+          this.weeklyPauses.delete(modelId);
+          return null;
+        }
+        return state;
+      }
+      markModelWeeklyPaused(modelId, resetAtUtc, upstreamDetail) {
+        const resolvedReset = resetAtUtc || computeNextMondayUtcResetIso();
+        const state = {
+          modelId,
+          paused: true,
+          pausedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          resetAtUtc: resolvedReset,
+          message: buildWeeklyPauseMessage(modelId, resolvedReset, upstreamDetail)
+        };
+        this.weeklyPauses.set(modelId, state);
+        return state;
+      }
+      clearWeeklyPause(modelId) {
+        if (modelId) {
+          this.weeklyPauses.delete(modelId);
+        } else {
+          this.weeklyPauses.clear();
+        }
+      }
+      getRateLimitStates() {
+        const now = Date.now();
+        const nextReset = computeNextMondayUtcResetIso();
+        return DL_NEW_MODELS.map((model) => {
+          const existing = this.weeklyPauses.get(model.id);
+          if (existing && now < new Date(existing.resetAtUtc).getTime()) {
+            return existing;
+          }
+          if (existing) {
+            this.weeklyPauses.delete(model.id);
+          }
+          return {
+            modelId: model.id,
+            paused: false,
+            resetAtUtc: nextReset,
+            message: "Operational"
+          };
+        });
+      }
+      getCandidateChainForTask(workspaceId, taskType, preferredModel) {
+        if (!this.isConfigured(workspaceId)) return [];
+        const taskModels = DL_NEW_TASK_ROUTING[taskType] || [DL_NEW_DEFAULT_MODEL];
+        const wsConfig = db.getWorkspaceAIConfig(workspaceId);
+        const activePref = preferredModel && this.isRegisteredModel(preferredModel) ? preferredModel : wsConfig.activeProvider === "DL_NEW" && wsConfig.activeModel && this.isRegisteredModel(wsConfig.activeModel) ? wsConfig.activeModel : void 0;
+        const combined = Array.from(
+          /* @__PURE__ */ new Set([
+            ...activePref ? [activePref] : [],
+            ...taskModels,
+            ...DL_NEW_MODELS.map((m) => m.id)
+          ])
+        ).filter((id) => this.isRegisteredModel(id));
+        return combined.filter((id) => !this.isModelPaused(id));
+      }
+      async healthCheck(customApiKey, modelId = DL_NEW_DEFAULT_MODEL) {
+        const resolvedModel = this.isRegisteredModel(modelId) ? modelId : DL_NEW_DEFAULT_MODEL;
+        const key = this.resolveApiKey(void 0, customApiKey);
+        if (!key) {
+          return { healthy: false, latencyMs: 0, error: "DL_NEW_API_KEY not configured on server" };
+        }
+        const res = await this.generateText(
+          resolvedModel,
+          {
+            taskType: "VALIDATION",
+            prompt: "Reply ONLY with OK",
+            temperature: 0,
+            maxTokens: 350,
+            timeoutMs: 25e3
+          },
+          key
+        );
+        if (res.success && res.content.trim().length > 0) {
+          return { healthy: true, latencyMs: res.latencyMs };
+        }
+        const pause = this.isModelPaused(resolvedModel);
+        return {
+          healthy: false,
+          latencyMs: res.latencyMs,
+          error: res.errorMessage || "dl.new health check failed",
+          code: res.failureCategory === "RATE_LIMIT" ? "DL_NEW_WEEKLY_RATE_LIMIT" : void 0,
+          resetAtUtc: pause?.resetAtUtc
+        };
+      }
+      async generateText(modelId, options, customApiKey) {
+        return this.executeChatCompletion(modelId || DL_NEW_DEFAULT_MODEL, options, false, customApiKey);
+      }
+      async generateStructured(modelId, options, customApiKey) {
+        const res = await this.executeChatCompletion(modelId || DL_NEW_DEFAULT_MODEL, options, true, customApiKey);
+        if (!res.success) {
+          return { ...res, structuredData: void 0 };
+        }
+        try {
+          const parsed = extractAndParseJson(res.content);
+          return {
+            ...res,
+            structuredData: parsed.data,
+            repaired: parsed.repaired
+          };
+        } catch (err) {
+          return {
+            ...res,
+            structuredData: void 0,
+            success: false,
+            failureCategory: "INVALID_RESPONSE",
+            errorMessage: `dl.new (${res.model}) returned unparseable JSON: ${redactSecrets(err.message)}`
+          };
+        }
+      }
+      /**
+       * Streams chat/research responses directly from https://api.dl.new/v1/chat/completions (stream: true).
+       */
+      async *streamChatCompletion(modelId, options, customApiKey) {
+        const resolvedModel = modelId || DL_NEW_DEFAULT_MODEL;
+        const paused = this.isModelPaused(resolvedModel);
+        if (paused) {
+          yield {
+            type: "rate_limit",
+            model: resolvedModel,
+            code: "DL_NEW_WEEKLY_RATE_LIMIT",
+            resetAtUtc: paused.resetAtUtc,
+            error: paused.message
+          };
+          return;
+        }
+        const key = this.resolveApiKey(options.workspaceId, customApiKey);
+        if (!key) {
+          yield {
+            type: "error",
+            model: resolvedModel,
+            error: "DL_NEW_API_KEY is not configured on the server."
+          };
+          return;
+        }
+        const startTime = Date.now();
+        const timeoutMs = options.timeoutMs ?? 9e4;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        const messages = [];
+        if (options.systemInstruction) {
+          messages.push({ role: "system", content: options.systemInstruction });
+        }
+        messages.push({ role: "user", content: options.prompt });
+        try {
+          const response = await fetch(`${DL_NEW_BASE_URL}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`
+            },
+            body: JSON.stringify({
+              model: resolvedModel,
+              messages,
+              temperature: options.temperature ?? 0.3,
+              max_tokens: Math.max(2400, options.maxTokens ?? 3200),
+              stream: true
+            }),
+            signal: controller.signal
+          });
+          if (response.status === 429) {
+            const rawErr = await response.text().catch(() => "");
+            const resetAtUtc = this.parseResetTimestampFromHeaders(response.headers) || computeNextMondayUtcResetIso();
+            const pauseState = this.markModelWeeklyPaused(resolvedModel, resetAtUtc, rawErr);
+            yield {
+              type: "rate_limit",
+              model: resolvedModel,
+              code: "DL_NEW_WEEKLY_RATE_LIMIT",
+              resetAtUtc: pauseState.resetAtUtc,
+              error: pauseState.message
+            };
+            return;
+          }
+          if (!response.ok || !response.body) {
+            const rawErr = await response.text().catch(() => response.statusText);
+            yield {
+              type: "error",
+              model: resolvedModel,
+              error: `dl.new HTTP ${response.status}: ${redactSecrets(rawErr).slice(0, 240)}`
+            };
+            return;
+          }
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let leadingBuffer = "";
+          let noticeChecked = false;
+          let latestUsage;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || "";
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line || !line.startsWith("data:")) continue;
+              const payloadStr = line.slice(5).trim();
+              if (payloadStr === "[DONE]") continue;
+              try {
+                const chunk = JSON.parse(payloadStr);
+                if (chunk?.usage) {
+                  latestUsage = {
+                    promptTokens: Number(chunk.usage.prompt_tokens || 0),
+                    completionTokens: Number(chunk.usage.completion_tokens || 0),
+                    totalTokens: Number(chunk.usage.total_tokens || 0)
+                  };
+                }
+                const delta = chunk?.choices?.[0]?.delta;
+                const reasoningPiece = typeof delta?.reasoning === "string" ? delta.reasoning : void 0;
+                const contentPiece = typeof delta?.content === "string" ? delta.content : "";
+                if (contentPiece) {
+                  if (!noticeChecked) {
+                    leadingBuffer += contentPiece;
+                    if (leadingBuffer.startsWith("[dl.new]")) {
+                      const sepIdx = leadingBuffer.indexOf("\n\n");
+                      if (sepIdx !== -1) {
+                        const noticeText = leadingBuffer.slice(0, sepIdx).trim();
+                        const rest = leadingBuffer.slice(sepIdx + 2);
+                        noticeChecked = true;
+                        yield { type: "notice", message: noticeText, model: resolvedModel };
+                        if (rest) yield { type: "delta", content: rest, model: resolvedModel };
+                      }
+                    } else if (!leadingBuffer.startsWith("[") || leadingBuffer.length >= 9) {
+                      noticeChecked = true;
+                      yield { type: "delta", content: leadingBuffer, model: resolvedModel };
+                      leadingBuffer = "";
+                    }
+                  } else {
+                    yield { type: "delta", content: contentPiece, model: resolvedModel };
+                  }
+                } else if (reasoningPiece) {
+                  yield { type: "delta", content: "", reasoning: reasoningPiece, model: resolvedModel };
+                }
+              } catch {
+              }
+            }
+          }
+          if (!noticeChecked && leadingBuffer) {
+            const stripped = stripDlNewPlanNotice(leadingBuffer);
+            if (stripped.planNotice) {
+              yield { type: "notice", message: stripped.planNotice, model: resolvedModel };
+            }
+            if (stripped.cleanText) {
+              yield { type: "delta", content: stripped.cleanText, model: resolvedModel };
+            }
+          }
+          yield {
+            type: "done",
+            model: resolvedModel,
+            latencyMs: Date.now() - startTime,
+            usage: latestUsage
+          };
+        } catch (err) {
+          const isAbort = err?.name === "AbortError" || /abort|timeout/i.test(err?.message || "");
+          yield {
+            type: "error",
+            model: resolvedModel,
+            error: isAbort ? `dl.new stream timed out after ${timeoutMs}ms.` : redactSecrets(err?.message || "Streaming error")
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      async executeChatCompletion(modelId, options, preferJsonMode, customApiKey) {
+        const resolvedModel = modelId || DL_NEW_DEFAULT_MODEL;
+        const paused = this.isModelPaused(resolvedModel);
+        if (paused) {
+          return {
+            success: false,
+            content: "",
+            model: resolvedModel,
+            provider: "dl_new",
+            latencyMs: 0,
+            failureCategory: "RATE_LIMIT",
+            errorMessage: paused.message
+          };
+        }
+        const key = this.resolveApiKey(options.workspaceId, customApiKey);
+        if (!key) {
+          return {
+            success: false,
+            content: "",
+            model: resolvedModel,
+            provider: "dl_new",
+            latencyMs: 0,
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: "DL_NEW_API_KEY is not configured."
+          };
+        }
+        const startTime = Date.now();
+        const systemText = [
+          options.systemInstruction || "",
+          preferJsonMode ? "Reply ONLY with raw valid JSON text. Never invoke tools or function calls." : ""
+        ].filter(Boolean).join(" ").trim();
+        const messages = [];
+        if (systemText) messages.push({ role: "system", content: systemText });
+        messages.push({ role: "user", content: options.prompt });
+        const maxTokens = Math.max(preferJsonMode ? 2400 : 900, options.maxTokens ?? 2800);
+        const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+        const expectsArray = /\[\s*\{/s.test(options.prompt.slice(-1200)) || options.taskType === "RESEARCH_EXTRACTION" || options.taskType === "TASK_IDENTIFICATION";
+        const useJsonObjectFormat = preferJsonMode && !expectsArray;
+        const doFetch = async (includeResponseFormat) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            const payload = {
+              model: resolvedModel,
+              messages,
+              temperature: options.temperature ?? 0.2,
+              max_tokens: maxTokens
+            };
+            if (includeResponseFormat) {
+              payload.response_format = { type: "json_object" };
+            }
+            return await fetch(`${DL_NEW_BASE_URL}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${key}`
+              },
+              body: JSON.stringify(payload),
+              signal: controller.signal
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+        try {
+          let response = await doFetch(useJsonObjectFormat);
+          if (!response.ok && response.status === 400 && useJsonObjectFormat) {
+            const errTxt = await response.text().catch(() => "");
+            if (/response_format|json_object|unsupported/i.test(errTxt)) {
+              response = await doFetch(false);
+            } else {
+              return this.buildHttpFailure(resolvedModel, response.status, errTxt, Date.now() - startTime);
+            }
+          }
+          const latencyMs = Date.now() - startTime;
+          if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            const resetAtUtc = response.status === 429 ? this.parseResetTimestampFromHeaders(response.headers) : void 0;
+            return this.buildHttpFailure(resolvedModel, response.status, errBody, latencyMs, resetAtUtc);
+          }
+          const data = await response.json();
+          const rawContent = data?.choices?.[0]?.message?.content;
+          if (!rawContent || typeof rawContent !== "string" || !rawContent.trim()) {
+            return {
+              success: false,
+              content: "",
+              model: resolvedModel,
+              provider: "dl_new",
+              latencyMs,
+              failureCategory: "INVALID_RESPONSE",
+              errorMessage: `dl.new (${resolvedModel}) returned empty completion content.`
+            };
+          }
+          const { cleanText, planNotice } = stripDlNewPlanNotice(rawContent);
+          const hasUsage = Boolean(data?.usage && (data.usage.total_tokens || data.usage.completion_tokens));
+          const inputTokens = hasUsage ? Number(data.usage.prompt_tokens || 0) : Math.ceil(options.prompt.length / 4);
+          const outputTokens = hasUsage ? Number(data.usage.completion_tokens || 0) : Math.ceil(cleanText.length / 4);
+          const totalTokens = hasUsage ? Number(data.usage.total_tokens || inputTokens + outputTokens) : inputTokens + outputTokens;
+          return {
+            success: true,
+            content: cleanText,
+            model: resolvedModel,
+            provider: "dl_new",
+            latencyMs,
+            inputTokens,
+            outputTokens,
+            totalTokens,
+            tokensEstimated: !hasUsage,
+            rawResponse: planNotice ? { ...data, planNotice } : data
+          };
+        } catch (err) {
+          const latencyMs = Date.now() - startTime;
+          const isAbort = err?.name === "AbortError" || /abort|timeout/i.test(err?.message || "");
+          return {
+            success: false,
+            content: "",
+            model: resolvedModel,
+            provider: "dl_new",
+            latencyMs,
+            failureCategory: isAbort ? "TIMEOUT" : "NETWORK_ERROR",
+            errorMessage: redactSecrets(err?.message || "dl.new request failed")
+          };
+        }
+      }
+      buildHttpFailure(modelId, status, rawBody, latencyMs, headerResetIso) {
+        const safeMsg = redactSecrets(rawBody).slice(0, 280);
+        if (status === 429) {
+          const pause = this.markModelWeeklyPaused(modelId, headerResetIso || computeNextMondayUtcResetIso(), safeMsg);
+          logger.warn(`[dl.new] HTTP 429 weekly pause triggered for ${modelId} (reset ${pause.resetAtUtc}): ${safeMsg}`);
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "dl_new",
+            latencyMs,
+            failureCategory: "RATE_LIMIT",
+            errorMessage: pause.message
+          };
+        }
+        let failureCategory = "PROVIDER_UNAVAILABLE";
+        if (status === 404) failureCategory = "MODEL_UNAVAILABLE";
+        else if (status === 413) failureCategory = "CONTEXT_TOO_LARGE";
+        logger.warn(`[dl.new] HTTP ${status} for ${modelId}: ${safeMsg}`);
+        return {
+          success: false,
+          content: "",
+          model: modelId,
+          provider: "dl_new",
+          latencyMs,
+          failureCategory,
+          errorMessage: `dl.new (${modelId}) HTTP ${status}: ${safeMsg}`
+        };
+      }
+      parseResetTimestampFromHeaders(headers) {
+        const retryAfter = headers.get("retry-after");
+        if (retryAfter) {
+          const secs = Number(retryAfter);
+          if (!Number.isNaN(secs) && secs > 0) {
+            return new Date(Date.now() + secs * 1e3).toISOString();
+          }
+          const parsedDate = Date.parse(retryAfter);
+          if (!Number.isNaN(parsedDate)) {
+            return new Date(parsedDate).toISOString();
+          }
+        }
+        const rateReset = headers.get("x-ratelimit-reset");
+        if (rateReset) {
+          const epochNum = Number(rateReset);
+          if (!Number.isNaN(epochNum) && epochNum > 0) {
+            const ms = epochNum < 1e10 ? epochNum * 1e3 : epochNum;
+            return new Date(ms).toISOString();
+          }
+        }
+        return void 0;
+      }
+    };
+    dlNewProvider = new DlNewProvider();
+  }
+});
+
 // server/ai/security/injectionDefense.ts
 var injectionDefense;
 var init_injectionDefense = __esm({
@@ -7464,6 +8035,7 @@ var init_orchestrator = __esm({
     init_openrouterProvider();
     init_geminiProvider();
     init_bansosProvider();
+    init_dlNewProvider();
     init_registry();
     init_catalog();
     init_injectionDefense();
@@ -7556,12 +8128,14 @@ var init_orchestrator = __esm({
       getStatus() {
         const health = this.getHealthStatus();
         const availableProviders = [];
+        if (dlNewProvider.isConfigured()) availableProviders.push("dl_new");
         if (bansosProvider.isConfigured()) availableProviders.push("bansos");
         if (health.geminiStatus === "CONNECTED") availableProviders.push("gemini");
         if (health.openRouterStatus === "CONNECTED") availableProviders.push("openrouter");
         if (availableProviders.length === 0) availableProviders.push("heuristic");
         return {
           ...health,
+          dlNewConfigured: dlNewProvider.isConfigured(),
           bansosConfigured: bansosProvider.isConfigured(),
           availableProviders
         };
@@ -7595,7 +8169,8 @@ var init_orchestrator = __esm({
           details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain }
         });
         const hasBansosCandidate = candidateChain.some((id) => bansosProvider.isRegisteredModel(id));
-        const maxLoopBudgetMs = hasBansosCandidate ? Math.max((options.timeoutPerModelMs || 48e3) * 3, 12e4) : Math.max((options.timeoutPerModelMs || 6e3) * 2, 12e3);
+        const hasDlNewCandidate = candidateChain.some((id) => dlNewProvider.isRegisteredModel(id));
+        const maxLoopBudgetMs = hasBansosCandidate || hasDlNewCandidate ? Math.max((options.timeoutPerModelMs || 48e3) * 3, 12e4) : Math.max((options.timeoutPerModelMs || 6e3) * 2, 12e3);
         for (let i = 0; i < candidateChain.length; i++) {
           if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
             logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
@@ -7619,12 +8194,24 @@ var init_orchestrator = __esm({
             });
             continue;
           }
-          const isBansosModel = bansosProvider.isRegisteredModel(modelId);
-          const isGeminiModel = !isBansosModel && (modelId.startsWith("gemini") || modelId.includes("gemini-"));
-          const isOpenRouterModel = !isBansosModel && !isGeminiModel && modelId !== "heuristic";
+          const isDlNewModel = dlNewProvider.isRegisteredModel(modelId);
+          const isBansosModel = !isDlNewModel && bansosProvider.isRegisteredModel(modelId);
+          const isGeminiModel = !isDlNewModel && !isBansosModel && (modelId.startsWith("gemini") || modelId.includes("gemini-"));
+          const isOpenRouterModel = !isDlNewModel && !isBansosModel && !isGeminiModel && modelId !== "heuristic";
           try {
             let res;
-            if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
+            if (isDlNewModel && dlNewProvider.isConfigured(workspaceId)) {
+              res = await dlNewProvider.generateStructured(modelId, {
+                taskType: options.taskType,
+                prompt: budgeted.finalUserPrompt,
+                systemInstruction: budgeted.systemPrompt,
+                schema: options.schema,
+                temperature: options.temperature ?? 0.2,
+                workspaceId,
+                userId: options.userId,
+                timeoutMs: options.timeoutPerModelMs || 45e3
+              });
+            } else if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
               res = await bansosProvider.generateStructured(modelId, {
                 taskType: options.taskType,
                 prompt: budgeted.finalUserPrompt,
@@ -7663,7 +8250,7 @@ var init_orchestrator = __esm({
               if (validated.isValid) {
                 successfulData = validated.data;
                 usedModel = modelId;
-                usedProvider = isBansosModel ? "bansos" : isOpenRouterModel ? "openrouter" : "gemini";
+                usedProvider = isDlNewModel ? "dl_new" : isBansosModel ? "bansos" : isOpenRouterModel ? "openrouter" : "gemini";
                 validationStatus = res.repaired ? "REPAIRED" : "VALID";
                 inputTokens = res.inputTokens || 0;
                 outputTokens = res.outputTokens || 0;
@@ -7771,24 +8358,41 @@ var init_orchestrator = __esm({
         }
         const wsId = options.workspaceId || "ws_default_prod";
         const chain = [];
+        const hasDlNew = dlNewProvider.isConfigured(wsId);
         const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
         const hasGemini = geminiProvider.isConfigured();
         const hasOpenRouter = openRouterProvider.isConfigured();
         const activeGemini = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-flash-latest"].filter((m) => this.isGeminiAvailable(m));
+        const dlNewModels = hasDlNew ? dlNewProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel) : [];
         const bansosModels = hasBansos ? bansosProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel) : [];
         const wsConfig = db.getWorkspaceAIConfig(wsId);
         const strictByokBansos = wsConfig.mode === "BYOK" && wsConfig.strictBYOKOnly && wsConfig.activeProvider === "BANSOS";
+        const strictByokDlNew = wsConfig.mode === "BYOK" && wsConfig.strictBYOKOnly && wsConfig.activeProvider === "DL_NEW";
+        if (strictByokDlNew) {
+          if (dlNewModels.length > 0) return dlNewModels;
+          const pause = dlNewProvider.getRateLimitStates().find((s) => s.paused);
+          throw new Error(
+            pause ? pause.message : "Strict BYOK mode active for dl.new, but dl.new is missing a valid key or paused until Monday 00:00 UTC."
+          );
+        }
         if (strictByokBansos) {
           if (bansosModels.length > 0) return bansosModels;
           throw new Error("Strict BYOK mode active for BANSOS, but BANSOS provider is disabled or missing a valid key.");
         }
-        const preferBansosFirst = wsConfig.activeProvider === "BANSOS" || hasBansos && activeGemini.length === 0;
+        const preferDlNewFirst = wsConfig.activeProvider === "DL_NEW" || options.preferredModel && dlNewProvider.isRegisteredModel(options.preferredModel) || hasDlNew && !hasBansos && activeGemini.length === 0;
+        const preferBansosFirst = !preferDlNewFirst && (wsConfig.activeProvider === "BANSOS" || hasBansos && activeGemini.length === 0);
         if (this.routingMode === "BALANCED") {
+          if (preferDlNewFirst && dlNewModels.length > 0) {
+            chain.push(...dlNewModels.slice(0, 3));
+          }
           if (preferBansosFirst && bansosModels.length > 0) {
             chain.push(...bansosModels.slice(0, 3));
           }
           if (hasGemini && activeGemini.length > 0) {
             chain.push(...activeGemini.slice(0, 2));
+          }
+          if (!preferDlNewFirst && dlNewModels.length > 0) {
+            chain.push(...dlNewModels.slice(0, 2));
           }
           if (!preferBansosFirst && bansosModels.length > 0) {
             chain.push(...bansosModels.slice(0, 3));
@@ -7798,6 +8402,9 @@ var init_orchestrator = __esm({
             chain.push(...freeModels.slice(0, 2));
           }
         } else if (this.routingMode === "FREE_ONLY") {
+          if (hasDlNew && dlNewModels.length > 0) {
+            chain.push(...dlNewModels.slice(0, 2));
+          }
           if (hasBansos && bansosModels.length > 0) {
             chain.push(...bansosModels.slice(0, 2));
           }
@@ -7810,12 +8417,13 @@ var init_orchestrator = __esm({
           }
         } else {
           if (options.preferredModel) chain.push(options.preferredModel);
+          if (dlNewModels.length > 0) chain.push(...dlNewModels.slice(0, 2));
           if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
           if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
           if (hasOpenRouter) chain.push("openrouter/free");
         }
         if (chain.length === 0) {
-          chain.push("gemini-3-flash-preview", "openrouter/free");
+          chain.push(DL_NEW_DEFAULT_MODEL, "gemini-3-flash-preview", "openrouter/free");
         }
         return Array.from(new Set(chain));
       }
@@ -14830,6 +15438,7 @@ init_registry();
 init_openrouterProvider();
 init_geminiProvider();
 init_bansosProvider();
+init_dlNewProvider();
 init_logger();
 
 // server/services/companyIntelligenceService.ts
@@ -16690,6 +17299,7 @@ var anthropicProvider = new AnthropicProvider();
 init_geminiProvider();
 init_openrouterProvider();
 init_bansosProvider();
+init_dlNewProvider();
 init_cryptoVault();
 init_logger();
 var AIGateway = class {
@@ -16723,6 +17333,8 @@ var AIGateway = class {
           return await openRouterProvider.healthCheck(trimmedKey, modelId);
         case "BANSOS":
           return await bansosProvider.healthCheck(trimmedKey, modelId || "qwen4-max");
+        case "DL_NEW":
+          return await dlNewProvider.healthCheck(trimmedKey, modelId || DL_NEW_DEFAULT_MODEL);
         default:
           return { healthy: false, latencyMs: 0, error: `Unsupported provider: ${provider}` };
       }
@@ -16866,6 +17478,23 @@ var AIGateway = class {
           break;
         }
       }
+    } else if (provider === "DL_NEW") {
+      const candidateModels = dlNewProvider.getCandidateChainForTask(workspaceId, options.taskType, modelId);
+      const chain = candidateModels.length > 0 ? candidateModels : [modelId];
+      for (const candidate of chain) {
+        const res = await dlNewProvider.generateStructured(candidate, reqOptions, plainApiKey);
+        providerResponse = res;
+        if (res.success && res.structuredData) {
+          break;
+        }
+      }
+      if (!providerResponse) {
+        const pauseState = dlNewProvider.isModelPaused(modelId);
+        providerResponse = {
+          success: false,
+          errorMessage: pauseState ? pauseState.message : `All dl.new models are currently paused until ${dlNewProvider.getRateLimitStates()[0]?.resetAtUtc || "Monday 00:00 UTC"}. Switch models or fallback providers.`
+        };
+      }
     } else {
       providerResponse = await openRouterProvider.generateStructured(modelId, reqOptions, plainApiKey);
     }
@@ -16929,6 +17558,8 @@ var AIGateway = class {
         return "gemini-2.0-flash";
       case "BANSOS":
         return "qwen4-max";
+      case "DL_NEW":
+        return DL_NEW_DEFAULT_MODEL;
       case "OPENROUTER":
       default:
         return "google/gemini-2.0-flash-001";
@@ -18902,6 +19533,13 @@ apiRouter.post("/research/jobs", async (req, res) => {
     });
   }
   try {
+    const preferredModel = typeof req.body?.preferredModel === "string" ? req.body.preferredModel.trim() : "";
+    if (preferredModel) {
+      db.updateWorkspaceAIConfig(wsId, {
+        activeProvider: dlNewProvider.isRegisteredModel(preferredModel) ? "DL_NEW" : db.getWorkspaceAIConfig(wsId).activeProvider,
+        activeModel: preferredModel
+      });
+    }
     const job = researchService.createJob(
       {
         businessName: String(businessName).trim(),
@@ -19510,10 +20148,12 @@ apiRouter.get("/ai/health", async (req, res) => {
   const openRouterConfigured = openRouterProvider.isConfigured();
   const geminiConfigured = geminiProvider.isConfigured();
   const bansosConfigured = bansosProvider.isConfigured();
+  const dlNewConfigured = dlNewProvider.isConfigured();
   const isLiveCheck = req.query.live === "true";
   let orHealth = null;
   let geminiHealth = null;
   let bansosHealth = null;
+  let dlNewHealth = null;
   if (isLiveCheck) {
     if (openRouterConfigured) {
       orHealth = await openRouterProvider.healthCheck("openrouter/free");
@@ -19523,6 +20163,9 @@ apiRouter.get("/ai/health", async (req, res) => {
     }
     if (bansosConfigured) {
       bansosHealth = await bansosProvider.healthCheck();
+    }
+    if (dlNewConfigured) {
+      dlNewHealth = await dlNewProvider.healthCheck();
     }
   }
   res.json({
@@ -19547,6 +20190,15 @@ apiRouter.get("/ai/health", async (req, res) => {
       latencyMs: bansosHealth?.latencyMs,
       error: bansosHealth?.error,
       modelsCount: bansosProvider.listModelProfiles().length
+    },
+    dl_new: {
+      configured: dlNewConfigured,
+      reachable: dlNewHealth ? dlNewHealth.healthy : dlNewConfigured,
+      status: dlNewConfigured ? dlNewHealth?.healthy === false ? "degraded" : "healthy" : "unconfigured",
+      latencyMs: dlNewHealth?.latencyMs,
+      error: dlNewHealth?.error,
+      defaultModel: DL_NEW_DEFAULT_MODEL,
+      modelsCount: dlNewProvider.getModels().length
     },
     freeModelCatalogCount: orchestratorHealth.freeModelCount || 19,
     orchestrator: orchestratorHealth,
@@ -19634,6 +20286,10 @@ apiRouter.post("/ai/ping", async (req, res) => {
       const ping2 = await bansosProvider.healthCheck(void 0, modelId);
       return res.json(ping2);
     }
+    if (provider === "dl_new") {
+      const ping2 = await dlNewProvider.healthCheck(void 0, modelId || DL_NEW_DEFAULT_MODEL);
+      return res.json(ping2);
+    }
     const ping = await openRouterProvider.healthCheck(void 0, modelId || "openrouter/free");
     return res.json(ping);
   } catch (err) {
@@ -19699,6 +20355,147 @@ apiRouter.post("/ai/bansos/test-models", async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+apiRouter.get("/ai/dlnew/status", (req, res) => {
+  try {
+    const { workspaceId } = requireAuthorizedWorkspace(req);
+    const byokRecord = db.getBYOKKey(workspaceId, "DL_NEW");
+    const wsConfig = db.getWorkspaceAIConfig(workspaceId);
+    const activeModel = wsConfig.activeProvider === "DL_NEW" && wsConfig.activeModel && dlNewProvider.isRegisteredModel(wsConfig.activeModel) ? wsConfig.activeModel : DL_NEW_DEFAULT_MODEL;
+    res.json({
+      success: true,
+      configured: dlNewProvider.isConfigured(workspaceId),
+      hasEnvKey: Boolean(process.env.DL_NEW_API_KEY && process.env.DL_NEW_API_KEY.trim().length > 5),
+      hasByokKey: Boolean(byokRecord && byokRecord.isActive),
+      byokMask: byokRecord?.keyMask,
+      baseUrl: DL_NEW_BASE_URL,
+      defaultModel: DL_NEW_DEFAULT_MODEL,
+      activeModel,
+      models: dlNewProvider.getModels(),
+      rateLimitStates: dlNewProvider.getRateLimitStates(),
+      nextMondayResetUtc: computeNextMondayUtcResetIso()
+    });
+  } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/ai/dlnew/reset-pause", (req, res) => {
+  try {
+    requireAuthorizedWorkspace(req);
+    const { modelId } = req.body || {};
+    dlNewProvider.clearWeeklyPause(typeof modelId === "string" ? modelId : void 0);
+    res.json({
+      success: true,
+      rateLimitStates: dlNewProvider.getRateLimitStates(),
+      nextMondayResetUtc: computeNextMondayUtcResetIso()
+    });
+  } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.post("/ai/dlnew/stream", async (req, res) => {
+  let workspaceId;
+  let userId;
+  try {
+    const auth = requireAuthorizedWorkspace(req);
+    workspaceId = auth.workspaceId;
+    userId = auth.user.id;
+  } catch (err) {
+    if (err.message === "UNAUTHENTICATED") return res.status(401).json({ error: "Unauthenticated" });
+    if (err.message === "UNAUTHORIZED_WORKSPACE") return res.status(403).json({ error: "Forbidden workspace access" });
+    return res.status(500).json({ error: err.message });
+  }
+  const { prompt, systemInstruction, modelId, temperature, maxTokens } = req.body || {};
+  if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
+    return res.status(400).json({ error: "prompt is required for streaming" });
+  }
+  const resolvedModel = typeof modelId === "string" && dlNewProvider.isRegisteredModel(modelId) ? modelId : DL_NEW_DEFAULT_MODEL;
+  const existingPause = dlNewProvider.isModelPaused(resolvedModel);
+  if (existingPause) {
+    const fallbackCandidate = dlNewProvider.getModels().find((m) => m.id !== resolvedModel && !dlNewProvider.isModelPaused(m.id))?.id;
+    return res.status(429).json({
+      success: false,
+      code: "DL_NEW_WEEKLY_RATE_LIMIT",
+      error: existingPause.message,
+      modelId: resolvedModel,
+      resetAtUtc: existingPause.resetAtUtc,
+      suggestedFallbackModel: fallbackCandidate || "gemini-3-flash-preview"
+    });
+  }
+  if (!dlNewProvider.isConfigured(workspaceId)) {
+    return res.status(503).json({
+      success: false,
+      error: "DL_NEW_API_KEY is not configured on the server. Add your dl.new key in Settings -> AI Providers."
+    });
+  }
+  const iterator = dlNewProvider.streamChatCompletion(resolvedModel, {
+    taskType: "RESEARCH_EXTRACTION",
+    prompt: prompt.trim(),
+    systemInstruction: typeof systemInstruction === "string" && systemInstruction.trim() ? systemInstruction.trim() : "You are ResearchFlow AI, an authoritative market intelligence assistant. Provide crisp, cited, factual analysis.",
+    temperature: typeof temperature === "number" ? temperature : 0.3,
+    maxTokens: typeof maxTokens === "number" ? maxTokens : 1800,
+    workspaceId,
+    userId
+  });
+  const firstStep = await iterator.next();
+  const firstEvent = !firstStep.done ? firstStep.value : void 0;
+  if (firstEvent && firstEvent.type === "rate_limit") {
+    const fallbackCandidate = dlNewProvider.getModels().find((m) => m.id !== resolvedModel && !dlNewProvider.isModelPaused(m.id))?.id;
+    return res.status(429).json({
+      success: false,
+      code: "DL_NEW_WEEKLY_RATE_LIMIT",
+      error: firstEvent.error,
+      modelId: resolvedModel,
+      resetAtUtc: firstEvent.resetAtUtc || computeNextMondayUtcResetIso(),
+      suggestedFallbackModel: fallbackCandidate || "gemini-3-flash-preview"
+    });
+  }
+  if (firstEvent && firstEvent.type === "error") {
+    return res.status(502).json({
+      success: false,
+      error: firstEvent.error,
+      modelId: resolvedModel
+    });
+  }
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+  let clientClosed = false;
+  req.on("close", () => {
+    clientClosed = true;
+  });
+  const emitSse = (event) => {
+    if (!clientClosed) {
+      res.write(`data: ${JSON.stringify(event)}
+
+`);
+    }
+  };
+  if (!firstStep.done && firstStep.value) {
+    emitSse(firstStep.value);
+  }
+  try {
+    for await (const evt of iterator) {
+      if (clientClosed) break;
+      emitSse(evt);
+    }
+  } catch (err) {
+    emitSse({
+      type: "error",
+      model: resolvedModel,
+      error: err?.message || "Unexpected stream interruption"
+    });
+  } finally {
+    if (!clientClosed) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  }
+});
 apiRouter.get("/templates", (req, res) => {
   const wsId = getWorkspaceId(req);
   const list = db.listTemplates(wsId);
@@ -19744,6 +20541,13 @@ apiRouter.post("/templates/:id/run", async (req, res) => {
   const template = db.getTemplate(req.params.id, wsId);
   if (!template) return res.status(404).json({ error: "Template not found" });
   try {
+    const preferredModel = typeof req.body?.preferredModel === "string" ? req.body.preferredModel.trim() : "";
+    if (preferredModel) {
+      db.updateWorkspaceAIConfig(wsId, {
+        activeProvider: dlNewProvider.isRegisteredModel(preferredModel) ? "DL_NEW" : db.getWorkspaceAIConfig(wsId).activeProvider,
+        activeModel: preferredModel
+      });
+    }
     const job = researchService.createJob(
       {
         businessName: req.body.businessName || `${template.name} Execution`,
@@ -21540,7 +22344,7 @@ apiRouter.post("/byok/save", async (req, res) => {
     if (!provider || !apiKey) {
       return res.status(400).json({ error: "provider and apiKey are required" });
     }
-    if (String(provider).toUpperCase() !== "BANSOS") {
+    if (!["BANSOS", "DL_NEW"].includes(String(provider).toUpperCase())) {
       const byokCheck = entitlementEngine.check(wsId, "BYOK_ACCESS");
       if (!byokCheck.allowed) {
         return res.status(402).json({
