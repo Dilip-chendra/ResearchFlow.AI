@@ -2498,10 +2498,8 @@ apiRouter.post('/templates/:id/run', async (req: Request, res: Response) => {
   if (!template) return res.status(404).json({ error: 'Template not found' });
 
   try {
-    const allCandidateUrls = [
-      ...(Array.isArray(competitorUrls) ? competitorUrls : []),
-      ...(Array.isArray(additionalUrls) ? additionalUrls : []),
-    ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+    const allCandidateUrls = (Array.isArray(template.sourceUrls) ? template.sourceUrls : [])
+      .filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
     for (const rawUrl of allCandidateUrls) {
       const urlCheck = await validateSafeUrl(rawUrl);
       if (!urlCheck.isValid) {

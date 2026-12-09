@@ -24682,13 +24682,13 @@ apiRouter.post("/research/jobs", async (req, res) => {
     businessDescription,
     campaignObjective,
     targetAudience,
-    competitorUrls: competitorUrls2,
-    additionalUrls: additionalUrls2
+    competitorUrls,
+    additionalUrls
   } = req.body;
   if (!businessName || !String(businessName).trim()) {
     return res.status(400).json({ error: "Business name is required." });
   }
-  const allUrls = [...competitorUrls2 || [], ...additionalUrls2 || []].filter(Boolean);
+  const allUrls = [...competitorUrls || [], ...additionalUrls || []].filter(Boolean);
   if (allUrls.length === 0) {
     return res.status(400).json({ error: "At least one competitor or research URL is required." });
   }
@@ -24710,8 +24710,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
   }
   try {
     const allCandidateUrls = [
-      ...Array.isArray(competitorUrls2) ? competitorUrls2 : [],
-      ...Array.isArray(additionalUrls2) ? additionalUrls2 : []
+      ...Array.isArray(competitorUrls) ? competitorUrls : [],
+      ...Array.isArray(additionalUrls) ? additionalUrls : []
     ].filter((u) => typeof u === "string" && u.trim().length > 0);
     for (const rawUrl of allCandidateUrls) {
       const urlCheck = await validateSafeUrl(rawUrl);
@@ -24736,8 +24736,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
           businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
           campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
           targetAudience: targetAudience || "Target buyers and decision makers",
-          competitorUrls: competitorUrls2 || [],
-          additionalUrls: additionalUrls2 || []
+          competitorUrls: competitorUrls || [],
+          additionalUrls: additionalUrls || []
         },
         wsId
       );
@@ -24751,8 +24751,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
         businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
         campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
         targetAudience: targetAudience || "Target buyers and decision makers",
-        competitorUrls: competitorUrls2 || [],
-        additionalUrls: additionalUrls2 || []
+        competitorUrls: competitorUrls || [],
+        additionalUrls: additionalUrls || []
       },
       wsId
     );
@@ -25879,10 +25879,7 @@ apiRouter.post("/templates/:id/run", async (req, res) => {
   const template = db.getTemplate(req.params.id, wsId);
   if (!template) return res.status(404).json({ error: "Template not found" });
   try {
-    const allCandidateUrls = [
-      ...Array.isArray(competitorUrls) ? competitorUrls : [],
-      ...Array.isArray(additionalUrls) ? additionalUrls : []
-    ].filter((u) => typeof u === "string" && u.trim().length > 0);
+    const allCandidateUrls = (Array.isArray(template.sourceUrls) ? template.sourceUrls : []).filter((u) => typeof u === "string" && u.trim().length > 0);
     for (const rawUrl of allCandidateUrls) {
       const urlCheck = await validateSafeUrl(rawUrl);
       if (!urlCheck.isValid) {
