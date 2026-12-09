@@ -150,6 +150,75 @@
   border-top: 1px solid var(--ed-rule);
 }
 
+/* Tactile Archival Paper Surfaces (Paper-Stack Animation & Hero Dossier) */
+.rf-editorial .rf-paper-slip {
+  background-color: #FAF6ED;
+  background-image: linear-gradient(180deg, #FDFBF5 0%, #F4EDE0 100%);
+  color: #111210;
+  border: 1px solid rgba(17, 18, 16, 0.18);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 18px 36px -10px rgba(0, 0, 0, 0.55),
+    0 4px 12px -4px rgba(0, 0, 0, 0.35);
+}
+
+.rf-editorial .rf-paper-sheet {
+  background-color: #FFFFFF;
+  background-image: linear-gradient(180deg, #FFFFFF 0%, #FAF7EF 100%);
+  color: #111210;
+  border: 1px solid rgba(17, 18, 16, 0.18);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 28px 56px -14px rgba(0, 0, 0, 0.68),
+    0 10px 22px -8px rgba(0, 0, 0, 0.44);
+}
+
+.rf-editorial .rf-paper-vellum {
+  background-color: #F7EEDB;
+  background-image: linear-gradient(180deg, #FAF3E5 0%, #EFE2CA 100%);
+  color: #111210;
+  border: 1px solid rgba(120, 53, 15, 0.28);
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 26px 50px -12px rgba(0, 0, 0, 0.64),
+    0 8px 18px -6px rgba(0, 0, 0, 0.42);
+}
+
+.rf-editorial .rf-paper-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 23px,
+    rgba(17, 18, 16, 0.055) 23px,
+    rgba(17, 18, 16, 0.055) 24px
+  );
+}
+
+/* Add rf-paper-fold only on positioned elements (relative/absolute/fixed) so Tailwind layout positioning is never overridden */
+.rf-editorial .rf-paper-fold::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(225deg, #161714 47%, rgba(17, 18, 16, 0.14) 49%, #E6DEC8 52%, #F6F1E4 100%);
+  box-shadow: -2px 2px 4px rgba(17, 18, 16, 0.12);
+  pointer-events: none;
+}
+
+.rf-editorial .rf-paper-stamp {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border: 1.5px solid currentColor;
+  padding: 2px 7px;
+  border-radius: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

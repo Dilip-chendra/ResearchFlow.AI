@@ -103,7 +103,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           io.disconnect();
         }
       },
-      { rootMargin: '120px 0px' }
+      { rootMargin: '700px 0px' }
     );
     io.observe(el);
     const onHashOrScroll = () => {
@@ -186,9 +186,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Right: Layered Editorial Evidence-to-Action Artifact (6 cols) */}
+          {/* Right: Layered Editorial Evidence-to-Action Paper Dossier (6 cols) */}
           <div className="rf-hero-stagger lg:col-span-6 relative">
-            <div className="relative bg-white border border-[#DDD9CE] rounded-lg p-5 sm:p-6 shadow-[0_24px_60px_-18px_rgba(17,18,16,0.12)] space-y-4">
+            <div className="relative rf-paper-sheet rf-paper-ruled rounded-[3px] p-5 sm:p-6 space-y-4">
               {/* Top Specimen Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#DDD9CE]">
                 <div className="flex items-center gap-2">
@@ -203,7 +203,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               {/* Layer 1: Primary Extracted Quote */}
-              <div className="p-4 rounded-md bg-[#F6F4EF] border border-[#DDD9CE] space-y-2">
+              <div className="p-4 rounded-[3px] bg-[#F6F4EF] border border-[#DDD9CE] space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono text-[#57564F]">
                   <span className="truncate">competitor.example/pricing</span>
                   <span className="text-[#0B5D4B] font-semibold whitespace-nowrap">PRIMARY QUOTE</span>
@@ -214,7 +214,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               {/* Layer 2: Explicit Conflict Callout */}
-              <div className="p-3.5 rounded-md bg-[#FDF6E9] border border-[#B45309]/40 flex items-start gap-3">
+              <div className="p-3.5 rounded-[3px] bg-[#FDF6E9] border border-[#B45309]/40 flex items-start gap-3">
                 <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
                 <div className="text-xs space-y-1">
                   <div className="font-semibold text-[#78350F]">
@@ -235,9 +235,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               {/* Layer 3: Grounded Next Move */}
-              <div className="p-4 rounded-md bg-[#111210] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 rounded-[3px] bg-[#111210] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#B68B2E]">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#34D399]">
                     Recommended Action Task
                   </div>
                   <div className="text-sm font-semibold">
@@ -248,7 +248,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   type="button"
                   id="btn-hero-open-brief"
                   onClick={onSignIn}
-                  className="px-3.5 py-2 rounded bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                  className="px-3.5 py-2 rounded-[3px] bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
                 >
                   Open Brief
                 </button>
@@ -295,7 +295,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             {/* Contrast Column B */}
             <div className="p-6 rounded-lg bg-[#111210] text-[#F6F4EF] space-y-4">
-              <div className="font-mono text-[11px] uppercase tracking-wider text-[#B68B2E]">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#34D399]">
                 ResearchFlow Evidence Model
               </div>
               <p className="text-sm text-white leading-relaxed border-l-2 border-[#0B5D4B] pl-3.5">
