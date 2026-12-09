@@ -32,6 +32,7 @@ export type JobStatus =
   | 'paused'
   | 'cancelling'
   | 'cancelled'
+  | 'timed_out'
   | 'archived'
   | 'completed';
 

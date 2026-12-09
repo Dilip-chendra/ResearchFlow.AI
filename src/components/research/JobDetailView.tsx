@@ -201,8 +201,8 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
               label: 'Research Alert',
             });
           }
-        } else if (!cancelled && advanced.status === full.status) {
-          // Schedule next stage advance quickly
+        } else if (!cancelled && runningStatuses.includes(full.status)) {
+          // Schedule next stage advance quickly while still active (regardless of transition state)
           setTimeout(() => {
             if (!cancelled) tick();
           }, 350);

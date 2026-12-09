@@ -30,6 +30,8 @@ export class NeonDatabaseAdapter {
   private isInitialized = false;
   private schemaPromise: Promise<void> | null = null;
   private lastSchemaErrorAt = 0;
+  private lastErrorMessage: string | null = null;
+  private lastHealthyAt = 0;
 
   constructor() {
     const disableNeon = process.env.RF_DISABLE_NEON === 'true';
@@ -39,11 +41,16 @@ export class NeonDatabaseAdapter {
         this.sql = neon(dbUrl);
         logger.info('[NEON] Connected to Neon Serverless PostgreSQL');
       } catch (err: any) {
+        this.lastErrorMessage = err?.message || 'Failed to initialize Neon client';
         logger.warn('[NEON] Failed to initialize Neon client:', err.message);
       }
     } else {
       logger.info('[NEON] No DATABASE_URL found; operating in file/memory mode.');
     }
+  }
+
+  public isConfigured(): boolean {
+    return Boolean(this.sql);
   }
 
   public isAvailable(): boolean {
@@ -52,6 +59,16 @@ export class NeonDatabaseAdapter {
       return false;
     }
     return true;
+  }
+
+  public getDiagnostics() {
+    return {
+      configured: Boolean(this.sql),
+      initialized: this.isInitialized,
+      lastError: this.lastErrorMessage,
+      lastErrorAt: this.lastSchemaErrorAt ? new Date(this.lastSchemaErrorAt).toISOString() : null,
+      lastHealthyAt: this.lastHealthyAt ? new Date(this.lastHealthyAt).toISOString() : null,
+    };
   }
 
   /**
@@ -413,11 +430,15 @@ export class NeonDatabaseAdapter {
       }
 
       this.isInitialized = true;
+      this.lastErrorMessage = null;
+      this.lastHealthyAt = Date.now();
       logger.info('[NEON] PostgreSQL schema initialized successfully.');
     } catch (err: any) {
       logger.warn('[NEON] Error initializing PostgreSQL schema:', err.message);
+      this.lastErrorMessage = err?.message || 'Schema initialization failed';
       this.lastSchemaErrorAt = Date.now();
       this.schemaPromise = null;
+      throw err;
     }
   })();
 
@@ -508,11 +529,15 @@ export class NeonDatabaseAdapter {
         joinedAt: new Date(r.joined_at).toISOString(),
       }));
 
+      this.lastHealthyAt = Date.now();
+      this.lastErrorMessage = null;
       logger.info(`[NEON] Loaded ${users.length} users and ${workspaces.length} workspaces from Postgres.`);
       return { users, accounts, workspaces, members };
     } catch (err: any) {
+      this.lastErrorMessage = err?.message || 'Failed to query initial records';
+      this.lastSchemaErrorAt = Date.now();
       logger.warn('[NEON] Failed to fetch initial records from Postgres:', err.message);
-      return { users: [], accounts: [], workspaces: [], members: [] };
+      throw err;
     }
   }
 
@@ -1648,6 +1673,67 @@ export class NeonDatabaseAdapter {
         `,
       ]);
     });
+  }
+
+  public async tryAcquireResearchJobLease(
+    jobId: string,
+    workspaceId: string,
+    lockToken: string,
+    ttlMs: number
+  ): Promise<boolean> {
+    if (!this.sql || !this.isInitialized) return true;
+    try {
+      const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
+      const heartbeatIso = new Date().toISOString();
+      const rows = (await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+        this.sql`
+          UPDATE app_research_jobs
+          SET
+            data = jsonb_set(
+              jsonb_set(
+                jsonb_set(data, '{executionLockToken}', to_jsonb(${lockToken}::text), true),
+                '{lockExpiresAt}', to_jsonb(${expiresAtIso}::text), true
+              ),
+              '{lastHeartbeatAt}', to_jsonb(${heartbeatIso}::text), true
+            ),
+            updated_at = NOW()
+          WHERE id = ${jobId}
+            AND workspace_id = ${workspaceId}
+            AND (
+              data->>'executionLockToken' IS NULL
+              OR data->>'executionLockToken' = ''
+              OR NULLIF(data->>'lockExpiresAt', '')::timestamptz < NOW()
+            )
+          RETURNING id
+        `,
+      ])) as any[];
+      const updateResult = Array.isArray(rows) ? rows[1] : null;
+      return Array.isArray(updateResult) && updateResult.length > 0;
+    } catch (err: any) {
+      logger.warn(`[NEON] Atomic lease claim error for job ${jobId}:`, err?.message || err);
+      return false;
+    }
+  }
+
+  public async releaseResearchJobLease(jobId: string, workspaceId: string, lockToken: string): Promise<void> {
+    if (!this.sql || !this.isInitialized) return;
+    try {
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+        this.sql`
+          UPDATE app_research_jobs
+          SET
+            data = (data - 'executionLockToken' - 'lockExpiresAt'),
+            updated_at = NOW()
+          WHERE id = ${jobId}
+            AND workspace_id = ${workspaceId}
+            AND data->>'executionLockToken' = ${lockToken}
+        `,
+      ]);
+    } catch (err: any) {
+      logger.warn(`[NEON] Release lease warning for job ${jobId}:`, err?.message || err);
+    }
   }
 
   public saveSourceQualityProfile(profile: SourceQualityProfile): Promise<void> {

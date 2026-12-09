@@ -292,7 +292,11 @@ export class PersistentDatabaseStore {
   private vectorIndexChunks: Map<string, VectorIndexChunk> = new Map();
   private securityEvents: AdminSecurityEvent[] = [];
   private revokedTokens: Set<string> = new Set();
+  public isStrictProduction = Boolean(process.env.VERCEL) && process.env.RF_DISABLE_NEON !== 'true';
   public isHydrated = false;
+  private neonHydrationHealthy = false;
+  private lastDbError: string | null = null;
+  private deliveryCounters = { webhookFailures: 0, emailFailures: 0, rateLimitEvents: 0 };
   private hydrationPromise: Promise<void> | null = null;
   private pendingNeonWrites: Set<Promise<void>> = new Set();
   private lastNeonSyncAt = 0;
@@ -648,19 +652,58 @@ export class PersistentDatabaseStore {
     return job;
   }
 
+  public isProductionDatabaseUnavailable(): boolean {
+    if (!this.isStrictProduction) return false;
+    return !neonAdapter.isConfigured() || !this.neonHydrationHealthy;
+  }
+
+  public getDatabaseHealth() {
+    const diag = neonAdapter.getDiagnostics();
+    return {
+      strictProduction: this.isStrictProduction,
+      mode: neonAdapter.isConfigured() ? 'neon-postgres' : (this.isStrictProduction ? 'unconfigured-error' : 'local-json-dev'),
+      healthy: this.isStrictProduction ? (neonAdapter.isConfigured() && this.neonHydrationHealthy) : true,
+      hydrated: this.isHydrated,
+      lastError: this.lastDbError || diag.lastError,
+      lastSyncedAt: this.lastNeonSyncAt ? new Date(this.lastNeonSyncAt).toISOString() : null,
+      ...diag,
+    };
+  }
+
+  public recordOperationalMetric(kind: 'webhook_failure' | 'email_failure' | 'rate_limit'): void {
+    if (kind === 'webhook_failure') this.deliveryCounters.webhookFailures += 1;
+    if (kind === 'email_failure') this.deliveryCounters.emailFailures += 1;
+    if (kind === 'rate_limit') this.deliveryCounters.rateLimitEvents += 1;
+  }
+
+  public getOperationalMetrics() {
+    return { ...this.deliveryCounters };
+  }
+
   public async ensureHydrated(): Promise<void> {
-    if (this.isHydrated) return;
+    if (this.isHydrated && (!this.isStrictProduction || this.neonHydrationHealthy)) return;
     if (!neonAdapter.isAvailable()) {
+      if (this.isStrictProduction) {
+        this.neonHydrationHealthy = false;
+        this.lastDbError = neonAdapter.getDiagnostics().lastError || 'Production Neon PostgreSQL connection unavailable.';
+        return;
+      }
       this.isHydrated = true;
       return;
     }
     if (!this.hydrationPromise) {
-      this.hydrationPromise = this.hydrateFromNeon().then(() => {
-        this.isHydrated = true;
-      }).catch(err => {
-        logger.warn('[store] ensureHydrated error:', err?.message || err);
-        this.isHydrated = true;
-      });
+      this.hydrationPromise = this.hydrateFromNeon()
+        .catch(err => {
+          logger.warn('[store] ensureHydrated error:', err?.message || err);
+          this.hydrationPromise = null;
+          if (this.isStrictProduction) {
+            this.neonHydrationHealthy = false;
+            this.lastDbError = err?.message || 'Production Neon hydration failed.';
+            this.isHydrated = false;
+          } else {
+            this.isHydrated = true;
+          }
+        });
     }
     await this.hydrationPromise;
   }
@@ -673,58 +716,64 @@ export class PersistentDatabaseStore {
       ? path.dirname(path.resolve(customDbFile))
       : (isServerless ? path.join('/tmp', 'data') : defaultDataDir);
 
-    if (!fs.existsSync(writableDir)) {
-      try {
-        fs.mkdirSync(writableDir, { recursive: true });
-      } catch (err) {
-        logger.warn('Could not create data directory:', err);
-      }
-    }
     this.dataFilePath = customDbFile
       ? path.resolve(customDbFile)
       : path.join(writableDir, 'researchflow_db.json');
 
-    this.loadFromDisk();
+    if (!this.isStrictProduction) {
+      if (!fs.existsSync(writableDir)) {
+        try {
+          fs.mkdirSync(writableDir, { recursive: true });
+        } catch (err) {
+          logger.warn('Could not create data directory:', err);
+        }
+      }
 
-    // Ensure demo user exists
-    if (!this.users.has(DEFAULT_USER.id)) {
-      this.users.set(DEFAULT_USER.id, DEFAULT_USER);
-      const salt = crypto.randomBytes(16).toString('hex');
-      const hash = this.hashPassword('DemoPassword123!', salt);
-      this.userAccounts.set(DEFAULT_USER.email.toLowerCase(), {
-        id: DEFAULT_USER.id,
-        email: DEFAULT_USER.email,
-        name: DEFAULT_USER.name,
-        avatarUrl: DEFAULT_USER.avatarUrl,
-        passwordHash: hash,
-        salt,
-        createdAt: DEFAULT_USER.createdAt,
-      });
-    }
+      this.loadFromDisk();
 
-    // Also support legacy ID alias
-    if (!this.users.has('usr_default_founder')) {
-      this.users.set('usr_default_founder', { ...DEFAULT_USER, id: 'usr_default_founder' });
-    }
+      // Ensure demo user exists (non-strict dev/test environments only)
+      if (!this.users.has(DEFAULT_USER.id)) {
+        this.users.set(DEFAULT_USER.id, DEFAULT_USER);
+        const salt = crypto.randomBytes(16).toString('hex');
+        const hash = this.hashPassword('DemoPassword123!', salt);
+        this.userAccounts.set(DEFAULT_USER.email.toLowerCase(), {
+          id: DEFAULT_USER.id,
+          email: DEFAULT_USER.email,
+          name: DEFAULT_USER.name,
+          avatarUrl: DEFAULT_USER.avatarUrl,
+          passwordHash: hash,
+          salt,
+          createdAt: DEFAULT_USER.createdAt,
+        });
+      }
 
-    if (!this.workspaces.has(DEMO_WORKSPACE_ID)) {
-      this.workspaces.set(DEMO_WORKSPACE_ID, DEFAULT_WORKSPACE);
-    }
-    if (!this.workspaces.has('ws_default_prod')) {
-      this.workspaces.set('ws_default_prod', { ...DEFAULT_WORKSPACE, id: 'ws_default_prod', name: 'Acme Growth Labs' });
-    }
+      // Also support legacy ID alias in local/test mode only
+      if (!this.users.has('usr_default_founder')) {
+        this.users.set('usr_default_founder', { ...DEFAULT_USER, id: 'usr_default_founder' });
+      }
 
-    if (this.members.size === 0) {
-      DEFAULT_MEMBERS.forEach(m => this.members.set(m.id, m));
-    }
+      if (!this.workspaces.has(DEMO_WORKSPACE_ID)) {
+        this.workspaces.set(DEMO_WORKSPACE_ID, DEFAULT_WORKSPACE);
+      }
+      if (!this.workspaces.has('ws_default_prod')) {
+        this.workspaces.set('ws_default_prod', { ...DEFAULT_WORKSPACE, id: 'ws_default_prod', name: 'Acme Growth Labs' });
+      }
 
-    if (!this.baselineMetrics.has(DEFAULT_BASELINE.id)) {
-      this.baselineMetrics.set(DEFAULT_BASELINE.id, DEFAULT_BASELINE);
-    }
+      if (this.members.size === 0) {
+        DEFAULT_MEMBERS.forEach(m => this.members.set(m.id, m));
+      }
 
-    this.seedWarRoomDataIfEmpty();
-    this.seedCompanyIntelligenceIfEmpty();
-    this.saveToDiskSync();
+      if (!this.baselineMetrics.has(DEFAULT_BASELINE.id)) {
+        this.baselineMetrics.set(DEFAULT_BASELINE.id, DEFAULT_BASELINE);
+      }
+
+      this.seedWarRoomDataIfEmpty();
+      this.seedCompanyIntelligenceIfEmpty();
+      this.saveToDiskSync();
+    } else if (!neonAdapter.isConfigured()) {
+      this.lastDbError = 'DATABASE_URL / POSTGRES_URL environment variable is missing in production serverless runtime.';
+      logger.error('[CRITICAL] Production persistence unavailable:', this.lastDbError);
+    }
 
     if (neonAdapter.isAvailable()) {
       this.hydrateFromNeon().catch(err => {
@@ -814,13 +863,20 @@ export class PersistentDatabaseStore {
         }
       }
 
+      this.neonHydrationHealthy = true;
+      this.lastDbError = null;
       this.isHydrated = true;
       logger.info(
         `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks, ${(domain.changeItems || []).length} changes, ${(domain.strategicDecisions || []).length} decisions.`
       );
     } catch (err: any) {
+      this.neonHydrationHealthy = false;
+      this.lastDbError = err?.message || 'Error hydrating from Neon PostgreSQL';
+      this.hydrationPromise = null;
       logger.warn('[store] Error hydrating from Neon:', err?.message || err);
-      this.isHydrated = true;
+      if (!this.isStrictProduction) {
+        this.isHydrated = true;
+      }
     }
   }
 
@@ -971,6 +1027,7 @@ export class PersistentDatabaseStore {
   }
 
   private scheduleSave(): void {
+    if (this.isStrictProduction) return;
     if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
       this.saveToDiskSync();
       return;
@@ -984,6 +1041,7 @@ export class PersistentDatabaseStore {
   }
 
   public saveToDiskSync(): void {
+    if (this.isStrictProduction) return;
     try {
       const payload = {
         users: Array.from(this.users.entries()),
@@ -5099,6 +5157,10 @@ export class PersistentDatabaseStore {
     });
 
     return target;
+  }
+
+  listAllResearchJobsRaw(): ResearchJob[] {
+    return Array.from(this.researchJobs.values());
   }
 
   listAllResearchJobsAdmin(limit = 100): Array<{

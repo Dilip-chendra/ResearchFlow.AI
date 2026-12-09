@@ -10,7 +10,9 @@ import {
   CampaignAsset,
   ExecutionTask,
 } from '../types';
+import crypto from 'crypto';
 import { db } from '../db/store';
+import { neonAdapter } from '../db/neonAdapter';
 import { researchTool } from '../research/fetcher';
 import { aiService } from '../ai/gemini';
 import { conflictService } from './conflictService';
@@ -37,6 +39,50 @@ const SOURCE_CONCURRENCY = 4;
 const EXTRACTION_CONCURRENCY = 3;
 const STALL_THRESHOLD_MS = Number(process.env.RF_STALL_THRESHOLD_MS || 90_000);
 const LOCK_TTL_MS = 45_000;
+const SERVERLESS_STEP_BUDGET_MS = Number(process.env.RF_SERVERLESS_BUDGET_MS || 36_000);
+const TERMINAL_JOB_STATUSES: JobStatus[] = [
+  'awaiting_review',
+  'approved',
+  'completed',
+  'partial',
+  'failed',
+  'cancelled',
+  'timed_out',
+  'paused',
+  'archived',
+  'rejected',
+];
+
+function getWorkerSigningSecret(): string {
+  return process.env.CRON_SECRET || process.env.JWT_SECRET || 'rf_dev_worker_hmac_key_only';
+}
+
+export function signWorkerDispatch(jobId: string, workspaceId: string, ts: string): string {
+  return crypto
+    .createHmac('sha256', getWorkerSigningSecret())
+    .update(`${jobId}:${workspaceId}:${ts}`)
+    .digest('hex');
+}
+
+export function verifyWorkerSignature(jobId: string, workspaceId: string, ts: string, sig: string): boolean {
+  if (!jobId || !workspaceId || !ts || !sig) return false;
+  const parsedTs = Number(ts);
+  if (!Number.isFinite(parsedTs) || Math.abs(Date.now() - parsedTs) > 10 * 60 * 1000) return false;
+  const expected = signWorkerDispatch(jobId, workspaceId, ts);
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function scheduleServerlessWaitUntil(promise: Promise<unknown>): void {
+  try {
+    const symbolKey = Symbol.for('@vercel/request-context');
+    const ctx = (globalThis as any)[symbolKey]?.get?.();
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(promise);
+    }
+  } catch {}
+}
 
 const STAGE_DEFINITIONS: {
   key: ResearchStageKey;
@@ -352,12 +398,19 @@ export const researchService = {
     return job;
   },
 
-  acquireLock(job: ResearchJob, forceRecover = false): string | null {
+  async acquireLockAsync(job: ResearchJob, forceRecover = false): Promise<string | null> {
     const lockExpired = !job.lockExpiresAt || Date.parse(job.lockExpiresAt) < Date.now();
     if (job.executionLockToken && !lockExpired && !forceRecover) {
       return null;
     }
     const token = `lock_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const resolvedWsId = job.workspaceId || 'ws_demo_sandbox';
+    if (neonAdapter.isAvailable() && !forceRecover) {
+      const claimed = await neonAdapter.tryAcquireResearchJobLease(job.id, resolvedWsId, token, LOCK_TTL_MS);
+      if (!claimed) {
+        return null;
+      }
+    }
     job.executionLockToken = token;
     job.lockExpiresAt = new Date(Date.now() + LOCK_TTL_MS).toISOString();
     job.lastHeartbeatAt = new Date().toISOString();
@@ -368,10 +421,14 @@ export const researchService = {
 
   releaseLock(job: ResearchJob, lockToken: string): void {
     if (job.executionLockToken === lockToken) {
+      const resolvedWsId = job.workspaceId || 'ws_demo_sandbox';
       job.executionLockToken = undefined;
       job.lockExpiresAt = undefined;
       job.lastHeartbeatAt = new Date().toISOString();
       db.saveResearchJob(job);
+      if (neonAdapter.isAvailable()) {
+        neonAdapter.releaseResearchJobLease(job.id, resolvedWsId, lockToken).catch(() => {});
+      }
     }
   },
 
@@ -568,20 +625,23 @@ export const researchService = {
       return job;
     }
 
-    // Deadline check
+    // Deadline check -> atomic TIMED_OUT or partial preservation (never hangs indefinitely)
     if (job.deadlineAt && Date.now() > Date.parse(job.deadlineAt)) {
       const stage = job.stages![nextIdx];
       stage.status = 'failed';
       stage.error = 'Overall job deadline exceeded before stage could execute.';
-      job.status = db.listEvidence(job.id).length > 0 ? 'partial' : 'failed';
+      job.status = db.listEvidence(job.id).length > 0 ? 'partial' : 'timed_out';
       job.errorMessage = `Job exceeded overall deadline (${Math.round(OVERALL_JOB_DEADLINE_MS / 1000)}s). Partial results preserved.`;
       job.currentStepMessage = job.errorMessage;
+      job.executionLockToken = undefined;
+      job.lockExpiresAt = undefined;
+      job.completedAt = new Date().toISOString();
       db.saveResearchJob(job);
       await db.flushNeonWrites();
       return job;
     }
 
-    const lockToken = this.acquireLock(job, Boolean(opts.forceRecoverStalled || opts.retryStageKey));
+    const lockToken = await this.acquireLockAsync(job, Boolean(opts.forceRecoverStalled || opts.retryStageKey));
     if (!lockToken) {
       return this.computeStallState(job);
     }
@@ -1427,5 +1487,142 @@ export const researchService = {
     });
 
     return updated;
+  },
+
+  async dispatchDurableWorkerContinuation(jobId: string, workspaceId: string, workerOrigin: string): Promise<boolean> {
+    if (!workerOrigin) return false;
+    const targetUrl = `${workerOrigin.replace(/\/$/, '')}/api/internal/worker/advance-job`;
+    const ts = String(Date.now());
+    const sig = signWorkerDispatch(jobId, workspaceId, ts);
+
+    const payload = JSON.stringify({ jobId, workspaceId });
+    const qstashToken = (process.env.QSTASH_TOKEN || '').trim();
+
+    const dispatchPromise = (async () => {
+      try {
+        if (qstashToken) {
+          const res = await fetch(`https://qstash.upstash.io/v2/publish/${encodeURIComponent(targetUrl)}`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${qstashToken}`,
+              'Content-Type': 'application/json',
+              'Upstash-Retries': '3',
+              'x-rf-worker-ts': ts,
+              'x-rf-worker-sig': sig,
+            },
+            body: payload,
+            signal: AbortSignal.timeout(4000),
+          });
+          if (res.ok) return true;
+        }
+
+        const ctrl = new AbortController();
+        // Wait only long enough for the next serverless invocation request to dispatch cleanly
+        const connectTimer = setTimeout(() => ctrl.abort(), 1200);
+        await fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-rf-worker-ts': ts,
+            'x-rf-worker-sig': sig,
+          },
+          body: payload,
+          signal: ctrl.signal,
+        }).catch(() => {});
+        clearTimeout(connectTimer);
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+
+    scheduleServerlessWaitUntil(dispatchPromise);
+    await Promise.race([dispatchPromise, new Promise((r) => setTimeout(r, 750))]);
+    return true;
+  },
+
+  async runServerlessStepBatch(
+    jobId: string,
+    workspaceId: string,
+    workerOrigin: string,
+    opts: { budgetMs?: number; initialReset?: boolean } = {}
+  ): Promise<ResearchJob> {
+    const budgetMs = opts.budgetMs ?? SERVERLESS_STEP_BUDGET_MS;
+    const batchStart = Date.now();
+    let job = (await db.ensureResearchJobLoaded(jobId, workspaceId)) || (await db.ensureResearchJobLoaded(jobId));
+    if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
+    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    this.ensureStagesInitialized(job);
+
+    if (opts.initialReset && TERMINAL_JOB_STATUSES.includes(job.status)) {
+      const sources = db.listSources(job.id);
+      job.stages = buildInitialStages(sources.length);
+      job.cancelRequested = false;
+      job.pauseRequested = false;
+      job.errorMessage = undefined;
+      job.startedAt = new Date().toISOString();
+      job.deadlineAt = new Date(Date.now() + OVERALL_JOB_DEADLINE_MS).toISOString();
+      job.status = 'validating';
+      job.currentStage = 'VALIDATING';
+      job.progressPercent = 10;
+      job.currentStepMessage = 'Validating input parameters and target URLs...';
+      db.saveResearchJob(job);
+      await db.flushNeonWrites();
+    } else if (!job.deadlineAt) {
+      job.deadlineAt = new Date(Date.now() + OVERALL_JOB_DEADLINE_MS).toISOString();
+      db.saveResearchJob(job);
+    }
+
+    for (let guard = 0; guard < STAGE_DEFINITIONS.length + 2; guard++) {
+      if (Date.now() - batchStart >= budgetMs) {
+        break;
+      }
+      job = await this.advanceNextStage(job.id, resolvedWsId, { forceRecoverStalled: guard === 0 });
+      if (TERMINAL_JOB_STATUSES.includes(job.status)) {
+        return job;
+      }
+      if (this.findNextIncompleteStageIndex(job) === -1) {
+        return job;
+      }
+    }
+
+    if (!TERMINAL_JOB_STATUSES.includes(job.status) && workerOrigin) {
+      await this.dispatchDurableWorkerContinuation(job.id, resolvedWsId, workerOrigin);
+    }
+    return job;
+  },
+
+  sweepStalledAndTimedOutJobs(): { recoveredCount: number; timedOutCount: number } {
+    const allJobs = db.listAllResearchJobsRaw ? db.listAllResearchJobsRaw() : [];
+    let recoveredCount = 0;
+    let timedOutCount = 0;
+    const now = Date.now();
+
+    for (const job of allJobs) {
+      if (!ACTIVE_JOB_STATUSES.includes(job.status)) continue;
+      if (job.deadlineAt && now > Date.parse(job.deadlineAt)) {
+        job.status = db.listEvidence(job.id).length > 0 ? 'partial' : 'timed_out';
+        job.errorMessage = 'Job deadline expired during sweep; preserved recoverable outputs.';
+        job.currentStepMessage = job.errorMessage;
+        job.executionLockToken = undefined;
+        job.lockExpiresAt = undefined;
+        job.completedAt = new Date().toISOString();
+        job.isStalled = false;
+        db.saveResearchJob(job);
+        timedOutCount += 1;
+        continue;
+      }
+
+      const lockExpired = !job.lockExpiresAt || Date.parse(job.lockExpiresAt) < now;
+      const hb = job.lastHeartbeatAt ? Date.parse(job.lastHeartbeatAt) : 0;
+      if (lockExpired && hb && now - hb > STALL_THRESHOLD_MS) {
+        job.isStalled = true;
+        job.executionLockToken = undefined;
+        job.lockExpiresAt = undefined;
+        db.saveResearchJob(job);
+        recoveredCount += 1;
+      }
+    }
+    return { recoveredCount, timedOutCount };
   },
 };

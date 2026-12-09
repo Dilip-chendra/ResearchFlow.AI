@@ -75,6 +75,8 @@ var init_neonAdapter = __esm({
         this.isInitialized = false;
         this.schemaPromise = null;
         this.lastSchemaErrorAt = 0;
+        this.lastErrorMessage = null;
+        this.lastHealthyAt = 0;
         const disableNeon = process.env.RF_DISABLE_NEON === "true";
         const dbUrl = disableNeon ? "" : process.env.DATABASE_URL || process.env.POSTGRES_URL;
         if (dbUrl) {
@@ -82,11 +84,15 @@ var init_neonAdapter = __esm({
             this.sql = neon(dbUrl);
             logger.info("[NEON] Connected to Neon Serverless PostgreSQL");
           } catch (err) {
+            this.lastErrorMessage = err?.message || "Failed to initialize Neon client";
             logger.warn("[NEON] Failed to initialize Neon client:", err.message);
           }
         } else {
           logger.info("[NEON] No DATABASE_URL found; operating in file/memory mode.");
         }
+      }
+      isConfigured() {
+        return Boolean(this.sql);
       }
       isAvailable() {
         if (!this.sql) return false;
@@ -94,6 +100,15 @@ var init_neonAdapter = __esm({
           return false;
         }
         return true;
+      }
+      getDiagnostics() {
+        return {
+          configured: Boolean(this.sql),
+          initialized: this.isInitialized,
+          lastError: this.lastErrorMessage,
+          lastErrorAt: this.lastSchemaErrorAt ? new Date(this.lastSchemaErrorAt).toISOString() : null,
+          lastHealthyAt: this.lastHealthyAt ? new Date(this.lastHealthyAt).toISOString() : null
+        };
       }
       /**
        * Initializes PostgreSQL schema tables if they do not exist.
@@ -422,11 +437,15 @@ var init_neonAdapter = __esm({
               }
             }
             this.isInitialized = true;
+            this.lastErrorMessage = null;
+            this.lastHealthyAt = Date.now();
             logger.info("[NEON] PostgreSQL schema initialized successfully.");
           } catch (err) {
             logger.warn("[NEON] Error initializing PostgreSQL schema:", err.message);
+            this.lastErrorMessage = err?.message || "Schema initialization failed";
             this.lastSchemaErrorAt = Date.now();
             this.schemaPromise = null;
+            throw err;
           }
         })();
         return this.schemaPromise;
@@ -503,11 +522,15 @@ var init_neonAdapter = __esm({
             department: r.department,
             joinedAt: new Date(r.joined_at).toISOString()
           }));
+          this.lastHealthyAt = Date.now();
+          this.lastErrorMessage = null;
           logger.info(`[NEON] Loaded ${users.length} users and ${workspaces.length} workspaces from Postgres.`);
           return { users, accounts, workspaces, members };
         } catch (err) {
+          this.lastErrorMessage = err?.message || "Failed to query initial records";
+          this.lastSchemaErrorAt = Date.now();
           logger.warn("[NEON] Failed to fetch initial records from Postgres:", err.message);
-          return { users: [], accounts: [], workspaces: [], members: [] };
+          throw err;
         }
       }
       /**
@@ -1561,6 +1584,60 @@ var init_neonAdapter = __esm({
           ]);
         });
       }
+      async tryAcquireResearchJobLease(jobId, workspaceId, lockToken, ttlMs) {
+        if (!this.sql || !this.isInitialized) return true;
+        try {
+          const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
+          const heartbeatIso = (/* @__PURE__ */ new Date()).toISOString();
+          const rows = await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+            this.sql`
+          UPDATE app_research_jobs
+          SET
+            data = jsonb_set(
+              jsonb_set(
+                jsonb_set(data, '{executionLockToken}', to_jsonb(${lockToken}::text), true),
+                '{lockExpiresAt}', to_jsonb(${expiresAtIso}::text), true
+              ),
+              '{lastHeartbeatAt}', to_jsonb(${heartbeatIso}::text), true
+            ),
+            updated_at = NOW()
+          WHERE id = ${jobId}
+            AND workspace_id = ${workspaceId}
+            AND (
+              data->>'executionLockToken' IS NULL
+              OR data->>'executionLockToken' = ''
+              OR NULLIF(data->>'lockExpiresAt', '')::timestamptz < NOW()
+            )
+          RETURNING id
+        `
+          ]);
+          const updateResult = Array.isArray(rows) ? rows[1] : null;
+          return Array.isArray(updateResult) && updateResult.length > 0;
+        } catch (err) {
+          logger.warn(`[NEON] Atomic lease claim error for job ${jobId}:`, err?.message || err);
+          return false;
+        }
+      }
+      async releaseResearchJobLease(jobId, workspaceId, lockToken) {
+        if (!this.sql || !this.isInitialized) return;
+        try {
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+            this.sql`
+          UPDATE app_research_jobs
+          SET
+            data = (data - 'executionLockToken' - 'lockExpiresAt'),
+            updated_at = NOW()
+          WHERE id = ${jobId}
+            AND workspace_id = ${workspaceId}
+            AND data->>'executionLockToken' = ${lockToken}
+        `
+          ]);
+        } catch (err) {
+          logger.warn(`[NEON] Release lease warning for job ${jobId}:`, err?.message || err);
+        }
+      }
       saveSourceQualityProfile(profile) {
         return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
           const wsId = this.requireWsId(profile.workspaceId, "saveSourceQualityProfile");
@@ -1773,7 +1850,11 @@ var init_store = __esm({
         this.vectorIndexChunks = /* @__PURE__ */ new Map();
         this.securityEvents = [];
         this.revokedTokens = /* @__PURE__ */ new Set();
+        this.isStrictProduction = Boolean(process.env.VERCEL) && process.env.RF_DISABLE_NEON !== "true";
         this.isHydrated = false;
+        this.neonHydrationHealthy = false;
+        this.lastDbError = null;
+        this.deliveryCounters = { webhookFailures: 0, emailFailures: 0, rateLimitEvents: 0 };
         this.hydrationPromise = null;
         this.pendingNeonWrites = /* @__PURE__ */ new Set();
         this.lastNeonSyncAt = 0;
@@ -1783,47 +1864,52 @@ var init_store = __esm({
         const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
         const defaultDataDir = path.join(process.cwd(), "data");
         const writableDir = customDbFile ? path.dirname(path.resolve(customDbFile)) : isServerless ? path.join("/tmp", "data") : defaultDataDir;
-        if (!fs.existsSync(writableDir)) {
-          try {
-            fs.mkdirSync(writableDir, { recursive: true });
-          } catch (err) {
-            logger.warn("Could not create data directory:", err);
-          }
-        }
         this.dataFilePath = customDbFile ? path.resolve(customDbFile) : path.join(writableDir, "researchflow_db.json");
-        this.loadFromDisk();
-        if (!this.users.has(DEFAULT_USER.id)) {
-          this.users.set(DEFAULT_USER.id, DEFAULT_USER);
-          const salt = crypto.randomBytes(16).toString("hex");
-          const hash = this.hashPassword("DemoPassword123!", salt);
-          this.userAccounts.set(DEFAULT_USER.email.toLowerCase(), {
-            id: DEFAULT_USER.id,
-            email: DEFAULT_USER.email,
-            name: DEFAULT_USER.name,
-            avatarUrl: DEFAULT_USER.avatarUrl,
-            passwordHash: hash,
-            salt,
-            createdAt: DEFAULT_USER.createdAt
-          });
+        if (!this.isStrictProduction) {
+          if (!fs.existsSync(writableDir)) {
+            try {
+              fs.mkdirSync(writableDir, { recursive: true });
+            } catch (err) {
+              logger.warn("Could not create data directory:", err);
+            }
+          }
+          this.loadFromDisk();
+          if (!this.users.has(DEFAULT_USER.id)) {
+            this.users.set(DEFAULT_USER.id, DEFAULT_USER);
+            const salt = crypto.randomBytes(16).toString("hex");
+            const hash = this.hashPassword("DemoPassword123!", salt);
+            this.userAccounts.set(DEFAULT_USER.email.toLowerCase(), {
+              id: DEFAULT_USER.id,
+              email: DEFAULT_USER.email,
+              name: DEFAULT_USER.name,
+              avatarUrl: DEFAULT_USER.avatarUrl,
+              passwordHash: hash,
+              salt,
+              createdAt: DEFAULT_USER.createdAt
+            });
+          }
+          if (!this.users.has("usr_default_founder")) {
+            this.users.set("usr_default_founder", { ...DEFAULT_USER, id: "usr_default_founder" });
+          }
+          if (!this.workspaces.has(DEMO_WORKSPACE_ID)) {
+            this.workspaces.set(DEMO_WORKSPACE_ID, DEFAULT_WORKSPACE);
+          }
+          if (!this.workspaces.has("ws_default_prod")) {
+            this.workspaces.set("ws_default_prod", { ...DEFAULT_WORKSPACE, id: "ws_default_prod", name: "Acme Growth Labs" });
+          }
+          if (this.members.size === 0) {
+            DEFAULT_MEMBERS.forEach((m) => this.members.set(m.id, m));
+          }
+          if (!this.baselineMetrics.has(DEFAULT_BASELINE.id)) {
+            this.baselineMetrics.set(DEFAULT_BASELINE.id, DEFAULT_BASELINE);
+          }
+          this.seedWarRoomDataIfEmpty();
+          this.seedCompanyIntelligenceIfEmpty();
+          this.saveToDiskSync();
+        } else if (!neonAdapter.isConfigured()) {
+          this.lastDbError = "DATABASE_URL / POSTGRES_URL environment variable is missing in production serverless runtime.";
+          logger.error("[CRITICAL] Production persistence unavailable:", this.lastDbError);
         }
-        if (!this.users.has("usr_default_founder")) {
-          this.users.set("usr_default_founder", { ...DEFAULT_USER, id: "usr_default_founder" });
-        }
-        if (!this.workspaces.has(DEMO_WORKSPACE_ID)) {
-          this.workspaces.set(DEMO_WORKSPACE_ID, DEFAULT_WORKSPACE);
-        }
-        if (!this.workspaces.has("ws_default_prod")) {
-          this.workspaces.set("ws_default_prod", { ...DEFAULT_WORKSPACE, id: "ws_default_prod", name: "Acme Growth Labs" });
-        }
-        if (this.members.size === 0) {
-          DEFAULT_MEMBERS.forEach((m) => this.members.set(m.id, m));
-        }
-        if (!this.baselineMetrics.has(DEFAULT_BASELINE.id)) {
-          this.baselineMetrics.set(DEFAULT_BASELINE.id, DEFAULT_BASELINE);
-        }
-        this.seedWarRoomDataIfEmpty();
-        this.seedCompanyIntelligenceIfEmpty();
-        this.saveToDiskSync();
         if (neonAdapter.isAvailable()) {
           this.hydrateFromNeon().catch((err) => {
             logger.warn("[store] Background hydration from Neon caught error:", err?.message || err);
@@ -2169,18 +2255,52 @@ var init_store = __esm({
         }
         return job;
       }
+      isProductionDatabaseUnavailable() {
+        if (!this.isStrictProduction) return false;
+        return !neonAdapter.isConfigured() || !this.neonHydrationHealthy;
+      }
+      getDatabaseHealth() {
+        const diag = neonAdapter.getDiagnostics();
+        return {
+          strictProduction: this.isStrictProduction,
+          mode: neonAdapter.isConfigured() ? "neon-postgres" : this.isStrictProduction ? "unconfigured-error" : "local-json-dev",
+          healthy: this.isStrictProduction ? neonAdapter.isConfigured() && this.neonHydrationHealthy : true,
+          hydrated: this.isHydrated,
+          lastError: this.lastDbError || diag.lastError,
+          lastSyncedAt: this.lastNeonSyncAt ? new Date(this.lastNeonSyncAt).toISOString() : null,
+          ...diag
+        };
+      }
+      recordOperationalMetric(kind) {
+        if (kind === "webhook_failure") this.deliveryCounters.webhookFailures += 1;
+        if (kind === "email_failure") this.deliveryCounters.emailFailures += 1;
+        if (kind === "rate_limit") this.deliveryCounters.rateLimitEvents += 1;
+      }
+      getOperationalMetrics() {
+        return { ...this.deliveryCounters };
+      }
       async ensureHydrated() {
-        if (this.isHydrated) return;
+        if (this.isHydrated && (!this.isStrictProduction || this.neonHydrationHealthy)) return;
         if (!neonAdapter.isAvailable()) {
+          if (this.isStrictProduction) {
+            this.neonHydrationHealthy = false;
+            this.lastDbError = neonAdapter.getDiagnostics().lastError || "Production Neon PostgreSQL connection unavailable.";
+            return;
+          }
           this.isHydrated = true;
           return;
         }
         if (!this.hydrationPromise) {
-          this.hydrationPromise = this.hydrateFromNeon().then(() => {
-            this.isHydrated = true;
-          }).catch((err) => {
+          this.hydrationPromise = this.hydrateFromNeon().catch((err) => {
             logger.warn("[store] ensureHydrated error:", err?.message || err);
-            this.isHydrated = true;
+            this.hydrationPromise = null;
+            if (this.isStrictProduction) {
+              this.neonHydrationHealthy = false;
+              this.lastDbError = err?.message || "Production Neon hydration failed.";
+              this.isHydrated = false;
+            } else {
+              this.isHydrated = true;
+            }
           });
         }
         await this.hydrationPromise;
@@ -2259,13 +2379,20 @@ var init_store = __esm({
               }
             }
           }
+          this.neonHydrationHealthy = true;
+          this.lastDbError = null;
           this.isHydrated = true;
           logger.info(
             `[store] Hydrated from Neon: ${records.users.length} users, ${records.workspaces.length} workspaces, ${domain.jobs.length} jobs, ${domain.evidence.length} evidence, ${domain.tasks.length} tasks, ${(domain.changeItems || []).length} changes, ${(domain.strategicDecisions || []).length} decisions.`
           );
         } catch (err) {
+          this.neonHydrationHealthy = false;
+          this.lastDbError = err?.message || "Error hydrating from Neon PostgreSQL";
+          this.hydrationPromise = null;
           logger.warn("[store] Error hydrating from Neon:", err?.message || err);
-          this.isHydrated = true;
+          if (!this.isStrictProduction) {
+            this.isHydrated = true;
+          }
         }
       }
       hashPassword(password, salt) {
@@ -2411,6 +2538,7 @@ var init_store = __esm({
         }
       }
       scheduleSave() {
+        if (this.isStrictProduction) return;
         if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
           this.saveToDiskSync();
           return;
@@ -2423,6 +2551,7 @@ var init_store = __esm({
         }, 100);
       }
       saveToDiskSync() {
+        if (this.isStrictProduction) return;
         try {
           const payload = {
             users: Array.from(this.users.entries()),
@@ -5950,6 +6079,9 @@ var init_store = __esm({
           summary: `Admin updated user ${this.maskEmail(target.email)}: role=${target.role}, status=${target.status}`
         });
         return target;
+      }
+      listAllResearchJobsRaw() {
+        return Array.from(this.researchJobs.values());
       }
       listAllResearchJobsAdmin(limit = 100) {
         return Array.from(this.researchJobs.values()).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, limit).map((j) => ({
@@ -10464,10 +10596,11 @@ var init_orchestrator = __esm({
               }
             } else {
               if (isGeminiModel) {
+                const msgLower = String(res.errorMessage || "").toLowerCase();
                 if (res.failureCategory === "RATE_LIMIT") {
                   this.geminiCooldowns.set(modelId, Date.now() + 3e5);
-                } else if (res.failureCategory === "PROVIDER_UNAVAILABLE") {
-                  this.geminiCooldowns.set(modelId, Date.now() + 6e4);
+                } else if (res.failureCategory === "PROVIDER_UNAVAILABLE" || res.failureCategory === "TIMEOUT" || msgLower.includes("timed out") || msgLower.includes("unavailable") || msgLower.includes("503")) {
+                  this.geminiCooldowns.set(modelId, Date.now() + 12e4);
                 }
               }
               lastError = res.errorMessage || `Model ${modelId} failed with category ${res.failureCategory || "UNKNOWN"}`;
@@ -10479,6 +10612,9 @@ var init_orchestrator = __esm({
               });
             }
           } catch (err) {
+            if (isGeminiModel) {
+              this.geminiCooldowns.set(modelId, Date.now() + 9e4);
+            }
             lastError = err.message;
             logger.warn(`Exception during AI model execution (${modelId}):`, err);
           }
@@ -15343,6 +15479,32 @@ Return strict JSON: {"themes": ["Theme 1", ...]}`;
 });
 
 // server/services/researchService.ts
+import crypto7 from "crypto";
+function getWorkerSigningSecret() {
+  return process.env.CRON_SECRET || process.env.JWT_SECRET || "rf_dev_worker_hmac_key_only";
+}
+function signWorkerDispatch(jobId, workspaceId, ts) {
+  return crypto7.createHmac("sha256", getWorkerSigningSecret()).update(`${jobId}:${workspaceId}:${ts}`).digest("hex");
+}
+function verifyWorkerSignature(jobId, workspaceId, ts, sig) {
+  if (!jobId || !workspaceId || !ts || !sig) return false;
+  const parsedTs = Number(ts);
+  if (!Number.isFinite(parsedTs) || Math.abs(Date.now() - parsedTs) > 10 * 60 * 1e3) return false;
+  const expected = signWorkerDispatch(jobId, workspaceId, ts);
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && crypto7.timingSafeEqual(a, b);
+}
+function scheduleServerlessWaitUntil(promise) {
+  try {
+    const symbolKey = Symbol.for("@vercel/request-context");
+    const ctx = globalThis[symbolKey]?.get?.();
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(promise);
+    }
+  } catch {
+  }
+}
 function buildInitialStages(sourceCount = 0) {
   return STAGE_DEFINITIONS.map((def, idx) => ({
     key: def.key,
@@ -15379,10 +15541,11 @@ async function mapWithConcurrency(items, concurrency, fn) {
 function normalizeUrlKey(url) {
   return url.trim().toLowerCase().replace(/\/+$/, "");
 }
-var MAX_SOURCES_PER_JOB, OVERALL_JOB_DEADLINE_MS, SOURCE_CONCURRENCY, EXTRACTION_CONCURRENCY, STALL_THRESHOLD_MS, LOCK_TTL_MS, STAGE_DEFINITIONS, ACTIVE_JOB_STATUSES, activeRunLoops, researchService;
+var MAX_SOURCES_PER_JOB, OVERALL_JOB_DEADLINE_MS, SOURCE_CONCURRENCY, EXTRACTION_CONCURRENCY, STALL_THRESHOLD_MS, LOCK_TTL_MS, SERVERLESS_STEP_BUDGET_MS, TERMINAL_JOB_STATUSES, STAGE_DEFINITIONS, ACTIVE_JOB_STATUSES, activeRunLoops, researchService;
 var init_researchService = __esm({
   "server/services/researchService.ts"() {
     init_store();
+    init_neonAdapter();
     init_fetcher();
     init_gemini();
     init_conflictService();
@@ -15398,6 +15561,19 @@ var init_researchService = __esm({
     EXTRACTION_CONCURRENCY = 3;
     STALL_THRESHOLD_MS = Number(process.env.RF_STALL_THRESHOLD_MS || 9e4);
     LOCK_TTL_MS = 45e3;
+    SERVERLESS_STEP_BUDGET_MS = Number(process.env.RF_SERVERLESS_BUDGET_MS || 36e3);
+    TERMINAL_JOB_STATUSES = [
+      "awaiting_review",
+      "approved",
+      "completed",
+      "partial",
+      "failed",
+      "cancelled",
+      "timed_out",
+      "paused",
+      "archived",
+      "rejected"
+    ];
     STAGE_DEFINITIONS = [
       {
         key: "QUEUED",
@@ -15629,12 +15805,19 @@ var init_researchService = __esm({
         });
         return job;
       },
-      acquireLock(job, forceRecover = false) {
+      async acquireLockAsync(job, forceRecover = false) {
         const lockExpired = !job.lockExpiresAt || Date.parse(job.lockExpiresAt) < Date.now();
         if (job.executionLockToken && !lockExpired && !forceRecover) {
           return null;
         }
         const token = `lock_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const resolvedWsId = job.workspaceId || "ws_demo_sandbox";
+        if (neonAdapter.isAvailable() && !forceRecover) {
+          const claimed = await neonAdapter.tryAcquireResearchJobLease(job.id, resolvedWsId, token, LOCK_TTL_MS);
+          if (!claimed) {
+            return null;
+          }
+        }
         job.executionLockToken = token;
         job.lockExpiresAt = new Date(Date.now() + LOCK_TTL_MS).toISOString();
         job.lastHeartbeatAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -15644,10 +15827,15 @@ var init_researchService = __esm({
       },
       releaseLock(job, lockToken) {
         if (job.executionLockToken === lockToken) {
+          const resolvedWsId = job.workspaceId || "ws_demo_sandbox";
           job.executionLockToken = void 0;
           job.lockExpiresAt = void 0;
           job.lastHeartbeatAt = (/* @__PURE__ */ new Date()).toISOString();
           db.saveResearchJob(job);
+          if (neonAdapter.isAvailable()) {
+            neonAdapter.releaseResearchJobLease(job.id, resolvedWsId, lockToken).catch(() => {
+            });
+          }
         }
       },
       recomputeProgressPercent(job) {
@@ -15813,14 +16001,17 @@ var init_researchService = __esm({
           const stage2 = job.stages[nextIdx];
           stage2.status = "failed";
           stage2.error = "Overall job deadline exceeded before stage could execute.";
-          job.status = db.listEvidence(job.id).length > 0 ? "partial" : "failed";
+          job.status = db.listEvidence(job.id).length > 0 ? "partial" : "timed_out";
           job.errorMessage = `Job exceeded overall deadline (${Math.round(OVERALL_JOB_DEADLINE_MS / 1e3)}s). Partial results preserved.`;
           job.currentStepMessage = job.errorMessage;
+          job.executionLockToken = void 0;
+          job.lockExpiresAt = void 0;
+          job.completedAt = (/* @__PURE__ */ new Date()).toISOString();
           db.saveResearchJob(job);
           await db.flushNeonWrites();
           return job;
         }
-        const lockToken = this.acquireLock(job, Boolean(opts.forceRecoverStalled || opts.retryStageKey));
+        const lockToken = await this.acquireLockAsync(job, Boolean(opts.forceRecoverStalled || opts.retryStageKey));
         if (!lockToken) {
           return this.computeStallState(job);
         }
@@ -16547,6 +16738,126 @@ var init_researchService = __esm({
           summary: `Campaign brief manually adjusted by user.`
         });
         return updated;
+      },
+      async dispatchDurableWorkerContinuation(jobId, workspaceId, workerOrigin) {
+        if (!workerOrigin) return false;
+        const targetUrl = `${workerOrigin.replace(/\/$/, "")}/api/internal/worker/advance-job`;
+        const ts = String(Date.now());
+        const sig = signWorkerDispatch(jobId, workspaceId, ts);
+        const payload = JSON.stringify({ jobId, workspaceId });
+        const qstashToken = (process.env.QSTASH_TOKEN || "").trim();
+        const dispatchPromise = (async () => {
+          try {
+            if (qstashToken) {
+              const res = await fetch(`https://qstash.upstash.io/v2/publish/${encodeURIComponent(targetUrl)}`, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${qstashToken}`,
+                  "Content-Type": "application/json",
+                  "Upstash-Retries": "3",
+                  "x-rf-worker-ts": ts,
+                  "x-rf-worker-sig": sig
+                },
+                body: payload,
+                signal: AbortSignal.timeout(4e3)
+              });
+              if (res.ok) return true;
+            }
+            const ctrl = new AbortController();
+            const connectTimer = setTimeout(() => ctrl.abort(), 1200);
+            await fetch(targetUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-rf-worker-ts": ts,
+                "x-rf-worker-sig": sig
+              },
+              body: payload,
+              signal: ctrl.signal
+            }).catch(() => {
+            });
+            clearTimeout(connectTimer);
+            return true;
+          } catch {
+            return false;
+          }
+        })();
+        scheduleServerlessWaitUntil(dispatchPromise);
+        await Promise.race([dispatchPromise, new Promise((r) => setTimeout(r, 750))]);
+        return true;
+      },
+      async runServerlessStepBatch(jobId, workspaceId, workerOrigin, opts = {}) {
+        const budgetMs = opts.budgetMs ?? SERVERLESS_STEP_BUDGET_MS;
+        const batchStart = Date.now();
+        let job = await db.ensureResearchJobLoaded(jobId, workspaceId) || await db.ensureResearchJobLoaded(jobId);
+        if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
+        const resolvedWsId = job.workspaceId || workspaceId || "ws_demo_sandbox";
+        this.ensureStagesInitialized(job);
+        if (opts.initialReset && TERMINAL_JOB_STATUSES.includes(job.status)) {
+          const sources = db.listSources(job.id);
+          job.stages = buildInitialStages(sources.length);
+          job.cancelRequested = false;
+          job.pauseRequested = false;
+          job.errorMessage = void 0;
+          job.startedAt = (/* @__PURE__ */ new Date()).toISOString();
+          job.deadlineAt = new Date(Date.now() + OVERALL_JOB_DEADLINE_MS).toISOString();
+          job.status = "validating";
+          job.currentStage = "VALIDATING";
+          job.progressPercent = 10;
+          job.currentStepMessage = "Validating input parameters and target URLs...";
+          db.saveResearchJob(job);
+          await db.flushNeonWrites();
+        } else if (!job.deadlineAt) {
+          job.deadlineAt = new Date(Date.now() + OVERALL_JOB_DEADLINE_MS).toISOString();
+          db.saveResearchJob(job);
+        }
+        for (let guard = 0; guard < STAGE_DEFINITIONS.length + 2; guard++) {
+          if (Date.now() - batchStart >= budgetMs) {
+            break;
+          }
+          job = await this.advanceNextStage(job.id, resolvedWsId, { forceRecoverStalled: guard === 0 });
+          if (TERMINAL_JOB_STATUSES.includes(job.status)) {
+            return job;
+          }
+          if (this.findNextIncompleteStageIndex(job) === -1) {
+            return job;
+          }
+        }
+        if (!TERMINAL_JOB_STATUSES.includes(job.status) && workerOrigin) {
+          await this.dispatchDurableWorkerContinuation(job.id, resolvedWsId, workerOrigin);
+        }
+        return job;
+      },
+      sweepStalledAndTimedOutJobs() {
+        const allJobs = db.listAllResearchJobsRaw ? db.listAllResearchJobsRaw() : [];
+        let recoveredCount = 0;
+        let timedOutCount = 0;
+        const now = Date.now();
+        for (const job of allJobs) {
+          if (!ACTIVE_JOB_STATUSES.includes(job.status)) continue;
+          if (job.deadlineAt && now > Date.parse(job.deadlineAt)) {
+            job.status = db.listEvidence(job.id).length > 0 ? "partial" : "timed_out";
+            job.errorMessage = "Job deadline expired during sweep; preserved recoverable outputs.";
+            job.currentStepMessage = job.errorMessage;
+            job.executionLockToken = void 0;
+            job.lockExpiresAt = void 0;
+            job.completedAt = (/* @__PURE__ */ new Date()).toISOString();
+            job.isStalled = false;
+            db.saveResearchJob(job);
+            timedOutCount += 1;
+            continue;
+          }
+          const lockExpired = !job.lockExpiresAt || Date.parse(job.lockExpiresAt) < now;
+          const hb = job.lastHeartbeatAt ? Date.parse(job.lastHeartbeatAt) : 0;
+          if (lockExpired && hb && now - hb > STALL_THRESHOLD_MS) {
+            job.isStalled = true;
+            job.executionLockToken = void 0;
+            job.lockExpiresAt = void 0;
+            db.saveResearchJob(job);
+            recoveredCount += 1;
+          }
+        }
+        return { recoveredCount, timedOutCount };
       }
     };
   }
@@ -17388,7 +17699,7 @@ init_researchService();
 init_ssrfGuard();
 init_conflictService();
 init_evaluationService();
-import crypto11 from "crypto";
+import crypto12 from "crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Router } from "express";
 
@@ -17799,7 +18110,7 @@ init_searchService();
 
 // server/services/warRoomService.ts
 init_store();
-import crypto7 from "crypto";
+import crypto8 from "crypto";
 
 // server/billing/entitlementEngine.ts
 init_store();
@@ -18438,7 +18749,7 @@ var warRoomService = {
     const existingNames = new Set(existingCompetitors.map((c) => c.name.toLowerCase()));
     cleanCompetitors.forEach((compName, idx) => {
       if (!existingNames.has(compName.toLowerCase())) {
-        const compId = `comp_${workspaceId}_${crypto7.randomBytes(4).toString("hex")}`;
+        const compId = `comp_${workspaceId}_${crypto8.randomBytes(4).toString("hex")}`;
         const newComp = {
           id: compId,
           workspaceId,
@@ -18626,7 +18937,7 @@ var warRoomService = {
         if (cleanName.length > 2 && !["The", "Our", "This", "NextGen", "AI", "Resume", "ATS", "Google", "LinkedIn", "Indeed", "Workday", "Greenhouse", "Pricing", "Feature"].includes(cleanName) && !existingNames.has(cleanName.toLowerCase()) && !candidates.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
           existingNames.add(cleanName.toLowerCase());
           candidates.push({
-            id: `comp_disc_${workspaceId}_${crypto7.randomBytes(4).toString("hex")}`,
+            id: `comp_disc_${workspaceId}_${crypto8.randomBytes(4).toString("hex")}`,
             workspaceId,
             name: cleanName,
             website: `https://www.${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -18651,7 +18962,7 @@ var warRoomService = {
       const qClean = sanitizeStrategicInput(query);
       if (!existingNames.has(qClean.toLowerCase())) {
         candidates.unshift({
-          id: `comp_disc_${workspaceId}_${crypto7.randomBytes(4).toString("hex")}`,
+          id: `comp_disc_${workspaceId}_${crypto8.randomBytes(4).toString("hex")}`,
           workspaceId,
           name: qClean,
           website: `https://www.${qClean.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -20857,7 +21168,7 @@ init_ssrfGuard();
 // server/crawler/deepCrawler.ts
 init_logger();
 init_ssrfGuard();
-import crypto8 from "crypto";
+import crypto9 from "crypto";
 
 // server/crawler/sitemapParser.ts
 init_logger();
@@ -21235,7 +21546,7 @@ var DeepCompanyCrawler = class {
     }
     const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
     const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
-    const sha256Hash = crypto8.createHash("sha256").update(cleanText).digest("hex");
+    const sha256Hash = crypto9.createHash("sha256").update(cleanText).digest("hex");
     return {
       url,
       title: title.slice(0, 120),
@@ -22059,7 +22370,7 @@ init_store();
 
 // server/billing/razorpayClient.ts
 init_logger();
-import crypto9 from "crypto";
+import crypto10 from "crypto";
 var RazorpayClient = class {
   constructor() {
     this.apiBaseUrl = "https://api.razorpay.com/v1";
@@ -22147,8 +22458,8 @@ var RazorpayClient = class {
       return false;
     }
     const payload = `${params.orderId}|${params.paymentId}`;
-    const expectedSignature = crypto9.createHmac("sha256", this.keySecret).update(payload).digest("hex");
-    const isValid = crypto9.timingSafeEqual(
+    const expectedSignature = crypto10.createHmac("sha256", this.keySecret).update(payload).digest("hex");
+    const isValid = crypto10.timingSafeEqual(
       Buffer.from(expectedSignature, "utf8"),
       Buffer.from(params.signature, "utf8")
     );
@@ -22167,8 +22478,8 @@ var RazorpayClient = class {
       return false;
     }
     try {
-      const expectedSignature = crypto9.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
-      return crypto9.timingSafeEqual(
+      const expectedSignature = crypto10.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+      return crypto10.timingSafeEqual(
         Buffer.from(expectedSignature, "utf8"),
         Buffer.from(signature, "utf8")
       );
@@ -22468,7 +22779,7 @@ init_researchService();
 init_intelligenceGraphService();
 init_evidenceIntelligenceEngine();
 init_logger();
-import crypto10 from "crypto";
+import crypto11 from "crypto";
 var SignalMonitoringService = class {
   /**
    * Evaluates text delta between two crawls or research runs for a target source.
@@ -22493,7 +22804,7 @@ var SignalMonitoringService = class {
       return { hasMeaningfulChange: false, reason: "Change evaluated as low-impact noise" };
     }
     const changeItem = {
-      id: `chg_${Date.now()}_${crypto10.randomBytes(4).toString("hex")}`,
+      id: `chg_${Date.now()}_${crypto11.randomBytes(4).toString("hex")}`,
       workspaceId,
       sourceUrl,
       sourceTitle,
@@ -23833,31 +24144,44 @@ apiRouter.use(async (req, res, next) => {
   if (process.env.VERCEL || process.env.NODE_ENV === "production") {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
+  const correlationId = String(req.headers["x-correlation-id"] || `api_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  res.setHeader("x-correlation-id", correlationId);
   try {
     await db.ensureHydrated();
     if (req.method !== "OPTIONS") {
       await db.syncIncrementalFromNeon();
     }
   } catch (err) {
-    logger.warn("[API] Middleware sync warning:", err?.message || err);
+    logger.warn(`[API] [${correlationId}] Middleware sync warning:`, err?.message || err);
   }
   if (req.method !== "OPTIONS") {
     const reqPath = (req.path || "").toLowerCase();
     const clientIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "unknown";
+    if (db.isProductionDatabaseUnavailable() && !["/health", "/billing/plans"].includes(reqPath)) {
+      logger.error(`[API] [${correlationId}] Blocking ${req.method} ${reqPath}: production Neon DB unavailable.`);
+      return res.status(503).json({
+        error: "Persistent database temporarily unavailable. Customer data is preserved; please retry shortly.",
+        code: "DB_UNAVAILABLE",
+        retryable: true,
+        correlationId
+      });
+    }
     if (reqPath.startsWith("/auth/") && reqPath !== "/auth/me" && reqPath !== "/auth/profile") {
       const rl = checkRateLimit(`auth:${clientIp}:${reqPath}`, 40, 6e4);
       if (!rl.allowed) {
+        db.recordOperationalMetric("rate_limit");
         res.setHeader("Retry-After", String(rl.retryAfterSec));
         return res.status(429).json({ error: "Too many authentication attempts. Please wait briefly.", retryAfterSec: rl.retryAfterSec });
       }
     } else if (req.method === "POST" && (reqPath === "/research/jobs" || reqPath === "/company/crawl" || reqPath === "/ai/openrouter/collaborate")) {
       const rl = checkRateLimit(`heavy:${clientIp}:${reqPath}`, 20, 6e4);
       if (!rl.allowed) {
+        db.recordOperationalMetric("rate_limit");
         res.setHeader("Retry-After", String(rl.retryAfterSec));
         return res.status(429).json({ error: "Rate limit exceeded for heavy intelligence operation.", retryAfterSec: rl.retryAfterSec });
       }
     }
-    const isPublicRoute = reqPath === "/health" || reqPath === "/auth/login" || reqPath === "/auth/signup" || reqPath === "/auth/register" || reqPath === "/auth/forgot-password" || reqPath === "/auth/reset-password" || reqPath === "/auth/verify-email" || reqPath === "/auth/logout" || reqPath === "/auth/google" || reqPath === "/auth/demo" || reqPath === "/billing/plans" || reqPath === "/billing/webhook" || reqPath.startsWith("/share/research/");
+    const isPublicRoute = reqPath === "/health" || reqPath === "/auth/login" || reqPath === "/auth/signup" || reqPath === "/auth/register" || reqPath === "/auth/forgot-password" || reqPath === "/auth/reset-password" || reqPath === "/auth/verify-email" || reqPath === "/auth/logout" || reqPath === "/auth/google" || reqPath === "/auth/demo" || reqPath === "/billing/plans" || reqPath === "/billing/webhook" || reqPath === "/internal/worker/advance-job" || reqPath === "/internal/worker/sweep-stalled" || reqPath.startsWith("/share/research/");
     if (!isPublicRoute) {
       const user = getAuthUser(req);
       const isDemoSandbox = req.headers["x-demo-mode"] === "true" && !req.headers["authorization"];
@@ -24138,7 +24462,7 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
             updatedAt: (/* @__PURE__ */ new Date()).toISOString()
           });
           db.addMember({
-            id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
+            id: `mem_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
             workspaceId: fallbackWs.id,
             name: authResult.user.name,
             email: authResult.user.email,
@@ -24196,7 +24520,7 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.addMember({
-        id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
+        id: `mem_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
         workspaceId: initialWorkspace.id,
         name: user.name,
         email: user.email,
@@ -24383,7 +24707,7 @@ apiRouter.post("/auth/google", async (req, res) => {
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.addMember({
-        id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
+        id: `mem_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
         workspaceId: newWs.id,
         name: session.user.name,
         email: session.user.email,
@@ -24435,6 +24759,7 @@ apiRouter.post("/auth/forgot-password", async (req, res) => {
     emailSent = emailResult.success;
     if (!emailResult.success) {
       emailError = emailResult.error;
+      db.recordOperationalMetric("email_failure");
     }
   }
   const allowTokenPreview = !process.env.VERCEL && !emailSent && normalizedEmail !== FOUNDER_EMAIL && normalizedEmail.endsWith(".local");
@@ -24500,7 +24825,7 @@ apiRouter.post("/workspaces", (req, res) => {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   });
   db.addMember({
-    id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
+    id: `mem_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
     workspaceId: ws.id,
     name: user.name,
     email: user.email,
@@ -24797,9 +25122,15 @@ apiRouter.get("/research/jobs/:id", async (req, res) => {
 apiRouter.post("/research/jobs/:id/run", async (req, res) => {
   const wsId = getWorkspaceId(req);
   const requestedMode = req.body?.mode || req.query.mode || "";
+  const host = req.get("host") || "";
+  const workerOrigin = host ? `${req.protocol}://${host}` : "";
   try {
     let job;
-    if (requestedMode === "step" || process.env.VERCEL && requestedMode !== "sync") {
+    if (requestedMode === "durable" || process.env.VERCEL && requestedMode !== "sync") {
+      job = await researchService.runServerlessStepBatch(req.params.id, wsId, workerOrigin, {
+        initialReset: req.body?.reset === true
+      });
+    } else if (requestedMode === "step") {
       job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
     } else if (requestedMode === "async" || req.body?.async === true) {
       job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: false });
@@ -24815,6 +25146,42 @@ apiRouter.post("/research/jobs/:id/run", async (req, res) => {
     logger.error(`Failed to run research job ${req.params.id}`, err);
     res.status(err?.message?.includes("not found") ? 404 : 500).json({ error: err.message });
   }
+});
+apiRouter.post("/internal/worker/advance-job", async (req, res) => {
+  const ts = String(req.headers["x-rf-worker-ts"] || "");
+  const sig = String(req.headers["x-rf-worker-sig"] || "");
+  const { jobId, workspaceId } = req.body || {};
+  if (!verifyWorkerSignature(String(jobId || ""), String(workspaceId || ""), ts, sig)) {
+    db.recordSecurityEvent({
+      type: "AUTH_FAILURE",
+      endpoint: "/api/internal/worker/advance-job",
+      summary: "Rejected unsigned or expired internal worker continuation dispatch"
+    });
+    return res.status(401).json({ error: "Invalid or expired worker signature." });
+  }
+  const host = req.get("host") || "";
+  const workerOrigin = host ? `${req.protocol}://${host}` : "";
+  try {
+    const job = await researchService.runServerlessStepBatch(String(jobId), String(workspaceId), workerOrigin);
+    await db.flushNeonWrites();
+    return res.json({ success: true, jobId: job.id, status: job.status, currentStage: job.currentStage });
+  } catch (err) {
+    return res.status(err?.message?.includes("not found") ? 404 : 500).json({ error: err.message });
+  }
+});
+apiRouter.post("/internal/worker/sweep-stalled", async (req, res) => {
+  const cronSecret = (process.env.CRON_SECRET || "").trim();
+  const authHeader = String(req.headers["authorization"] || "");
+  const authorizedCron = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+  const ts = String(req.headers["x-rf-worker-ts"] || "");
+  const sig = String(req.headers["x-rf-worker-sig"] || "");
+  const authorizedHmac = verifyWorkerSignature("sweep", "global", ts, sig);
+  if (!authorizedCron && !authorizedHmac) {
+    return res.status(401).json({ error: "Worker authorization required." });
+  }
+  const sweep = researchService.sweepStalledAndTimedOutJobs();
+  await db.flushNeonWrites();
+  return res.json({ success: true, ...sweep });
 });
 apiRouter.post("/research/jobs/:id/advance", async (req, res) => {
   const wsId = getWorkspaceId(req);
@@ -27641,12 +28008,14 @@ apiRouter.post("/billing/webhook", async (req, res) => {
     const signature = req.headers["x-razorpay-signature"] || "";
     const rawBody = req.rawBody || JSON.stringify(req.body);
     if (!signature) {
+      db.recordOperationalMetric("webhook_failure");
       logger.warn("Razorpay webhook called without signature header");
       return res.status(400).json({ error: "Missing x-razorpay-signature header" });
     }
     const result = await razorpayService.handleWebhook(rawBody, signature);
     res.json({ success: true, ...result });
   } catch (err) {
+    db.recordOperationalMetric("webhook_failure");
     logger.error("Razorpay webhook handling error:", err);
     res.status(400).json({ error: err.message });
   }
@@ -28132,18 +28501,29 @@ apiRouter.get("/admin/overview", (req, res) => {
   const adminUser = requirePlatformAdmin(req, false);
   const users = db.listAllUsersSanitized();
   const jobs = db.listAllResearchJobsAdmin(500);
+  const rawJobs = db.listAllResearchJobsRaw();
   const aiHealth = aiOrchestrator.getHealthStatus();
+  const dbHealth = db.getDatabaseHealth();
+  const opMetrics = db.getOperationalMetrics();
   const planDistribution = {};
   for (const u of users) {
     planDistribution[u.planId] = (planDistribution[u.planId] || 0) + 1;
   }
+  const durations = rawJobs.map((j) => j.durationMs).filter((d) => typeof d === "number" && d > 0).sort((a, b) => a - b);
+  const avgDurationMs = durations.length > 0 ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length) : 0;
+  const p95DurationMs = durations.length > 0 ? durations[Math.min(durations.length - 1, Math.floor(durations.length * 0.95))] : 0;
   const jobStats = {
     total: jobs.length,
-    running: jobs.filter((j) => ["queued", "validating", "researching", "extracting", "normalizing", "analyzing", "generating", "generating_tasks", "quality_check"].includes(j.status)).length,
+    queued: jobs.filter((j) => j.status === "queued").length,
+    running: jobs.filter((j) => ["validating", "researching", "extracting", "normalizing", "analyzing", "generating", "generating_tasks", "quality_check"].includes(j.status)).length,
+    stalled: rawJobs.filter((j) => Boolean(j.isStalled)).length,
+    timedOut: jobs.filter((j) => j.status === "timed_out").length,
     completed: jobs.filter((j) => ["awaiting_review", "approved", "completed"].includes(j.status)).length,
     partial: jobs.filter((j) => j.status === "partial").length,
     failed: jobs.filter((j) => j.status === "failed").length,
-    cancelled: jobs.filter((j) => j.status === "cancelled").length
+    cancelled: jobs.filter((j) => j.status === "cancelled").length,
+    avgDurationMs,
+    p95DurationMs
   };
   res.json({
     success: true,
@@ -28155,6 +28535,14 @@ apiRouter.get("/admin/overview", (req, res) => {
       totalWorkspaces: users.reduce((s, u) => s + u.workspaceCount, 0),
       planDistribution,
       jobStats,
+      databaseHealth: {
+        healthy: dbHealth.healthy,
+        mode: dbHealth.mode,
+        strictProduction: dbHealth.strictProduction,
+        lastSyncedAt: dbHealth.lastSyncedAt,
+        lastError: dbHealth.lastError
+      },
+      deliveryHealth: opMetrics,
       aiHealth: {
         overallStatus: aiHealth.overallStatus,
         freeModelCount: aiHealth.freeModelCount,
@@ -28284,13 +28672,15 @@ if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
     logger.warn("[VERCEL] Cold boot hydration caught error:", err?.message || err);
   });
 }
-app.use(async (_req, _res, next) => {
+app.use(async (req, res, next) => {
+  const corrId = String(req.headers["x-correlation-id"] || `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  res.setHeader("x-correlation-id", corrId);
   if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
     try {
       await db.ensureHydrated();
       await db.syncIncrementalFromNeon();
     } catch (err) {
-      logger.warn("[VERCEL] syncIncrementalFromNeon middleware warning:", err?.message || err);
+      logger.warn(`[VERCEL] [${corrId}] syncIncrementalFromNeon middleware warning:`, err?.message || err);
     }
   }
   next();
@@ -28300,13 +28690,21 @@ try {
 } catch (err) {
   logger.warn("Seed demo sandbox on serverless boot:", err);
 }
-app.get(["/api/health", "/health", "/api/index", "/api"], (req, res) => {
-  res.json({
-    status: "healthy",
+app.get(["/api/health", "/health", "/api/index", "/api"], (_req, res) => {
+  const dbHealth = db.getDatabaseHealth();
+  const unavailable = db.isProductionDatabaseUnavailable();
+  res.status(unavailable ? 503 : 200).json({
+    status: unavailable ? "degraded" : "healthy",
     app: "ResearchFlow AI",
     version: "1.0.0",
     platform: "vercel-serverless",
-    database: process.env.DATABASE_URL || process.env.POSTGRES_URL ? "neon-serverless-postgres" : "file-json",
+    database: dbHealth.mode,
+    databaseHealth: {
+      healthy: dbHealth.healthy,
+      strictProduction: dbHealth.strictProduction,
+      lastSyncedAt: dbHealth.lastSyncedAt,
+      lastError: dbHealth.lastError
+    },
     emailService: process.env.RESEND_API_KEY ? "resend-configured" : "fallback-mode",
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });

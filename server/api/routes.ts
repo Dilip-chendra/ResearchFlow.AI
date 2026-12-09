@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Router, Request, Response } from 'express';
 import { db, DEMO_WORKSPACE_ID, FOUNDER_EMAIL } from '../db/store';
-import { researchService } from '../services/researchService';
+import { researchService, verifyWorkerSignature } from '../services/researchService';
 import { validateSafeUrl } from '../crawler/ssrfGuard';
 import { conflictService } from '../services/conflictService';
 import { evaluationService } from '../services/evaluationService';
@@ -85,23 +85,38 @@ apiRouter.use(async (req, res, next) => {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
 
+  const correlationId = String(req.headers['x-correlation-id'] || `api_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  res.setHeader('x-correlation-id', correlationId);
+
   try {
     await db.ensureHydrated();
     if (req.method !== 'OPTIONS') {
       await db.syncIncrementalFromNeon();
     }
   } catch (err: any) {
-    logger.warn('[API] Middleware sync warning:', err?.message || err);
+    logger.warn(`[API] [${correlationId}] Middleware sync warning:`, err?.message || err);
   }
 
   if (req.method !== 'OPTIONS') {
     const reqPath = (req.path || '').toLowerCase();
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
 
+    // Strict Production Fail-Closed Database Guard (never silently fall back to local JSON or demo fixtures)
+    if (db.isProductionDatabaseUnavailable() && !['/health', '/billing/plans'].includes(reqPath)) {
+      logger.error(`[API] [${correlationId}] Blocking ${req.method} ${reqPath}: production Neon DB unavailable.`);
+      return res.status(503).json({
+        error: 'Persistent database temporarily unavailable. Customer data is preserved; please retry shortly.',
+        code: 'DB_UNAVAILABLE',
+        retryable: true,
+        correlationId,
+      });
+    }
+
     // Sliding-window rate limits on auth & expensive operations
     if (reqPath.startsWith('/auth/') && reqPath !== '/auth/me' && reqPath !== '/auth/profile') {
       const rl = checkRateLimit(`auth:${clientIp}:${reqPath}`, 40, 60_000);
       if (!rl.allowed) {
+        db.recordOperationalMetric('rate_limit');
         res.setHeader('Retry-After', String(rl.retryAfterSec));
         return res.status(429).json({ error: 'Too many authentication attempts. Please wait briefly.', retryAfterSec: rl.retryAfterSec });
       }
@@ -111,6 +126,7 @@ apiRouter.use(async (req, res, next) => {
     ) {
       const rl = checkRateLimit(`heavy:${clientIp}:${reqPath}`, 20, 60_000);
       if (!rl.allowed) {
+        db.recordOperationalMetric('rate_limit');
         res.setHeader('Retry-After', String(rl.retryAfterSec));
         return res.status(429).json({ error: 'Rate limit exceeded for heavy intelligence operation.', retryAfterSec: rl.retryAfterSec });
       }
@@ -129,6 +145,8 @@ apiRouter.use(async (req, res, next) => {
       reqPath === '/auth/demo' ||
       reqPath === '/billing/plans' ||
       reqPath === '/billing/webhook' ||
+      reqPath === '/internal/worker/advance-job' ||
+      reqPath === '/internal/worker/sweep-stalled' ||
       reqPath.startsWith('/share/research/');
 
     if (!isPublicRoute) {
@@ -806,6 +824,7 @@ apiRouter.post('/auth/forgot-password', async (req: Request, res: Response) => {
     emailSent = emailResult.success;
     if (!emailResult.success) {
       emailError = emailResult.error;
+      db.recordOperationalMetric('email_failure');
     }
   }
 
@@ -1226,9 +1245,15 @@ apiRouter.get('/research/jobs/:id', async (req: Request, res: Response) => {
 apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
   const requestedMode = (req.body?.mode || req.query.mode || '') as string;
+  const host = req.get('host') || '';
+  const workerOrigin = host ? `${req.protocol}://${host}` : '';
   try {
     let job;
-    if (requestedMode === 'step' || (process.env.VERCEL && requestedMode !== 'sync')) {
+    if (requestedMode === 'durable' || (process.env.VERCEL && requestedMode !== 'sync')) {
+      job = await researchService.runServerlessStepBatch(req.params.id, wsId, workerOrigin, {
+        initialReset: req.body?.reset === true,
+      });
+    } else if (requestedMode === 'step') {
       job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
     } else if (requestedMode === 'async' || req.body?.async === true) {
       job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: false });
@@ -1246,6 +1271,45 @@ apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => 
     logger.error(`Failed to run research job ${req.params.id}`, err);
     res.status(err?.message?.includes('not found') ? 404 : 500).json({ error: err.message });
   }
+});
+
+// HMAC-signed internal worker endpoints for browser-independent serverless stage continuation & stalled job sweeps
+apiRouter.post('/internal/worker/advance-job', async (req: Request, res: Response) => {
+  const ts = String(req.headers['x-rf-worker-ts'] || '');
+  const sig = String(req.headers['x-rf-worker-sig'] || '');
+  const { jobId, workspaceId } = req.body || {};
+  if (!verifyWorkerSignature(String(jobId || ''), String(workspaceId || ''), ts, sig)) {
+    db.recordSecurityEvent({
+      type: 'AUTH_FAILURE',
+      endpoint: '/api/internal/worker/advance-job',
+      summary: 'Rejected unsigned or expired internal worker continuation dispatch',
+    });
+    return res.status(401).json({ error: 'Invalid or expired worker signature.' });
+  }
+  const host = req.get('host') || '';
+  const workerOrigin = host ? `${req.protocol}://${host}` : '';
+  try {
+    const job = await researchService.runServerlessStepBatch(String(jobId), String(workspaceId), workerOrigin);
+    await db.flushNeonWrites();
+    return res.json({ success: true, jobId: job.id, status: job.status, currentStage: job.currentStage });
+  } catch (err: any) {
+    return res.status(err?.message?.includes('not found') ? 404 : 500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/internal/worker/sweep-stalled', async (req: Request, res: Response) => {
+  const cronSecret = (process.env.CRON_SECRET || '').trim();
+  const authHeader = String(req.headers['authorization'] || '');
+  const authorizedCron = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+  const ts = String(req.headers['x-rf-worker-ts'] || '');
+  const sig = String(req.headers['x-rf-worker-sig'] || '');
+  const authorizedHmac = verifyWorkerSignature('sweep', 'global', ts, sig);
+  if (!authorizedCron && !authorizedHmac) {
+    return res.status(401).json({ error: 'Worker authorization required.' });
+  }
+  const sweep = researchService.sweepStalledAndTimedOutJobs();
+  await db.flushNeonWrites();
+  return res.json({ success: true, ...sweep });
 });
 
 apiRouter.post('/research/jobs/:id/advance', async (req: Request, res: Response) => {
@@ -4544,6 +4608,7 @@ apiRouter.post('/billing/webhook', async (req: Request, res: Response) => {
     const rawBody = (req as any).rawBody || JSON.stringify(req.body);
 
     if (!signature) {
+      db.recordOperationalMetric('webhook_failure');
       logger.warn('Razorpay webhook called without signature header');
       return res.status(400).json({ error: 'Missing x-razorpay-signature header' });
     }
@@ -4551,6 +4616,7 @@ apiRouter.post('/billing/webhook', async (req: Request, res: Response) => {
     const result = await razorpayService.handleWebhook(rawBody, signature);
     res.json({ success: true, ...result });
   } catch (err: any) {
+    db.recordOperationalMetric('webhook_failure');
     logger.error('Razorpay webhook handling error:', err);
     res.status(400).json({ error: err.message });
   }
@@ -5118,20 +5184,35 @@ apiRouter.get('/admin/overview', (req: Request, res: Response) => {
   const adminUser = requirePlatformAdmin(req, false);
   const users = db.listAllUsersSanitized();
   const jobs = db.listAllResearchJobsAdmin(500);
+  const rawJobs = db.listAllResearchJobsRaw();
   const aiHealth = aiOrchestrator.getHealthStatus();
+  const dbHealth = db.getDatabaseHealth();
+  const opMetrics = db.getOperationalMetrics();
 
   const planDistribution: Record<string, number> = {};
   for (const u of users) {
     planDistribution[u.planId] = (planDistribution[u.planId] || 0) + 1;
   }
 
+  const durations = rawJobs
+    .map(j => j.durationMs)
+    .filter((d): d is number => typeof d === 'number' && d > 0)
+    .sort((a, b) => a - b);
+  const avgDurationMs = durations.length > 0 ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length) : 0;
+  const p95DurationMs = durations.length > 0 ? durations[Math.min(durations.length - 1, Math.floor(durations.length * 0.95))] : 0;
+
   const jobStats = {
     total: jobs.length,
-    running: jobs.filter(j => ['queued', 'validating', 'researching', 'extracting', 'normalizing', 'analyzing', 'generating', 'generating_tasks', 'quality_check'].includes(j.status)).length,
+    queued: jobs.filter(j => j.status === 'queued').length,
+    running: jobs.filter(j => ['validating', 'researching', 'extracting', 'normalizing', 'analyzing', 'generating', 'generating_tasks', 'quality_check'].includes(j.status)).length,
+    stalled: rawJobs.filter(j => Boolean(j.isStalled)).length,
+    timedOut: jobs.filter(j => j.status === 'timed_out').length,
     completed: jobs.filter(j => ['awaiting_review', 'approved', 'completed'].includes(j.status)).length,
     partial: jobs.filter(j => j.status === 'partial').length,
     failed: jobs.filter(j => j.status === 'failed').length,
     cancelled: jobs.filter(j => j.status === 'cancelled').length,
+    avgDurationMs,
+    p95DurationMs,
   };
 
   res.json({
@@ -5144,6 +5225,14 @@ apiRouter.get('/admin/overview', (req: Request, res: Response) => {
       totalWorkspaces: users.reduce((s, u) => s + u.workspaceCount, 0),
       planDistribution,
       jobStats,
+      databaseHealth: {
+        healthy: dbHealth.healthy,
+        mode: dbHealth.mode,
+        strictProduction: dbHealth.strictProduction,
+        lastSyncedAt: dbHealth.lastSyncedAt,
+        lastError: dbHealth.lastError,
+      },
+      deliveryHealth: opMetrics,
       aiHealth: {
         overallStatus: aiHealth.overallStatus,
         freeModelCount: aiHealth.freeModelCount,

@@ -35,33 +35,43 @@ if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
 }
 
 // Hydration & incremental cross-container sync guard middleware for all serverless API requests
-app.use(async (_req, _res, next) => {
+app.use(async (req, res, next) => {
+  const corrId = String(req.headers['x-correlation-id'] || `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  res.setHeader('x-correlation-id', corrId);
   if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
     try {
       await db.ensureHydrated();
       await db.syncIncrementalFromNeon();
     } catch (err: any) {
-      logger.warn('[VERCEL] syncIncrementalFromNeon middleware warning:', err?.message || err);
+      logger.warn(`[VERCEL] [${corrId}] syncIncrementalFromNeon middleware warning:`, err?.message || err);
     }
   }
   next();
 });
 
-// Seed demo data on initial cold boot strictly for isolated demo sandbox
+// Seed read-only reference demo sandbox fixture only in memory (strictly isolated from customer workspaces)
 try {
   demoService.seedDemoJob('ws_demo_sandbox');
 } catch (err) {
   logger.warn('Seed demo sandbox on serverless boot:', err);
 }
 
-// Health check and root API diagnostic endpoints
-app.get(['/api/health', '/health', '/api/index', '/api'], (req: Request, res: Response) => {
-  res.json({
-    status: 'healthy',
+// Health check and root API diagnostic endpoints (fail-closed 503 if production Neon DB unavailable)
+app.get(['/api/health', '/health', '/api/index', '/api'], (_req: Request, res: Response) => {
+  const dbHealth = db.getDatabaseHealth();
+  const unavailable = db.isProductionDatabaseUnavailable();
+  res.status(unavailable ? 503 : 200).json({
+    status: unavailable ? 'degraded' : 'healthy',
     app: 'ResearchFlow AI',
     version: '1.0.0',
     platform: 'vercel-serverless',
-    database: (process.env.DATABASE_URL || process.env.POSTGRES_URL) ? 'neon-serverless-postgres' : 'file-json',
+    database: dbHealth.mode,
+    databaseHealth: {
+      healthy: dbHealth.healthy,
+      strictProduction: dbHealth.strictProduction,
+      lastSyncedAt: dbHealth.lastSyncedAt,
+      lastError: dbHealth.lastError,
+    },
     emailService: process.env.RESEND_API_KEY ? 'resend-configured' : 'fallback-mode',
     timestamp: new Date().toISOString(),
   });

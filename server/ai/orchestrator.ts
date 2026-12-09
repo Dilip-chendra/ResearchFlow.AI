@@ -310,10 +310,17 @@ export class AIOrchestrator {
           }
         } else {
           if (isGeminiModel) {
+            const msgLower = String(res.errorMessage || '').toLowerCase();
             if (res.failureCategory === 'RATE_LIMIT') {
               this.geminiCooldowns.set(modelId, Date.now() + 300000);
-            } else if (res.failureCategory === 'PROVIDER_UNAVAILABLE') {
-              this.geminiCooldowns.set(modelId, Date.now() + 60000);
+            } else if (
+              res.failureCategory === 'PROVIDER_UNAVAILABLE' ||
+              res.failureCategory === 'TIMEOUT' ||
+              msgLower.includes('timed out') ||
+              msgLower.includes('unavailable') ||
+              msgLower.includes('503')
+            ) {
+              this.geminiCooldowns.set(modelId, Date.now() + 120000);
             }
           }
           lastError = res.errorMessage || `Model ${modelId} failed with category ${res.failureCategory || 'UNKNOWN'}`;
@@ -325,6 +332,9 @@ export class AIOrchestrator {
           });
         }
       } catch (err: any) {
+        if (isGeminiModel) {
+          this.geminiCooldowns.set(modelId, Date.now() + 90000);
+        }
         lastError = err.message;
         logger.warn(`Exception during AI model execution (${modelId}):`, err);
       }

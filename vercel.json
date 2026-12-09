@@ -5,7 +5,7 @@
   "framework": "vite",
   "functions": {
     "api/index.js": {
-      "includeFiles": "data/**",
+      "includeFiles": "data/openrouter_catalog.json",
       "maxDuration": 60
     }
   },

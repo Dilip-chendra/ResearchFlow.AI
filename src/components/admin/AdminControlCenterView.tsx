@@ -237,28 +237,36 @@ export const AdminControlCenterView: React.FC = () => {
 
             <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-1">
               <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                Research Jobs Tracked
+                Research Jobs &amp; Latency
               </div>
               <div className="text-2xl font-bold text-zinc-900">
                 {platform?.jobStats?.total ?? '—'}
               </div>
               <div className="text-xs text-zinc-600">
-                {platform?.jobStats?.completed ?? 0} done • {platform?.jobStats?.running ?? 0} running •{' '}
-                {platform?.jobStats?.failed ?? 0} failed
+                {platform?.jobStats?.completed ?? 0} done • {platform?.jobStats?.queued ?? 0} queued •{' '}
+                {platform?.jobStats?.running ?? 0} active • {platform?.jobStats?.stalled ?? 0} stalled •{' '}
+                {platform?.jobStats?.timedOut ?? 0} timed out
+              </div>
+              <div className="text-[11px] font-mono text-zinc-500">
+                avg {platform?.jobStats?.avgDurationMs ? `${Math.round(platform.jobStats.avgDurationMs / 1000)}s` : '—'} • p95{' '}
+                {platform?.jobStats?.p95DurationMs ? `${Math.round(platform.jobStats.p95DurationMs / 1000)}s` : '—'}
               </div>
             </div>
 
             <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-1">
               <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                AI Model Health
+                AI, DB &amp; Delivery Health
               </div>
               <div className="text-2xl font-bold text-zinc-900">
                 {platform?.aiHealth?.healthyFreeModelCount ?? '—'} /{' '}
                 {platform?.aiHealth?.freeModelCount ?? '—'}
               </div>
               <div className="text-xs text-zinc-600">
-                Status: {platform?.aiHealth?.overallStatus || 'Checking'} •{' '}
-                {platform?.aiHealth?.quarantinedModelCount ?? 0} quarantined
+                DB: {platform?.databaseHealth?.healthy ? 'Healthy' : 'Degraded'} ({platform?.databaseHealth?.mode || '—'})
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                Webhook errs: {platform?.deliveryHealth?.webhookFailures ?? 0} • Email errs:{' '}
+                {platform?.deliveryHealth?.emailFailures ?? 0} • 429s: {platform?.deliveryHealth?.rateLimitEvents ?? 0}
               </div>
             </div>
           </div>
