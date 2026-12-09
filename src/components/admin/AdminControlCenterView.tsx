@@ -274,7 +274,7 @@ export const AdminControlCenterView: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-4">
               <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
-                <Server className="w-4 h-4 text-indigo-600" />
+                <Server className="w-4 h-4 text-[#0B5D4B]" />
                 <span>Plan Distribution (Sanitized Aggregate)</span>
               </div>
               <div className="space-y-2.5">
@@ -366,7 +366,7 @@ export const AdminControlCenterView: React.FC = () => {
                           u.role === 'SUPER_ADMIN'
                             ? 'bg-amber-100 text-amber-800'
                             : u.role === 'ADMIN'
-                            ? 'bg-indigo-100 text-indigo-800'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-zinc-100 text-zinc-700'
                         }`}
                       >
@@ -473,7 +473,7 @@ export const AdminControlCenterView: React.FC = () => {
                         <button
                           disabled={busyId === job.id}
                           onClick={() => handleRetryJob(job.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-[#0B5D4B] border border-emerald-200 hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Retry</span>

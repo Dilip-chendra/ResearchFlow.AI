@@ -246,7 +246,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => enterDemoMode()}
+                  id="btn-hero-open-brief"
+                  onClick={onSignIn}
                   className="px-3.5 py-2 rounded bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
                 >
                   Open Brief
@@ -568,7 +569,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         <footer className="max-w-7xl mx-auto pt-12 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs text-[#A8A69E]">
           <div className="col-span-2 sm:col-span-1 space-y-3">
-            <BrandLogo size="sm" variant="gold" />
+            <BrandLogo size="sm" variant="editorial-dark" />
             <p className="leading-relaxed">
               Evidence-linked market intelligence &amp; decision execution workspace.
             </p>

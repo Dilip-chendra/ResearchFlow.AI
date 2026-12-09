@@ -60,7 +60,7 @@ export const CategoryBadge: React.FC<{ category: ResearchCategory | string }> = 
   const Icon = getCategoryIcon(category);
   return (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-zinc-100/90 text-zinc-800 border border-zinc-200 shadow-2xs">
-      <Icon className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+      <Icon className="w-3.5 h-3.5 text-[#0B5D4B] shrink-0" />
       <span>{category}</span>
     </span>
   );
@@ -85,7 +85,7 @@ export const StatusBadge: React.FC<{ status: JobStatus | string }> = ({ status }
       case 'quality_check':
       case 'validating':
       case 'validating_output':
-        return 'bg-blue-50 text-blue-800 border-blue-200 animate-pulse';
+        return 'bg-[#111210] text-white border-[#27272A] animate-pulse';
       case 'paused':
         return 'bg-amber-50 text-amber-800 border-amber-200';
       case 'partial':
@@ -117,7 +117,7 @@ export const StatusBadge: React.FC<{ status: JobStatus | string }> = ({ status }
       case 'quality_check':
       case 'validating':
       case 'validating_output':
-        return <Loader2 className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-spin" />;
+        return <Loader2 className="w-3.5 h-3.5 text-[#34D399] shrink-0 animate-spin" />;
       case 'failed':
       case 'rejected':
       case 'cancelled':
@@ -193,7 +193,7 @@ export const EvidenceTypeBadge: React.FC<{ type: EvidenceType | string }> = ({ t
   const getStyles = () => {
     switch (type) {
       case 'FACT':
-        return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+        return 'bg-emerald-50 text-[#0B5D4B] border-emerald-200';
       case 'INFERENCE':
         return 'bg-violet-50 text-violet-700 border-violet-200';
       case 'WARNING':
@@ -208,7 +208,7 @@ export const EvidenceTypeBadge: React.FC<{ type: EvidenceType | string }> = ({ t
   const getIcon = () => {
     switch (type) {
       case 'FACT':
-        return <Check className="w-3 h-3 text-indigo-600 shrink-0" />;
+        return <Check className="w-3 h-3 text-[#0B5D4B] shrink-0" />;
       case 'INFERENCE':
         return <BrainCircuit className="w-3 h-3 text-violet-600 shrink-0" />;
       case 'WARNING':
@@ -237,13 +237,13 @@ export const SeverityBadge: React.FC<{ severity: ConflictSeverity | string }> = 
   const getStyles = () => {
     if (isHigh) return 'bg-rose-50 text-rose-800 border-rose-300';
     if (isMed) return 'bg-amber-50 text-amber-800 border-amber-300';
-    return 'bg-blue-50 text-blue-800 border-blue-300';
+    return 'bg-emerald-50 text-emerald-800 border-emerald-300';
   };
 
   const getIcon = () => {
     if (isHigh) return <AlertOctagon className="w-3 h-3 text-rose-600 shrink-0" />;
     if (isMed) return <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />;
-    return <Info className="w-3 h-3 text-blue-600 shrink-0" />;
+    return <Info className="w-3 h-3 text-[#0B5D4B] shrink-0" />;
   };
 
   return (
@@ -261,7 +261,7 @@ export const ClaimTypeBadge: React.FC<{ claimType?: 'VERBATIM_FACT' | 'INFERRED_
       case 'VERBATIM_FACT':
         return 'bg-emerald-50 text-emerald-800 border-emerald-200';
       case 'INFERRED_SYNTHESIS':
-        return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
       case 'PRICING_QUOTE':
         return 'bg-amber-50 text-amber-800 border-amber-200';
       case 'ANNOUNCEMENT':

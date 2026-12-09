@@ -163,16 +163,16 @@ export const RedTeamSimulatorModal: React.FC<Props> = ({ brief, businessName, on
               </div>
 
               {/* Preemptive Defense Counter-Measures */}
-              <div className="p-5 bg-indigo-50/40 rounded-2xl border border-indigo-200/80 space-y-3 text-xs">
-                <h4 className="font-bold text-indigo-950 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
+              <div className="p-5 bg-emerald-50/40 rounded-2xl border border-emerald-200/80 space-y-3 text-xs">
+                <h4 className="font-bold text-emerald-950 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#0B5D4B]" />
                   <span>Recommended Preemptive Fortifications (Implement Before Launch)</span>
                 </h4>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {analysis.preemptiveCountermeasures.map((p, idx) => (
-                    <div key={idx} className="p-3.5 bg-white rounded-xl border border-indigo-100 space-y-1.5">
-                      <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded">
+                    <div key={idx} className="p-3.5 bg-white rounded-xl border border-emerald-100 space-y-1.5">
+                      <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
                         Action Vector {idx + 1}
                       </span>
                       <p className="text-zinc-800 font-medium">{p}</p>
@@ -203,7 +203,7 @@ export const RedTeamSimulatorModal: React.FC<Props> = ({ brief, businessName, on
                         </div>
                         <button
                           onClick={() => handleCopy(`rebuttal_${idx}`, talk.verifiedRebuttal)}
-                          className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 shrink-0"
+                          className="text-xs font-semibold text-[#0B5D4B] hover:text-[#084739] flex items-center gap-1 shrink-0"
                         >
                           {copiedKey === `rebuttal_${idx}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
                           <span>Copy Script</span>

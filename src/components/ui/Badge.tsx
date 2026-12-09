@@ -14,7 +14,7 @@ export interface StatusBadgeProps {
 
 const toneStyles: Record<StatusTone, string> = {
   neutral: 'bg-slate-100 text-slate-700 border-slate-200',
-  info: 'bg-blue-50 text-blue-800 border-blue-200',
+  info: 'bg-[#0B5D4B]/10 text-[#0B5D4B] border-[#0B5D4B]/25',
   success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   warning: 'bg-amber-50 text-amber-800 border-amber-200',
   danger: 'bg-rose-50 text-rose-800 border-rose-200',

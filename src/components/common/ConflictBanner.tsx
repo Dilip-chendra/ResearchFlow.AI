@@ -96,7 +96,7 @@ export const ConflictBanner: React.FC<{
                 href={cv.sourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-indigo-600 hover:underline flex items-center gap-0.5 ml-1"
+                className="text-[#0B5D4B] hover:underline flex items-center gap-0.5 ml-1"
               >
                 URL <ExternalLink className="w-3 h-3" />
               </a>
@@ -128,7 +128,7 @@ export const ConflictBanner: React.FC<{
                 value="HUMAN_VERIFIED"
                 checked={selectedStatus === 'HUMAN_VERIFIED'}
                 onChange={() => setSelectedStatus('HUMAN_VERIFIED')}
-                className="text-indigo-600 focus:ring-indigo-500"
+                className="text-[#0B5D4B] focus:ring-[#0B5D4B]"
               />
               <span className="font-medium text-zinc-800">Human Verified (Validated against true source)</span>
             </label>
@@ -154,7 +154,7 @@ export const ConflictBanner: React.FC<{
               value={resolutionNotes}
               onChange={e => setResolutionNotes(e.target.value)}
               placeholder="e.g., Verified on live pricing page: Competitor A is $19/mo on annual contract, but $29/mo month-to-month."
-              className="w-full text-xs p-2 rounded-lg border border-zinc-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              className="w-full text-xs p-2 rounded-lg border border-zinc-300 focus:ring-2 focus:ring-[#0B5D4B] focus:border-[#0B5D4B] outline-none"
             />
           </div>
 
@@ -168,7 +168,7 @@ export const ConflictBanner: React.FC<{
             <button
               onClick={handleSaveResolution}
               disabled={submitting}
-              className="px-3.5 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md shadow-xs disabled:opacity-50"
+              className="px-3.5 py-1.5 text-xs font-semibold bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-md shadow-xs disabled:opacity-50"
             >
               {submitting ? 'Saving...' : 'Confirm Resolution'}
             </button>

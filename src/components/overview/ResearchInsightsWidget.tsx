@@ -90,15 +90,15 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
   return (
     <div
       id="research-insights-widget"
-      className="relative overflow-hidden bg-gradient-to-br from-white via-indigo-50/20 to-white rounded-2xl border border-indigo-100/80 p-6 shadow-xs hover:border-indigo-200 transition-all duration-200"
+      className="relative overflow-hidden bg-gradient-to-br from-white via-emerald-50/20 to-white rounded-2xl border border-emerald-100/80 p-6 shadow-xs hover:border-emerald-200 transition-all duration-200"
     >
       {/* Subtle background ambient highlight */}
-      <div className="absolute top-0 right-0 -mt-8 -mr-8 w-44 h-44 bg-indigo-500/5 rounded-full blur-2xl pointer-events-none" />
+      <div className="absolute top-0 right-0 -mt-8 -mr-8 w-44 h-44 bg-emerald-600/5 rounded-full blur-2xl pointer-events-none" />
 
       {/* Header bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-100">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 text-white flex items-center justify-center shadow-xs shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0B5D4B] to-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
@@ -106,8 +106,8 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
               <h3 className="text-base font-bold text-zinc-900 tracking-tight">
                 Research Insights
               </h3>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
-                <Sparkles className="w-2.5 h-2.5 text-indigo-600" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-[#0B5D4B] border border-emerald-200/80">
+                <Sparkles className="w-2.5 h-2.5 text-[#0B5D4B]" />
                 Neural Synthesis Core
               </span>
               {summary && summary.confidenceScore > 0 ? (
@@ -140,10 +140,10 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
           <button
             onClick={() => fetchSummary(true)}
             disabled={regenerating}
-            className="px-3 py-1.5 bg-white hover:bg-zinc-50 text-zinc-700 hover:text-indigo-600 text-xs font-semibold rounded-lg border border-zinc-200 shadow-2xs transition-all flex items-center gap-1.5 disabled:opacity-60"
+            className="px-3 py-1.5 bg-white hover:bg-zinc-50 text-zinc-700 hover:text-[#0B5D4B] text-xs font-semibold rounded-lg border border-zinc-200 shadow-2xs transition-all flex items-center gap-1.5 disabled:opacity-60"
             title="Re-generate executive summary"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin text-indigo-600' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin text-[#0B5D4B]' : ''}`} />
             <span>{regenerating ? 'Synthesizing...' : 'Regenerate'}</span>
           </button>
         </div>
@@ -153,11 +153,11 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
       <div className={`mt-4 transition-all duration-200 ${regenerating ? 'opacity-50 blur-[0.5px]' : 'opacity-100'}`}>
         <div className="bg-white/80 backdrop-blur-xs p-4 sm:p-5 rounded-xl border border-zinc-200/80 shadow-2xs">
           <div className="flex items-start gap-3">
-            <div className="p-1.5 bg-indigo-50 rounded-lg text-indigo-600 shrink-0 mt-0.5 hidden sm:block">
+            <div className="p-1.5 bg-emerald-50 rounded-lg text-[#0B5D4B] shrink-0 mt-0.5 hidden sm:block">
               <Lightbulb className="w-4 h-4" />
             </div>
             <div className="space-y-2 text-zinc-800">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-600 uppercase tracking-wider">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#0B5D4B] uppercase tracking-wider">
                 <span>Executive Summary</span>
                 {summary?.evidenceItemsAnalyzed ? (
                   <span className="text-zinc-600 font-normal normal-case">
@@ -178,16 +178,16 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
       {summary?.keySignals && summary.keySignals.length > 0 && (
         <div className={`mt-4 transition-all duration-200 ${regenerating ? 'opacity-50' : 'opacity-100'}`}>
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 mb-2 flex items-center gap-1.5">
-            <TrendingUp className="w-3.5 h-3.5 text-indigo-600" />
+            <TrendingUp className="w-3.5 h-3.5 text-[#0B5D4B]" />
             <span>Top Market Signals Identified</span>
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             {summary.keySignals.slice(0, 3).map((signal, idx) => (
               <div
                 key={idx}
-                className="bg-white p-3 rounded-xl border border-zinc-200/80 shadow-2xs hover:border-indigo-200 transition-colors flex items-start gap-2.5"
+                className="bg-white p-3 rounded-xl border border-zinc-200/80 shadow-2xs hover:border-emerald-200 transition-colors flex items-start gap-2.5"
               >
-                <div className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">
+                <div className="w-5 h-5 rounded-md bg-emerald-50 text-[#0B5D4B] flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5">
                   {idx + 1}
                 </div>
                 <p className="text-xs text-zinc-700 font-medium leading-snug">
@@ -203,7 +203,7 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
       <div className="mt-4 pt-3 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         {summary?.strategicImplication ? (
           <div className="flex items-center gap-2 text-zinc-700">
-            <span className="font-bold text-indigo-700 shrink-0">Tactical Posture:</span>
+            <span className="font-bold text-[#0B5D4B] shrink-0">Tactical Posture:</span>
             <span className="text-zinc-600 line-clamp-1 italic">{summary.strategicImplication}</span>
           </div>
         ) : (
@@ -215,7 +215,7 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
         <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={onExploreEvidence || (() => setActiveView('evidence'))}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
+            className="text-xs font-semibold text-[#0B5D4B] hover:text-[#084739] flex items-center gap-1 transition-colors"
           >
             <span>Evidence Base</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -223,7 +223,7 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
           <span className="text-zinc-300">|</span>
           <button
             onClick={onViewCampaigns || (() => setActiveView('campaigns'))}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
+            className="text-xs font-semibold text-[#0B5D4B] hover:text-[#084739] flex items-center gap-1 transition-colors"
           >
             <span>Campaign Studio</span>
             <ArrowRight className="w-3.5 h-3.5" />

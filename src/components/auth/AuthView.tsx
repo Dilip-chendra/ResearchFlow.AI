@@ -225,7 +225,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       <aside className="lg:col-span-5 bg-[#111210] text-[#F6F4EF] p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10">
         <div className="space-y-8">
           <div className="flex items-center justify-between gap-4">
-            <BrandLogo size="md" variant="gold" />
+            <BrandLogo size="md" variant="editorial-dark" />
             {onBackToLanding && (
               <button
                 type="button"

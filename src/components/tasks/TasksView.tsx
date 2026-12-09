@@ -152,7 +152,7 @@ export const TasksView: React.FC = () => {
           <button
             id="btn-open-new-task-modal"
             onClick={() => setIsNewTaskOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#0B5D4B] hover:bg-[#084739] rounded-lg shadow-xs transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Task</span>
@@ -180,7 +180,7 @@ export const TasksView: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tasks, notes, or origin triggers..."
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-zinc-50 border border-zinc-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-zinc-50 border border-zinc-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-[#0B5D4B] outline-none"
             />
             {searchQuery && (
               <button
@@ -201,7 +201,7 @@ export const TasksView: React.FC = () => {
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1 rounded-lg font-semibold transition-colors ${
                   statusFilter === st
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-[#0B5D4B] text-white'
                     : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
                 }`}
               >
@@ -238,7 +238,7 @@ export const TasksView: React.FC = () => {
                 onClick={() => setCategoryFilter(cat)}
                 className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
                   categoryFilter === cat
-                    ? 'bg-indigo-100 text-indigo-800 border border-indigo-300'
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                     : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
                 }`}
               >
@@ -252,7 +252,7 @@ export const TasksView: React.FC = () => {
       {/* Task List */}
       {loading ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
-          <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-2" />
+          <div className="animate-spin w-6 h-6 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-2" />
           <span>Loading execution checklist...</span>
         </div>
       ) : filteredTasks.length === 0 ? (
@@ -264,7 +264,7 @@ export const TasksView: React.FC = () => {
           </p>
           <button
             onClick={() => setActiveView('research')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-50 text-[#0B5D4B] hover:bg-emerald-100 font-bold rounded-lg transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Go to Research Module</span>
@@ -324,7 +324,7 @@ export const TasksView: React.FC = () => {
                             setSelectedJobId(task.researchJobId);
                             setActiveView('research');
                           }}
-                          className="text-[11px] font-semibold text-indigo-600 hover:underline flex items-center gap-0.5"
+                          className="text-[11px] font-semibold text-[#0B5D4B] hover:underline flex items-center gap-0.5"
                         >
                           <span>View Origin Job</span>
                           <ExternalLink className="w-3 h-3" />
@@ -356,7 +356,7 @@ export const TasksView: React.FC = () => {
                   {(task.suggestedOwner || task.estimatedEffort || task.dueDateRecommendation) && (
                     <div className="flex items-center gap-2 flex-wrap text-[10px] text-zinc-600">
                       {task.suggestedOwner && (
-                        <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-200 font-medium">
+                        <span className="px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] rounded border border-emerald-200 font-medium">
                           Owner: {task.suggestedOwner}
                         </span>
                       )}
@@ -412,7 +412,7 @@ export const TasksView: React.FC = () => {
           <div className="bg-white max-w-lg w-full rounded-2xl p-6 shadow-2xl border border-zinc-200 space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
               <div className="flex items-center gap-2">
-                <CheckSquare className="w-5 h-5 text-indigo-600" />
+                <CheckSquare className="w-5 h-5 text-[#0B5D4B]" />
                 <h3 className="text-base font-bold text-zinc-900">Create Actionable Task</h3>
               </div>
               <button
@@ -434,7 +434,7 @@ export const TasksView: React.FC = () => {
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="e.g. Update competitor pricing matrix"
-                  className="w-full p-2.5 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full p-2.5 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-[#0B5D4B] outline-none"
                 />
               </div>
 
@@ -447,7 +447,7 @@ export const TasksView: React.FC = () => {
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
                   placeholder="Details and step-by-step guidance..."
-                  className="w-full p-2.5 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full p-2.5 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-[#0B5D4B] outline-none"
                 />
               </div>
 
@@ -457,7 +457,7 @@ export const TasksView: React.FC = () => {
                   <select
                     value={newPriority}
                     onChange={(e) => setNewPriority(e.target.value as any)}
-                    className="w-full p-2 border border-zinc-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-medium"
+                    className="w-full p-2 border border-zinc-300 rounded-lg bg-white focus:ring-2 focus:ring-[#0B5D4B] outline-none font-medium"
                   >
                     <option value="URGENT">URGENT</option>
                     <option value="HIGH">HIGH</option>
@@ -471,7 +471,7 @@ export const TasksView: React.FC = () => {
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value as any)}
-                    className="w-full p-2 border border-zinc-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-medium"
+                    className="w-full p-2 border border-zinc-300 rounded-lg bg-white focus:ring-2 focus:ring-[#0B5D4B] outline-none font-medium"
                   >
                     <option value="POSITIONING">POSITIONING</option>
                     <option value="CONTENT">CONTENT</option>
@@ -491,7 +491,7 @@ export const TasksView: React.FC = () => {
                   value={newReason}
                   onChange={(e) => setNewReason(e.target.value)}
                   placeholder="e.g. Dictated note on recruiter ATS pain points"
-                  className="w-full p-2.5 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full p-2.5 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-[#0B5D4B] outline-none"
                 />
               </div>
 
@@ -506,7 +506,7 @@ export const TasksView: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isCreating}
-                  className="px-5 py-2 font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-sm flex items-center gap-1.5"
+                  className="px-5 py-2 font-bold bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg shadow-sm flex items-center gap-1.5"
                 >
                   {isCreating ? (
                     <>

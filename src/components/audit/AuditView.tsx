@@ -70,7 +70,7 @@ export const AuditView: React.FC = () => {
     if (act.includes('reject') || act.includes('fail') || act.includes('error')) {
       return 'bg-rose-50 text-rose-700 border-rose-200';
     }
-    return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    return 'bg-emerald-50 text-[#0B5D4B] border-emerald-200';
   };
 
   const filtered = events.filter((e) => {
@@ -116,7 +116,7 @@ export const AuditView: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search audit actions, entities, or event summaries..."
-            className="text-xs p-1.5 border border-zinc-200 rounded-lg w-full outline-none focus:ring-1 focus:ring-indigo-500"
+            className="text-xs p-1.5 border border-zinc-200 rounded-lg w-full outline-none focus:ring-1 focus:ring-[#0B5D4B]"
           />
         </div>
       </div>
@@ -124,7 +124,7 @@ export const AuditView: React.FC = () => {
       {/* Timeline List */}
       {loading ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
-          <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-2" />
+          <div className="animate-spin w-6 h-6 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-2" />
           <span>Loading telemetry events...</span>
         </div>
       ) : filtered.length === 0 ? (
@@ -170,7 +170,7 @@ export const AuditView: React.FC = () => {
 
                   <div className="flex items-center gap-2 shrink-0">
                     {evt.metadata && Object.keys(evt.metadata).length > 0 && (
-                      <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <span className="text-[10px] font-semibold text-[#0B5D4B] bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-full flex items-center gap-1">
                         <FileCode className="w-3 h-3" />
                         <span>{Object.keys(evt.metadata).length} props</span>
                       </span>
@@ -189,7 +189,7 @@ export const AuditView: React.FC = () => {
                 {isExpanded && evt.metadata && Object.keys(evt.metadata).length > 0 && (
                   <div className="p-4 bg-zinc-50/80 border-t border-zinc-100 space-y-3">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                      <Sliders className="w-3.5 h-3.5 text-indigo-600" />
+                      <Sliders className="w-3.5 h-3.5 text-[#0B5D4B]" />
                       <span>Event Execution Details</span>
                     </div>
 
@@ -219,7 +219,7 @@ export const AuditView: React.FC = () => {
                                 href={displayVal}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-indigo-600 hover:underline flex items-center gap-1 text-[11px] font-mono truncate"
+                                className="text-[#0B5D4B] hover:underline flex items-center gap-1 text-[11px] font-mono truncate"
                               >
                                 <span className="truncate">{displayVal}</span>
                                 <Link className="w-3 h-3 shrink-0" />

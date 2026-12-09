@@ -94,7 +94,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
         {/* Header */}
         <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[#0B5D4B] text-white flex items-center justify-center shadow-xs">
               <Download className="w-5 h-5" />
             </div>
             <div>
@@ -120,7 +120,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
             onClick={() => setActiveTab('options')}
             className={`py-3 border-b-2 flex items-center gap-2 transition-colors ${
               activeTab === 'options'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-[#0B5D4B] text-[#0B5D4B]'
                 : 'border-transparent text-zinc-500 hover:text-zinc-800'
             }`}
           >
@@ -131,7 +131,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
             onClick={() => setActiveTab('preview')}
             className={`py-3 border-b-2 flex items-center gap-2 transition-colors ${
               activeTab === 'preview'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-[#0B5D4B] text-[#0B5D4B]'
                 : 'border-transparent text-zinc-500 hover:text-zinc-800'
             }`}
           >
@@ -155,7 +155,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                     onClick={() => setExportFormat('pdf')}
                     className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-3.5 ${
                       exportFormat === 'pdf'
-                        ? 'border-indigo-600 bg-indigo-50/40 ring-1 ring-indigo-600/20'
+                        ? 'border-[#0B5D4B] bg-emerald-50/40 ring-1 ring-[#0B5D4B]/20'
                         : 'border-zinc-200 hover:border-zinc-300 bg-white'
                     }`}
                   >
@@ -166,7 +166,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                       <div className="flex items-center justify-between">
                         <h4 className="text-sm font-bold text-zinc-900">PDF Report Document</h4>
                         {exportFormat === 'pdf' && (
-                          <CheckCircle2 className="w-4 h-4 text-indigo-600" />
+                          <CheckCircle2 className="w-4 h-4 text-[#0B5D4B]" />
                         )}
                       </div>
                       <p className="text-xs text-zinc-500 mt-1">
@@ -180,7 +180,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                     onClick={() => setExportFormat('csv')}
                     className={`p-4 rounded-xl border-2 cursor-pointer transition-all flex items-start gap-3.5 ${
                       exportFormat === 'csv'
-                        ? 'border-indigo-600 bg-indigo-50/40 ring-1 ring-indigo-600/20'
+                        ? 'border-[#0B5D4B] bg-emerald-50/40 ring-1 ring-[#0B5D4B]/20'
                         : 'border-zinc-200 hover:border-zinc-300 bg-white'
                     }`}
                   >
@@ -191,7 +191,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                       <div className="flex items-center justify-between">
                         <h4 className="text-sm font-bold text-zinc-900">CSV Raw Data Spreadsheet</h4>
                         {exportFormat === 'csv' && (
-                          <CheckCircle2 className="w-4 h-4 text-indigo-600" />
+                          <CheckCircle2 className="w-4 h-4 text-[#0B5D4B]" />
                         )}
                       </div>
                       <p className="text-xs text-zinc-500 mt-1">
@@ -213,7 +213,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                       type="checkbox"
                       checked={includeEvidence}
                       onChange={(e) => setIncludeEvidence(e.target.checked)}
-                      className="w-4 h-4 text-indigo-600 rounded border-zinc-300 focus:ring-indigo-500"
+                      className="w-4 h-4 text-[#0B5D4B] rounded border-zinc-300 focus:ring-[#0B5D4B]"
                     />
                     <div className="text-xs">
                       <span className="font-semibold text-zinc-900 block">Verified Evidence Matrix</span>
@@ -226,7 +226,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                       type="checkbox"
                       checked={includeBrief}
                       onChange={(e) => setIncludeBrief(e.target.checked)}
-                      className="w-4 h-4 text-indigo-600 rounded border-zinc-300 focus:ring-indigo-500"
+                      className="w-4 h-4 text-[#0B5D4B] rounded border-zinc-300 focus:ring-[#0B5D4B]"
                     />
                     <div className="text-xs">
                       <span className="font-semibold text-zinc-900 block">Strategic Campaign Brief</span>
@@ -239,7 +239,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                       type="checkbox"
                       checked={includeSources}
                       onChange={(e) => setIncludeSources(e.target.checked)}
-                      className="w-4 h-4 text-indigo-600 rounded border-zinc-300 focus:ring-indigo-500"
+                      className="w-4 h-4 text-[#0B5D4B] rounded border-zinc-300 focus:ring-[#0B5D4B]"
                     />
                     <div className="text-xs">
                       <span className="font-semibold text-zinc-900 block">Competitor Sources & URLs</span>
@@ -252,7 +252,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                       type="checkbox"
                       checked={includeConflicts}
                       onChange={(e) => setIncludeConflicts(e.target.checked)}
-                      className="w-4 h-4 text-indigo-600 rounded border-zinc-300 focus:ring-indigo-500"
+                      className="w-4 h-4 text-[#0B5D4B] rounded border-zinc-300 focus:ring-[#0B5D4B]"
                     />
                     <div className="text-xs">
                       <span className="font-semibold text-zinc-900 block">Pricing Conflict Audit</span>
@@ -263,14 +263,14 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               </div>
 
               {/* Summary Stats */}
-              <div className="p-4 bg-indigo-50/60 rounded-xl border border-indigo-100 flex items-center justify-between">
-                <div className="flex items-center gap-3 text-xs text-indigo-900">
-                  <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" />
+              <div className="p-4 bg-emerald-50/60 rounded-xl border border-emerald-100 flex items-center justify-between">
+                <div className="flex items-center gap-3 text-xs text-emerald-900">
+                  <ShieldCheck className="w-5 h-5 text-[#0B5D4B] shrink-0" />
                   <span>
                     Report target: <strong>{job.businessName}</strong> ({evidence.length} evidence points, {sources.length} sources)
                   </span>
                 </div>
-                <span className="text-[11px] font-medium text-indigo-700 bg-white px-2.5 py-1 rounded-md border border-indigo-200">
+                <span className="text-[11px] font-medium text-[#0B5D4B] bg-white px-2.5 py-1 rounded-md border border-emerald-200">
                   Ready for Export
                 </span>
               </div>
@@ -281,7 +281,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               {/* Header Box */}
               <div className="p-6 bg-slate-900 text-white rounded-xl space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-indigo-400 uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">
                     Evidence-Grounded Intelligence Report
                   </span>
                   <span className="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded">
@@ -300,7 +300,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
               {/* Strategic Angle (if brief) */}
               {campaignBrief && includeBrief && (
                 <div className="p-4 bg-zinc-50 rounded-xl border border-zinc-200 space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B5D4B]">
                     Strategic Campaign Angle & Mandate
                   </h4>
                   <p className="text-sm font-semibold text-zinc-900">
@@ -333,7 +333,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                         {ev.supportingText && (
                           <p className="text-zinc-500 italic mt-0.5">"{ev.supportingText}"</p>
                         )}
-                        <p className="text-[11px] text-indigo-600 mt-1">
+                        <p className="text-[11px] text-[#0B5D4B] mt-1">
                           Source: {ev.sourceTitle || ev.sourceUrl}
                         </p>
                       </div>
@@ -387,7 +387,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 id="btn-confirm-export-pdf"
                 onClick={handleExportPDF}
                 disabled={isExporting}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-xs transition-colors flex items-center gap-2"
+                className="px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-bold rounded-lg shadow-xs transition-colors flex items-center gap-2"
               >
                 <FileText className="w-4 h-4" />
                 <span>{isExporting ? 'Generating PDF...' : 'Download PDF Report'}</span>

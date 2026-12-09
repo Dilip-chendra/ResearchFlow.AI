@@ -126,7 +126,7 @@ export const EvidenceExplorerView: React.FC = () => {
             onClick={() => setShowVerificationLegend((v) => !v)}
             className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
           >
-            <Info className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            <Info className="w-3.5 h-3.5 text-[#0B5D4B]" />
             <span>Verification Guide</span>
           </button>
           <button
@@ -163,7 +163,7 @@ export const EvidenceExplorerView: React.FC = () => {
             <p className="text-[#475569] mt-0.5">Confirmed by a human reviewer or supported by 2+ independent URLs.</p>
           </div>
           <div>
-            <span className="font-semibold text-[#1D4ED8]">Source Supported</span>
+            <span className="font-semibold text-[#0B5D4B]">Source Supported</span>
             <p className="text-[#475569] mt-0.5">Backed by an exact verbatim quote captured from one source URL.</p>
           </div>
           <div>
@@ -186,7 +186,7 @@ export const EvidenceExplorerView: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search verified claims, quotation snippets, or source titles..."
-            className="text-xs p-2 border border-zinc-200 rounded-lg w-full outline-none focus:ring-1 focus:ring-indigo-500"
+            className="text-xs p-2 border border-zinc-200 rounded-lg w-full outline-none focus:ring-1 focus:ring-[#0B5D4B]"
           />
         </div>
 
@@ -263,7 +263,7 @@ export const EvidenceExplorerView: React.FC = () => {
       {/* Evidence Grid */}
       {loading ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
-          <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-2" />
+          <div className="animate-spin w-6 h-6 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-2" />
           <span>Loading evidence base...</span>
         </div>
       ) : filtered.length === 0 ? (

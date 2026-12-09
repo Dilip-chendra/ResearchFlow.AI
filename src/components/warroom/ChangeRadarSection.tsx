@@ -155,9 +155,9 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setShowSimulateModal(true)}
-            className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-900 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            className="px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
           >
-            <Zap className="w-3.5 h-3.5 text-indigo-600" />
+            <Zap className="w-3.5 h-3.5 text-[#0B5D4B]" />
             Simulate Signal Scan
           </button>
           <button
@@ -243,7 +243,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                       href={item.sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs font-bold text-zinc-900 hover:text-indigo-600 transition-colors inline-flex items-center gap-1"
+                      className="text-xs font-bold text-zinc-900 hover:text-[#0B5D4B] transition-colors inline-flex items-center gap-1"
                     >
                       {item.sourceTitle || item.sourceUrl}
                       <ExternalLink className="w-3 h-3 text-zinc-400" />
@@ -264,7 +264,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                         <button
                           onClick={() => handleCounterMove(item.id)}
                           disabled={actioningId === item.id}
-                          className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                          className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           Formulate Counter-Move
@@ -322,7 +322,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
           <div className="bg-white rounded-2xl border border-zinc-200 max-w-lg w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-indigo-600" />
+                <Zap className="w-4 h-4 text-[#0B5D4B]" />
                 <h3 className="text-sm font-bold text-zinc-900">
                   Simulate Market Signal Detection
                 </h3>
@@ -346,7 +346,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                   type="text"
                   value={simUrl}
                   onChange={(e) => setSimUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                   required
                 />
               </div>
@@ -357,7 +357,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                   type="text"
                   value={simTitle}
                   onChange={(e) => setSimTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                   required
                 />
               </div>
@@ -368,7 +368,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                   rows={2}
                   value={simPrev}
                   onChange={(e) => setSimPrev(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                 />
               </div>
 
@@ -378,7 +378,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                   rows={2}
                   value={simCurr}
                   onChange={(e) => setSimCurr(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                   required
                 />
               </div>
@@ -394,7 +394,7 @@ export const ChangeRadarSection: React.FC<ChangeRadarSectionProps> = ({
                 <button
                   type="submit"
                   disabled={isDetecting}
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-all shadow-xs"
+                  className="px-4 py-1.5 rounded-lg bg-[#0B5D4B] hover:bg-[#084739] text-white font-bold transition-all shadow-xs"
                 >
                   {isDetecting ? 'Analyzing...' : 'Run Signal Detection'}
                 </button>

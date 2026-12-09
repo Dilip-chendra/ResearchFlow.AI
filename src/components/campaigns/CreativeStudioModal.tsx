@@ -67,13 +67,13 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
         {/* Header */}
         <div className="px-6 py-5 border-b border-zinc-200 flex items-center justify-between bg-zinc-50/50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600/10 border border-indigo-600/20 flex items-center justify-center text-indigo-600 shadow-2xs">
+            <div className="w-10 h-10 rounded-2xl bg-[#0B5D4B]/10 border border-[#0B5D4B]/20 flex items-center justify-center text-[#0B5D4B] shadow-2xs">
               <Layers className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-zinc-900">Multi-Channel Visual Ad Creative Studio</h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-full">
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full">
                   Live Previewer
                 </span>
               </div>
@@ -107,7 +107,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
             onClick={() => setActiveTab('linkedin')}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold transition-all ${
               activeTab === 'linkedin'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-[#0B5D4B] text-white shadow-xs'
                 : 'bg-white text-zinc-700 hover:bg-zinc-200 border border-zinc-200'
             }`}
           >
@@ -157,7 +157,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                       type="text"
                       value={headline}
                       onChange={(e) => setHeadline(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                     />
                   </div>
 
@@ -167,7 +167,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                       rows={5}
                       value={primaryText}
                       onChange={(e) => setPrimaryText(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                     />
                   </div>
 
@@ -177,7 +177,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                       type="text"
                       value={ctaText}
                       onChange={(e) => setCtaText(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-900 outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                     />
                   </div>
                 </>
@@ -269,7 +269,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                 {/* Brand Header */}
                 <div className="p-4 flex items-center justify-between border-b border-zinc-100">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-2xs">
+                    <div className="w-10 h-10 rounded-full bg-[#0B5D4B] text-white font-bold flex items-center justify-center text-sm shadow-2xs">
                       {businessName.slice(0, 2).toUpperCase()}
                     </div>
                     <div>
@@ -289,15 +289,15 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                 </div>
 
                 {/* Visual Banner Preview */}
-                <div className="bg-gradient-to-br from-indigo-950 via-slate-900 to-zinc-900 text-white p-6 relative flex flex-col justify-between h-44">
+                <div className="bg-gradient-to-br from-[#111210] via-slate-900 to-zinc-900 text-white p-6 relative flex flex-col justify-between h-44">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-500/30 text-indigo-300 rounded-full border border-indigo-500/40">
+                    <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-600/30 text-emerald-300 rounded-full border border-[#0B5D4B]/40">
                       Verified Benchmark
                     </span>
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
                   </div>
                   <div className="space-y-1">
-                    <span className="text-xs text-indigo-300 uppercase tracking-wider font-semibold">Competitive Teardown</span>
+                    <span className="text-xs text-emerald-300 uppercase tracking-wider font-semibold">Competitive Teardown</span>
                     <h4 className="text-base font-bold text-white line-clamp-2">{headline}</h4>
                   </div>
                 </div>
@@ -308,7 +308,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                     <span className="text-[10px] text-zinc-400 block uppercase font-mono">researchflow.ai</span>
                     <span className="font-bold text-zinc-800 truncate block">{headline}</span>
                   </div>
-                  <button className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shrink-0 shadow-2xs">
+                  <button className="px-3.5 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] text-white font-bold rounded-lg shrink-0 shadow-2xs">
                     {ctaText}
                   </button>
                 </div>
@@ -326,7 +326,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
 
                 {/* Headline Links */}
                 <div>
-                  <h4 className="text-base font-medium text-blue-800 hover:underline cursor-pointer leading-snug">
+                  <h4 className="text-base font-medium text-emerald-800 hover:underline cursor-pointer leading-snug">
                     {googleHeadline1} | {googleHeadline2} | {googleHeadline3}
                   </h4>
                 </div>
@@ -337,7 +337,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                 </p>
 
                 {/* Sitelinks Extensions */}
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-100 text-blue-800">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-100 text-emerald-800">
                   <div className="p-2 bg-zinc-50 rounded-lg hover:bg-zinc-100 cursor-pointer">
                     <span className="font-semibold block text-[11px]">Pricing Calculator</span>
                     <span className="text-[10px] text-zinc-500">Calculate 3x cost savings</span>
@@ -360,7 +360,7 @@ export const CreativeStudioModal: React.FC<Props> = ({ brief, businessName, asse
                   <div>
                     <div className="flex items-center gap-1">
                       <span className="font-bold text-zinc-900">{businessName}</span>
-                      <Check className="w-3.5 h-3.5 text-blue-500 stroke-[3]" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
                     </div>
                     <span className="text-[11px] text-zinc-500">@{businessName.toLowerCase().replace(/[^a-z0-9]/g, '')}</span>
                   </div>

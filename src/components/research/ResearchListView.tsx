@@ -175,7 +175,7 @@ export const ResearchListView: React.FC = () => {
             className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold rounded-lg border border-zinc-200 shadow-2xs transition-colors"
             title="Templates & Automated Radar Schedules"
           >
-            <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+            <Sparkles className="w-3.5 h-3.5 text-[#0B5D4B]" />
             <span>Templates & Schedules</span>
           </button>
           {jobs.length >= 2 && (
@@ -184,7 +184,7 @@ export const ResearchListView: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold rounded-lg border border-zinc-200 shadow-2xs transition-colors"
               title="Compare 2 Research Runs & Shifts"
             >
-              <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
+              <ArrowRightLeft className="w-3.5 h-3.5 text-[#0B5D4B]" />
               <span>Compare Runs</span>
             </button>
           )}
@@ -193,12 +193,12 @@ export const ResearchListView: React.FC = () => {
             onClick={() => setShowTimeline(!showTimeline)}
             className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors shadow-2xs ${
               showTimeline
-                ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                ? 'bg-emerald-50 text-[#0B5D4B] border-emerald-200 hover:bg-emerald-100'
                 : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
             }`}
             title="Toggle Chronological Timeline Scrubber"
           >
-            <Clock className={`w-4 h-4 ${showTimeline ? 'text-indigo-600' : 'text-zinc-500'}`} />
+            <Clock className={`w-4 h-4 ${showTimeline ? 'text-[#0B5D4B]' : 'text-zinc-500'}`} />
             <span>{showTimeline ? 'Hide Timeline' : 'Timeline'}</span>
           </button>
           <button
@@ -219,7 +219,7 @@ export const ResearchListView: React.FC = () => {
           </button>
           <button
             onClick={() => setIsNewResearchModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-bold shadow-xs transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>New Research Job</span>
@@ -236,7 +236,7 @@ export const ResearchListView: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search jobs by product or campaign objective..."
-            className="text-xs p-1.5 border border-zinc-200 rounded-lg w-full outline-none focus:ring-1 focus:ring-indigo-500"
+            className="text-xs p-1.5 border border-zinc-200 rounded-lg w-full outline-none focus:ring-1 focus:ring-[#0B5D4B]"
           />
         </div>
 
@@ -247,7 +247,7 @@ export const ResearchListView: React.FC = () => {
               onClick={() => setStatusFilter(st)}
               className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors uppercase ${
                 statusFilter === st
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-[#0B5D4B] text-white'
                   : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
               }`}
             >
@@ -270,7 +270,7 @@ export const ResearchListView: React.FC = () => {
       {/* Jobs List */}
       {loading ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
-          <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-2" />
+          <div className="animate-spin w-6 h-6 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-2" />
           <span>Loading research jobs...</span>
         </div>
       ) : filteredJobs.length === 0 ? (
@@ -282,7 +282,7 @@ export const ResearchListView: React.FC = () => {
           </p>
           <button
             onClick={() => setIsNewResearchModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-lg shadow-xs hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B5D4B] text-white text-xs font-bold rounded-lg shadow-xs hover:bg-[#084739]"
           >
             <Plus className="w-4 h-4" />
             <span>Create Research Job</span>
@@ -297,12 +297,12 @@ export const ResearchListView: React.FC = () => {
               className={`bg-white p-4 sm:p-5 md:p-6 rounded-2xl border transition-all cursor-pointer space-y-3 group ${
                 j.isArchived
                   ? 'border-zinc-200 bg-zinc-50/70 opacity-75'
-                  : 'border-zinc-200 shadow-2xs hover:border-indigo-300 hover:shadow-xs'
+                  : 'border-zinc-200 shadow-2xs hover:border-emerald-300 hover:shadow-xs'
               }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <h3 className="text-base font-bold text-zinc-900 group-hover:text-indigo-600 transition-colors">
+                  <h3 className="text-base font-bold text-zinc-900 group-hover:text-[#0B5D4B] transition-colors">
                     {j.businessName}
                   </h3>
                   <StatusBadge status={j.status} />
@@ -322,7 +322,7 @@ export const ResearchListView: React.FC = () => {
                   <span>{new Date(j.createdAt).toLocaleDateString()}</span>
                   <button
                     onClick={(e) => handleDuplicateJob(e, j.id)}
-                    className="p-1.5 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+                    className="p-1.5 text-zinc-400 hover:text-[#0B5D4B] hover:bg-emerald-50 rounded-md transition-colors"
                     title="Duplicate Research Run"
                   >
                     <Copy className="w-3.5 h-3.5" />
@@ -339,7 +339,7 @@ export const ResearchListView: React.FC = () => {
                       e.stopPropagation();
                       setSharingJob(j);
                     }}
-                    className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+                    className="p-1.5 text-[#0B5D4B] hover:bg-emerald-50 rounded-md transition-colors"
                     title="Share Research or Assign Review"
                   >
                     <Share2 className="w-3.5 h-3.5" />
@@ -393,7 +393,7 @@ export const ResearchListView: React.FC = () => {
                               : percent === 100
                               ? 'text-emerald-600'
                               : percent > 0
-                              ? 'text-indigo-600'
+                              ? 'text-[#0B5D4B]'
                               : 'text-zinc-500'
                           }`}
                         >
@@ -436,7 +436,7 @@ export const ResearchListView: React.FC = () => {
                     <strong className="text-zinc-900">{j.sourcesCount}</strong> Sources
                   </span>
                   <span>
-                    <strong className="text-indigo-600">{j.evidenceCount}</strong> Evidence Claims
+                    <strong className="text-[#0B5D4B]">{j.evidenceCount}</strong> Evidence Claims
                   </span>
                   <span>
                     <strong className={j.conflictsCount > 0 ? 'text-amber-600' : 'text-zinc-900'}>
@@ -446,7 +446,7 @@ export const ResearchListView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1 text-indigo-600 font-semibold text-xs group-hover:translate-x-0.5 transition-transform">
+                <div className="flex items-center gap-1 text-[#0B5D4B] font-semibold text-xs group-hover:translate-x-0.5 transition-transform">
                   <span>Inspect Pipeline</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </div>

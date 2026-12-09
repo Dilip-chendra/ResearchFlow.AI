@@ -54,7 +54,7 @@ const STAGES: PipelineStage[] = [
     color: 'text-cyan-400',
     bgColor: 'bg-cyan-950/40',
     borderColor: 'border-cyan-500/30',
-    accentGlow: 'from-cyan-500/20 to-blue-500/0',
+    accentGlow: 'from-cyan-500/20 to-emerald-600/0',
     techStack: ['Node.js HTTP/HTTPS', 'Cheerio DOM Engine', 'SSRF Safe IP Filter', 'Robots.txt Parser'],
     latencySla: '< 1,200ms per source',
     description: 'Retrieves public competitor web pages and documentation while enforcing strict private subnet filtering, malicious protocol drops, and headless content extraction.',
@@ -74,10 +74,10 @@ const STAGES: PipelineStage[] = [
     name: 'Evidence Grounding Pipeline',
     subtitle: '11-Category Claim Extraction & Citation Linking',
     icon: FileCheck2,
-    color: 'text-indigo-400',
-    bgColor: 'bg-indigo-950/40',
-    borderColor: 'border-indigo-500/30',
-    accentGlow: 'from-indigo-500/20 to-purple-500/0',
+    color: 'text-emerald-400',
+    bgColor: 'bg-emerald-950/40',
+    borderColor: 'border-[#0B5D4B]/30',
+    accentGlow: 'from-emerald-600/20 to-purple-500/0',
     techStack: ['Neural Tokenizer', 'Citation Provenance Engine', 'Heuristic Semantic Matcher'],
     latencySla: '< 800ms per job',
     description: 'Normalizes raw web text into atomic claims categorized across 11 market dimensions (Pricing, Gaps, Strengths, Weaknesses, ICP) with direct source URLs and verbatim quotes.',
@@ -197,7 +197,7 @@ const ENGINEERING_PILLARS = [
     icon: ShieldCheck,
     title: 'Deterministic Citation Provenance',
     tag: 'VERIFICATION',
-    color: 'border-indigo-500/30 text-indigo-400',
+    color: 'border-[#0B5D4B]/30 text-emerald-400',
     description: 'Zero fabricated evidence. Every competitor claim, pricing discrepancy, and tactical recommendation is grounded in verifiable public URLs with extracted verbatim snippets.',
   },
   {
@@ -274,7 +274,7 @@ export const ArchitectureView: React.FC = () => {
               Dashboard
             </button>
             <span className="text-zinc-300 text-xs">/</span>
-            <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200/60">
+            <span className="text-xs font-semibold text-[#0B5D4B] bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60">
               System Architecture & Topology
             </span>
           </div>
@@ -296,7 +296,7 @@ export const ArchitectureView: React.FC = () => {
             className={`px-4 py-2 text-xs font-bold rounded-xl shadow-sm transition-all flex items-center gap-2 ${
               isSimulating
                 ? 'bg-amber-600 text-white animate-pulse'
-                : 'bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white shadow-indigo-500/25 shadow-md'
+                : 'bg-[#0B5D4B] hover:bg-[#084739] text-white shadow-emerald-950/25 shadow-md'
             }`}
           >
             {isSimulating ? (
@@ -315,9 +315,9 @@ export const ArchitectureView: React.FC = () => {
       </div>
 
       {/* Hero Architecture Visualizer Card */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-zinc-950 via-slate-900 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 md:p-10 border border-zinc-800 shadow-2xl">
+      <div className="relative overflow-hidden bg-gradient-to-br from-zinc-950 via-slate-900 to-emerald-950 text-white rounded-3xl p-6 sm:p-8 md:p-10 border border-zinc-800 shadow-2xl">
         {/* Ambient Glowing Orbs */}
-        <div className="absolute top-0 right-1/4 w-96 h-96 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-0 right-1/4 w-96 h-96 bg-emerald-600/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
 
         {/* Live Telemetry Metrics Header */}
@@ -338,8 +338,8 @@ export const ArchitectureView: React.FC = () => {
 
           <div className="p-3 bg-white/5 backdrop-blur-md rounded-xl border border-white/10 space-y-1">
             <span className="text-[10px] text-zinc-400 font-mono uppercase tracking-wider block">Citation Provenance</span>
-            <p className="text-lg font-bold text-indigo-300">100% Grounded</p>
-            <span className="text-[10px] text-indigo-400 font-mono">Zero Floating Claims</span>
+            <p className="text-lg font-bold text-emerald-300">100% Grounded</p>
+            <span className="text-[10px] text-emerald-400 font-mono">Zero Floating Claims</span>
           </div>
 
           <div className="p-3 bg-white/5 backdrop-blur-md rounded-xl border border-white/10 space-y-1">
@@ -353,7 +353,7 @@ export const ArchitectureView: React.FC = () => {
         <div className="relative z-10 pt-8 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-zinc-300 uppercase tracking-wider font-mono flex items-center gap-2">
-              <Layers className="w-4 h-4 text-indigo-400" />
+              <Layers className="w-4 h-4 text-emerald-400" />
               <span>Interactive Execution Pipeline Map</span>
             </h2>
             <span className="text-[11px] text-zinc-400">Click any stage to inspect payload contracts</span>
@@ -371,7 +371,7 @@ export const ArchitectureView: React.FC = () => {
                   onClick={() => setSelectedStageId(stage.id)}
                   className={`relative p-4 rounded-2xl text-left transition-all duration-200 flex flex-col justify-between gap-3 border ${
                     isSelected
-                      ? `bg-gradient-to-b ${stage.accentGlow} bg-zinc-900/90 ${stage.borderColor} ring-2 ring-indigo-500/40 shadow-lg scale-[1.02]`
+                      ? `bg-gradient-to-b ${stage.accentGlow} bg-zinc-900/90 ${stage.borderColor} ring-2 ring-[#0B5D4B]/40 shadow-lg scale-[1.02]`
                       : 'bg-zinc-900/40 border-zinc-800/80 hover:bg-zinc-900/70 hover:border-zinc-700'
                   } ${isSimulatingActive ? 'ring-4 ring-amber-400 scale-105 shadow-amber-500/30' : ''}`}
                 >
@@ -411,7 +411,7 @@ export const ArchitectureView: React.FC = () => {
           <div className="relative z-10 mt-6 p-4 bg-black/60 backdrop-blur-md rounded-2xl border border-zinc-800 text-xs font-mono space-y-1.5 animate-in fade-in">
             <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80 text-[11px] text-zinc-400">
               <span className="flex items-center gap-2">
-                <Terminal className="w-3.5 h-3.5 text-indigo-400" />
+                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Live Telemetry Packet Inspector</span>
               </span>
               <button
@@ -424,7 +424,7 @@ export const ArchitectureView: React.FC = () => {
             <div className="space-y-1 text-zinc-300 max-h-32 overflow-y-auto">
               {simulatedLogs.map((log, i) => (
                 <div key={i} className="flex items-start gap-2">
-                  <span className="text-indigo-400 shrink-0">➜</span>
+                  <span className="text-emerald-400 shrink-0">➜</span>
                   <span className={i === simulatedLogs.length - 1 ? 'text-emerald-300 font-semibold' : 'text-zinc-400'}>
                     {log}
                   </span>
@@ -444,7 +444,7 @@ export const ArchitectureView: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                <span className="text-[10px] font-mono font-bold text-[#0B5D4B] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                   STAGE {selectedStage.number} SPECIFICATION
                 </span>
                 <span className="text-xs text-zinc-500 font-mono">SLA: {selectedStage.latencySla}</span>
@@ -497,8 +497,8 @@ export const ArchitectureView: React.FC = () => {
               </h4>
               <div className="flex flex-wrap gap-2">
                 {selectedStage.securityGuards.map((guard, i) => (
-                  <span key={i} className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 bg-indigo-50/70 border border-indigo-200 px-2.5 py-1 rounded-lg">
-                    <Lock className="w-3 h-3 text-indigo-600" />
+                  <span key={i} className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#0B5D4B] bg-emerald-50/70 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                    <Lock className="w-3 h-3 text-[#0B5D4B]" />
                     <span>{guard}</span>
                   </span>
                 ))}
@@ -542,7 +542,7 @@ export const ArchitectureView: React.FC = () => {
               Core architectural principles ensuring zero data loss, sub-50ms query latency, and authentic multi-tenant security.
             </p>
           </div>
-          <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-lg border border-indigo-200">
+          <span className="text-xs font-semibold text-[#0B5D4B] bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200">
             5 Core Invariants
           </span>
         </div>
@@ -553,12 +553,12 @@ export const ArchitectureView: React.FC = () => {
             return (
               <div
                 key={i}
-                className="bg-white p-5 rounded-2xl border border-zinc-200/90 shadow-2xs hover:border-indigo-300 transition-all duration-200 space-y-2.5 flex flex-col justify-between"
+                className="bg-white p-5 rounded-2xl border border-zinc-200/90 shadow-2xs hover:border-emerald-300 transition-all duration-200 space-y-2.5 flex flex-col justify-between"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="w-8 h-8 rounded-xl bg-zinc-100 text-zinc-800 flex items-center justify-center border border-zinc-200 shadow-2xs">
-                      <Icon className="w-4 h-4 text-indigo-600" />
+                      <Icon className="w-4 h-4 text-[#0B5D4B]" />
                     </div>
                     <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 uppercase tracking-wider">
                       {pillar.tag}
@@ -568,7 +568,7 @@ export const ArchitectureView: React.FC = () => {
                   <p className="text-xs text-zinc-600 leading-relaxed">{pillar.description}</p>
                 </div>
 
-                <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px] font-semibold text-indigo-600">
+                <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px] font-semibold text-[#0B5D4B]">
                   <span>Verified by 45 Test Suites</span>
                   <Check className="w-3.5 h-3.5 text-emerald-600" />
                 </div>
@@ -577,9 +577,9 @@ export const ArchitectureView: React.FC = () => {
           })}
 
           {/* Quick Launch Card */}
-          <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-zinc-950 text-white p-5 rounded-2xl border border-indigo-800/80 shadow-xs space-y-3 flex flex-col justify-between">
+          <div className="bg-gradient-to-br from-[#111210] via-[#084739] to-[#111210] text-white p-5 rounded-2xl border border-[#084739]/80 shadow-xs space-y-3 flex flex-col justify-between">
             <div className="space-y-1.5">
-              <span className="text-[10px] font-mono font-bold text-indigo-300 bg-indigo-500/20 px-2 py-0.5 rounded border border-indigo-400/30 uppercase tracking-wider">
+              <span className="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-600/20 px-2 py-0.5 rounded border border-emerald-400/30 uppercase tracking-wider">
                 Release Verification
               </span>
               <h3 className="text-sm font-bold text-white">Full Production Reliability Suite</h3>
@@ -590,7 +590,7 @@ export const ArchitectureView: React.FC = () => {
 
             <button
               onClick={() => setActiveView('evaluation')}
-              className="w-full py-2.5 px-3 bg-white hover:bg-zinc-100 text-indigo-950 font-bold rounded-xl text-xs shadow-md transition-colors flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 px-3 bg-white hover:bg-zinc-100 text-emerald-950 font-bold rounded-xl text-xs shadow-md transition-colors flex items-center justify-center gap-1.5"
             >
               <Zap className="w-3.5 h-3.5 text-amber-600 fill-current" />
               <span>Launch Evaluation Suite</span>

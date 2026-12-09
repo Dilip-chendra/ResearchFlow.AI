@@ -222,7 +222,7 @@ export const WarRoomView: React.FC = () => {
   if (loading) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center text-center p-8 space-y-3">
-        <Activity className="w-8 h-8 text-indigo-600 animate-spin" />
+        <Activity className="w-8 h-8 text-[#0B5D4B] animate-spin" />
         <div className="text-xs font-semibold text-zinc-600 uppercase tracking-wider font-mono">
           Loading Strategic Market Model...
         </div>
@@ -235,7 +235,7 @@ export const WarRoomView: React.FC = () => {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4">
         <div className="p-10 rounded-2xl border-2 border-dashed border-zinc-200 bg-white text-center space-y-6 shadow-sm">
-          <div className="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mx-auto text-indigo-600">
+          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center mx-auto text-[#0B5D4B]">
             <Target className="w-8 h-8" />
           </div>
 
@@ -251,7 +251,7 @@ export const WarRoomView: React.FC = () => {
           <div className="pt-2">
             <button
               onClick={() => setIsMapMarketOpen(true)}
-              className="px-6 py-3 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all shadow-md inline-flex items-center gap-2"
+              className="px-6 py-3 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all shadow-md inline-flex items-center gap-2"
             >
               <Compass className="w-4 h-4" />
               [ Map My Market ]
@@ -286,12 +286,12 @@ export const WarRoomView: React.FC = () => {
     <div className="space-y-8 pb-16">
       {/* 1. WAR ROOM TOP HERO & TITLE */}
       <div className="bg-white rounded-2xl border border-zinc-200 p-5 md:p-7 shadow-xs relative overflow-hidden min-w-0">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-indigo-50/50 via-purple-50/30 to-transparent pointer-events-none rounded-bl-full" />
+        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-emerald-50/50 via-purple-50/30 to-transparent pointer-events-none rounded-bl-full" />
 
         <div className="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5 min-w-0">
           <div className="space-y-2 max-w-2xl min-w-0">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="text-[10px] font-medium uppercase px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/60 font-mono tracking-wider">
+              <span className="text-[10px] font-medium uppercase px-2.5 py-0.5 rounded-md bg-emerald-50 text-[#0B5D4B] border border-emerald-200/60 font-mono tracking-wider">
                 Living Market Model & Strategy Decisions
               </span>
               <span className="text-zinc-400 text-xs hidden sm:inline">•</span>
@@ -303,7 +303,7 @@ export const WarRoomView: React.FC = () => {
             <HeadlineEntrance as="h1" className="text-2xl md:text-3xl font-extrabold text-zinc-950 tracking-tight break-words">
               MARKET WAR ROOM
             </HeadlineEntrance>
-            <p className="text-sm font-semibold text-indigo-700">
+            <p className="text-sm font-semibold text-[#0B5D4B]">
               "Your living model of the market."
             </p>
             <p className="text-xs text-zinc-600 leading-relaxed break-words">
@@ -339,15 +339,15 @@ export const WarRoomView: React.FC = () => {
 
             <button
               onClick={() => setActiveView('company')}
-              className="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-900 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
             >
-              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+              <Building2 className="w-3.5 h-3.5 text-[#0B5D4B]" />
               Company Intelligence
             </button>
 
             <button
               onClick={() => setIsMapMarketOpen(true)}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5" />
               Update Market
@@ -426,7 +426,7 @@ export const WarRoomView: React.FC = () => {
             </span>
             <HelpCircle className="w-3 h-3 text-zinc-400 hover:text-zinc-600 shrink-0" />
           </div>
-          <div className="text-base font-extrabold text-indigo-600 truncate">
+          <div className="text-base font-extrabold text-[#0B5D4B] truncate">
             {pulse.evidenceFreshnessPercent}% <span className="text-xs font-normal text-zinc-500">Last 30d</span>
           </div>
           <p className="text-[10px] text-zinc-400 hidden group-hover:block truncate">Verified recently</p>
@@ -462,11 +462,11 @@ export const WarRoomView: React.FC = () => {
 
       {/* 3. DAILY EXECUTIVE BRIEFING */}
       {(perspective === 'all' || perspective === 'executive') && executiveBrief && (
-        <div className="p-5 rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/50 via-white to-indigo-50/20 shadow-xs space-y-3 min-w-0 overflow-hidden">
+        <div className="p-5 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/50 via-white to-emerald-50/20 shadow-xs space-y-3 min-w-0 overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse shrink-0" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-950 truncate">
+              <span className="w-2 h-2 rounded-full bg-[#0B5D4B] animate-pulse shrink-0" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-950 truncate">
                 Daily Strategic Executive Briefing
               </h3>
             </div>
@@ -480,14 +480,14 @@ export const WarRoomView: React.FC = () => {
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
-            <div className="p-3 rounded-xl bg-white border border-indigo-100 space-y-1.5 min-w-0 overflow-hidden">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 truncate">
+            <div className="p-3 rounded-xl bg-white border border-emerald-100 space-y-1.5 min-w-0 overflow-hidden">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B5D4B] truncate">
                 Key Developments
               </div>
               <ul className="text-xs text-zinc-700 space-y-1">
                 {executiveBrief.topDevelopments.map((d, i) => (
                   <li key={i} className="flex items-start gap-1.5 min-w-0">
-                    <span className="text-indigo-500 font-bold shrink-0">•</span>
+                    <span className="text-emerald-600 font-bold shrink-0">•</span>
                     <span className="break-words">{d}</span>
                   </li>
                 ))}
@@ -549,7 +549,7 @@ export const WarRoomView: React.FC = () => {
               disabled={isDiscovering}
               className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-semibold text-zinc-700 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+              <Sparkles className="w-3.5 h-3.5 text-[#0B5D4B]" />
               {isDiscovering ? 'Discovering...' : 'Discover Candidates'}
             </button>
           </div>
@@ -641,7 +641,7 @@ export const WarRoomView: React.FC = () => {
                   href={comp.website}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 font-semibold shrink-0"
+                  className="text-[#0B5D4B] hover:text-[#084739] flex items-center gap-0.5 font-semibold shrink-0"
                 >
                   Site <ExternalLink className="w-3 h-3" />
                 </a>
@@ -711,7 +711,7 @@ export const WarRoomView: React.FC = () => {
                   <div className="px-4 pb-4 pt-2 border-t border-zinc-100 space-y-3 text-xs bg-white/80 rounded-b-xl min-w-0 overflow-hidden">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                       <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 space-y-1 min-w-0">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#0B5D4B]">
                           Strategic Implication
                         </span>
                         <p className="text-xs text-zinc-700 break-words">{move.whyThisMatters.strategicImplication}</p>
@@ -746,7 +746,7 @@ export const WarRoomView: React.FC = () => {
                           href={move.sourceUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-semibold shrink-0"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-semibold shrink-0"
                         >
                           Verify Source <ExternalLink className="w-3 h-3" />
                         </a>
@@ -774,7 +774,7 @@ export const WarRoomView: React.FC = () => {
             onClick={() => setIsAddingGap(!isAddingGap)}
             className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-semibold text-zinc-700 transition-all flex items-center gap-1.5 shadow-2xs shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-indigo-600" />
+            <Plus className="w-3.5 h-3.5 text-[#0B5D4B]" />
             Evaluate New Capability
           </button>
         </div>
@@ -791,14 +791,14 @@ export const WarRoomView: React.FC = () => {
                 placeholder="Capability Name (e.g. Chrome Extension 1-Click Scanner)"
                 value={newGapName}
                 onChange={e => setNewGapName(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-zinc-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-0"
+                className="px-3 py-2 rounded-lg border border-zinc-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#0B5D4B] min-w-0"
               />
               <input
                 type="text"
                 placeholder="Category (e.g. Workflow Automation)"
                 value={newGapCategory}
                 onChange={e => setNewGapCategory(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-zinc-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 min-w-0"
+                className="px-3 py-2 rounded-lg border border-zinc-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#0B5D4B] min-w-0"
               />
             </div>
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -811,7 +811,7 @@ export const WarRoomView: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 cursor-pointer shadow-2xs"
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] cursor-pointer shadow-2xs"
               >
                 Run Scoring Algorithm
               </button>
@@ -826,7 +826,7 @@ export const WarRoomView: React.FC = () => {
               gap.recommendationAction === 'BUILD'
                 ? 'bg-emerald-100 text-emerald-800'
                 : gap.recommendationAction === 'TEST'
-                ? 'bg-blue-100 text-blue-800'
+                ? 'bg-emerald-100 text-emerald-800'
                 : gap.recommendationAction === 'PARTNER'
                 ? 'bg-purple-100 text-purple-800'
                 : 'bg-zinc-100 text-zinc-700';
@@ -849,7 +849,7 @@ export const WarRoomView: React.FC = () => {
 
                   <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-100">
                     <div className="text-left sm:text-right">
-                      <div className="text-xs font-mono font-bold text-indigo-700">
+                      <div className="text-xs font-mono font-bold text-[#0B5D4B]">
                         Score: {gap.buildPriorityScore.toLocaleString()}
                       </div>
                       <div className="text-[10px] text-zinc-400">Roadmap Rank</div>
@@ -922,7 +922,7 @@ export const WarRoomView: React.FC = () => {
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 truncate">
                   {signal.customerRole}
                 </span>
-                <span className="text-xs font-bold text-indigo-600 font-mono shrink-0">
+                <span className="text-xs font-bold text-[#0B5D4B] font-mono shrink-0">
                   {signal.frequencyCount} Citations
                 </span>
               </div>
@@ -971,8 +971,8 @@ export const WarRoomView: React.FC = () => {
                       {opp.category.replace('_', ' ')}
                     </span>
                     {opp.experimentLaunched && (
-                      <span className="text-[9px] font-mono px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 font-bold flex items-center gap-1">
-                        <Sparkles className="w-2.5 h-2.5 text-indigo-600" />
+                      <span className="text-[9px] font-mono px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5 text-[#0B5D4B]" />
                         Sprint Active
                       </span>
                     )}
@@ -998,7 +998,7 @@ export const WarRoomView: React.FC = () => {
                       <button
                         onClick={() => handleLaunchOpportunityExperiment(opp.id)}
                         disabled={isLaunchingExperiment}
-                        className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-all shadow-2xs cursor-pointer flex items-center gap-1"
+                        className="px-2.5 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-semibold transition-all shadow-2xs cursor-pointer flex items-center gap-1"
                         title="Launch validation sprint and task"
                       >
                         ⚡ Validate
@@ -1077,10 +1077,10 @@ export const WarRoomView: React.FC = () => {
               rec.type === 'FACT'
                 ? 'bg-emerald-100 text-emerald-800'
                 : rec.type === 'INFERENCE'
-                ? 'bg-blue-100 text-blue-800'
+                ? 'bg-emerald-100 text-emerald-800'
                 : rec.type === 'FORECAST'
                 ? 'bg-purple-100 text-purple-800'
-                : 'bg-indigo-100 text-indigo-800';
+                : 'bg-emerald-100 text-emerald-800';
 
             return (
               <div key={rec.id} className="p-4 sm:p-5 rounded-xl border border-zinc-200 bg-white space-y-3 shadow-2xs min-w-0 overflow-hidden">
@@ -1136,7 +1136,7 @@ export const WarRoomView: React.FC = () => {
                   </div>
 
                   <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-100 space-y-1 min-w-0 overflow-hidden">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block truncate">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#0B5D4B] block truncate">
                       Metric To Evaluate:
                     </span>
                     <p className="text-[11px] text-zinc-600 font-medium break-words">{rec.metricToEvaluate}</p>
@@ -1169,7 +1169,7 @@ export const WarRoomView: React.FC = () => {
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-[11px] text-zinc-500">Defensibility:</span>
-              <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-indigo-100 text-indigo-800">
+              <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-100 text-emerald-800">
                 {scorecard.defensibilityRating} ({scorecard.moatScore}/100)
               </span>
             </div>

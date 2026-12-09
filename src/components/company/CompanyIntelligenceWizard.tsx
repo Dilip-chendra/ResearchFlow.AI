@@ -174,7 +174,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center p-16 space-y-4">
-        <RotateCw className="w-8 h-8 text-indigo-600 animate-spin" />
+        <RotateCw className="w-8 h-8 text-[#0B5D4B] animate-spin" />
         <p className="text-xs font-medium text-zinc-500">Loading Company Discovery Engine...</p>
       </div>
     );
@@ -188,7 +188,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
       <div className="bg-white rounded-2xl border border-zinc-200/80 p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-emerald-50 text-[#0B5D4B] border border-emerald-200/60">
               Deep Company Intelligence Setup
             </span>
             <span className="text-xs text-zinc-400 font-mono">Step {currentStep} of {STEPS.length}</span>
@@ -204,11 +204,11 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
         <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
           <div className="text-right">
             <div className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">Completeness</div>
-            <div className="text-sm font-bold text-indigo-600">{completeness}%</div>
+            <div className="text-sm font-bold text-[#0B5D4B]">{completeness}%</div>
           </div>
           <div className="w-24 h-2.5 bg-zinc-100 rounded-full overflow-hidden border border-zinc-200">
             <div
-              className="h-full bg-indigo-600 rounded-full transition-all duration-300"
+              className="h-full bg-[#0B5D4B] rounded-full transition-all duration-300"
               style={{ width: `${completeness}%` }}
             />
           </div>
@@ -236,9 +236,9 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               onClick={() => setCurrentStep(s.id)}
               className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-indigo-600 text-white shadow-2xs font-semibold'
+                  ? 'bg-[#0B5D4B] text-white shadow-2xs font-semibold'
                   : isDone
-                  ? 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                  ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                   : 'text-zinc-600 hover:bg-zinc-100'
               }`}
             >
@@ -267,7 +267,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.companyName}
                   onChange={(e) => setProfile({ ...profile, companyName: e.target.value })}
                   placeholder="e.g. Your Company or Product Name"
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 />
               </div>
 
@@ -278,7 +278,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.website}
                   onChange={(e) => setProfile({ ...profile, website: e.target.value })}
                   placeholder="https://example.com"
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 font-mono"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] font-mono"
                 />
               </div>
 
@@ -289,7 +289,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.tagline || ''}
                   onChange={(e) => setProfile({ ...profile, tagline: e.target.value })}
                   placeholder="e.g. Concise one-line positioning statement"
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 />
               </div>
 
@@ -300,7 +300,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.description}
                   onChange={(e) => setProfile({ ...profile, description: e.target.value })}
                   placeholder="Describe what your company does, who it serves, and your core differentiator..."
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 />
               </div>
 
@@ -311,7 +311,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.industry}
                   onChange={(e) => setProfile({ ...profile, industry: e.target.value })}
                   placeholder="e.g. EdTech / Career Services / B2C SaaS"
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 />
               </div>
 
@@ -320,7 +320,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                 <select
                   value={profile.businessModel}
                   onChange={(e) => setProfile({ ...profile, businessModel: e.target.value as BusinessModelType })}
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 >
                   <option value="B2B">B2B (Business to Business)</option>
                   <option value="B2C">B2C (Consumer Direct)</option>
@@ -338,7 +338,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                 <select
                   value={profile.stage}
                   onChange={(e) => setProfile({ ...profile, stage: e.target.value as CompanyStage })}
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 >
                   <option value="IDEA">Idea / Concept</option>
                   <option value="PRE_LAUNCH">Pre-Launch / Stealth</option>
@@ -355,7 +355,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.companySize || ''}
                   onChange={(e) => setProfile({ ...profile, companySize: e.target.value })}
                   placeholder="e.g. 11-50 employees"
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 />
               </div>
 
@@ -366,7 +366,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   value={profile.primaryObjective}
                   onChange={(e) => setProfile({ ...profile, primaryObjective: e.target.value })}
                   placeholder="e.g. Scale monthly recurring revenue by 4x and expand into university campus enterprise partnerships."
-                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+                  className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
                 />
               </div>
             </div>
@@ -379,7 +379,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   setCurrentStep(2);
                 }}
                 disabled={isSaving}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
               >
                 <span>Save & Continue to Footprint</span>
                 <ArrowRight className="w-4 h-4" />
@@ -407,7 +407,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                 <button
                   onClick={handleTriggerCrawl}
                   disabled={isCrawling}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   {isCrawling ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isCrawling ? 'Crawling...' : 'Crawl Footprint Now'}</span>
@@ -422,7 +422,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                 <p>Add your website, pricing page, GitHub, LinkedIn, or review links to begin multi-source discovery.</p>
                 <button
                   onClick={() => setIsAddPropOpen(true)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
                 >
                   Connect First Property
                 </button>
@@ -441,7 +441,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                           href={prop.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[11px] text-zinc-400 hover:text-indigo-600 flex items-center gap-1 font-mono truncate"
+                          className="text-[11px] text-zinc-400 hover:text-[#0B5D4B] flex items-center gap-1 font-mono truncate"
                         >
                           <span className="truncate">{prop.url}</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />
@@ -485,7 +485,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               </button>
               <button
                 onClick={() => setCurrentStep(3)}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <span>Continue to Leadership</span>
                 <ArrowRight className="w-4 h-4" />
@@ -516,7 +516,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                     });
                     if (newL?.leader) setLeaders([newL.leader]);
                   }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
                 >
                   Add Founder Profile
                 </button>
@@ -594,7 +594,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                             updated[idx].isFounderStated = e.target.checked;
                             setLeaders(updated);
                           }}
-                          className="rounded text-indigo-600"
+                          className="rounded text-[#0B5D4B]"
                         />
                         <label htmlFor={`founder-stated-${leader.id}`} className="text-xs text-zinc-600 font-medium">
                           Mark as Founder's Own Words (Distinguished from AI Inference)
@@ -606,7 +606,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                           await api.saveLeadershipProfile(leader);
                           addToast('Saved leadership profile', 'success');
                         }}
-                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
                       >
                         Save Leader
                       </button>
@@ -626,7 +626,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               </button>
               <button
                 onClick={() => setCurrentStep(4)}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <span>Continue to Product</span>
                 <ArrowRight className="w-4 h-4" />
@@ -659,7 +659,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                     });
                     if (newP?.product) setProducts([newP.product]);
                   }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
                 >
                   Create Product Profile
                 </button>
@@ -748,7 +748,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                           await api.saveProductProfile(prod);
                           addToast('Saved product profile', 'success');
                         }}
-                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
                       >
                         Save Product
                       </button>
@@ -768,7 +768,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               </button>
               <button
                 onClick={() => setCurrentStep(5)}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <span>Continue to Customer ICP</span>
                 <ArrowRight className="w-4 h-4" />
@@ -872,7 +872,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   }
                   setCurrentStep(6);
                 }}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <span>Save & View Verified Facts</span>
                 <ArrowRight className="w-4 h-4" />
@@ -909,7 +909,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                         <span>Confidence: {fact.confidenceScore}%</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-3 h-3" />
                           <span>Correct</span>
@@ -921,23 +921,23 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               </div>
 
               {/* Box 2: What Company Says About Itself */}
-              <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2">
+              <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                    <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wider">What Company Stated (Marketing)</h3>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D4B]"></span>
+                    <h3 className="text-xs font-bold text-emerald-950 uppercase tracking-wider">What Company Stated (Marketing)</h3>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-blue-700">{businessIntel?.whatCompanySaysAboutItself.length || 0}</span>
+                  <span className="text-[10px] font-mono font-bold text-[#0B5D4B]">{businessIntel?.whatCompanySaysAboutItself.length || 0}</span>
                 </div>
                 <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                   {businessIntel?.whatCompanySaysAboutItself.map((fact) => (
-                    <div key={fact.id} className="p-2.5 rounded-xl bg-white border border-blue-100 text-xs text-zinc-800 space-y-1">
+                    <div key={fact.id} className="p-2.5 rounded-xl bg-white border border-emerald-100 text-xs text-zinc-800 space-y-1">
                       <div className="leading-snug">"{fact.claim}"</div>
                       <div className="flex items-center justify-between text-[10px] text-zinc-400">
                         <span>Stated Claim</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-3 h-3" />
                           <span>Correct</span>
@@ -965,7 +965,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                         <span>Corroborated</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-3 h-3" />
                           <span>Correct</span>
@@ -993,7 +993,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                         <span>Confidence: {fact.confidenceScore}%</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-3 h-3" />
                           <span>Correct</span>
@@ -1015,7 +1015,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               </button>
               <button
                 onClick={() => setCurrentStep(7)}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <span>Continue to Crawl Telemetry</span>
                 <ArrowRight className="w-4 h-4" />
@@ -1035,7 +1035,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               <button
                 onClick={handleTriggerCrawl}
                 disabled={isCrawling}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
               >
                 {isCrawling ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <RotateCw className="w-3.5 h-3.5" />}
                 <span>{isCrawling ? 'Crawling...' : 'Refresh Crawl'}</span>
@@ -1046,7 +1046,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
             {businessIntel?.changeSummarySinceLastCrawl && businessIntel.changeSummarySinceLastCrawl.length > 0 && (
               <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-2">
                 <div className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                  <Sparkles className="w-3.5 h-3.5 text-[#0B5D4B]" />
                   <span>Change Detection Since Last Crawl</span>
                 </div>
                 <ul className="space-y-1 pl-4 list-disc text-xs text-zinc-600">
@@ -1075,7 +1075,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   </div>
                   <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-xl">
                     <div className="text-[10px] font-semibold text-zinc-500 uppercase">Status</div>
-                    <div className="text-xs font-bold text-indigo-600 uppercase mt-1">{crawlJobs[0].status}</div>
+                    <div className="text-xs font-bold text-[#0B5D4B] uppercase mt-1">{crawlJobs[0].status}</div>
                   </div>
                 </div>
 
@@ -1122,7 +1122,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
               </button>
               <button
                 onClick={onViewDashboard || onFinish}
-                className="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                className="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Complete Setup & Enter Dashboard</span>

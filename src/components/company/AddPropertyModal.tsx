@@ -77,7 +77,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
       <div className="bg-white rounded-2xl max-w-lg w-full border border-zinc-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70">
           <div className="flex items-center gap-2">
-            <Globe className="w-4 h-4 text-indigo-600" />
+            <Globe className="w-4 h-4 text-[#0B5D4B]" />
             <h3 className="text-sm font-semibold text-zinc-900">Add Digital Property / Source</h3>
           </div>
           <button
@@ -102,7 +102,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                   if (found) setName(found.label);
                 }
               }}
-              className="w-full px-3.5 py-2.5 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all shadow-2xs"
+              className="w-full px-3.5 py-2.5 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] transition-all shadow-2xs"
             >
               {CATEGORY_OPTIONS.map((opt) => (
                 <option key={opt.category} value={opt.category}>
@@ -121,7 +121,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={currentCategoryMeta.label}
-              className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all shadow-2xs"
+              className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] transition-all shadow-2xs"
             />
           </div>
 
@@ -135,7 +135,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder={currentCategoryMeta.placeholder}
-              className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all shadow-2xs font-mono"
+              className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] transition-all shadow-2xs font-mono"
             />
           </div>
 
@@ -171,7 +171,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? (
                 <span>Verifying Source...</span>

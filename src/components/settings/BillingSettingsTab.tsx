@@ -88,7 +88,7 @@ export const BillingSettingsTab: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Banner & Refresh */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-indigo-900 to-zinc-900 text-white shadow-xs">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-2xl bg-gradient-to-r from-[#111210] to-zinc-900 text-white shadow-xs">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-white text-[10px] font-bold tracking-wide uppercase mb-2">
             <Sparkles className="w-3 h-3 text-amber-300" />
@@ -123,7 +123,7 @@ export const BillingSettingsTab: React.FC = () => {
           </button>
           <button
             onClick={() => setIsPricingModalOpen(true)}
-            className="px-4 py-2 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            className="px-4 py-2 bg-emerald-600 hover:bg-[#0B5D4B] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
           >
             <span>Change Plan</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -137,7 +137,7 @@ export const BillingSettingsTab: React.FC = () => {
         <div className="bg-white rounded-2xl border border-zinc-200 p-5 shadow-2xs space-y-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-zinc-700 flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-indigo-600" />
+              <Zap className="w-4 h-4 text-[#0B5D4B]" />
               <span>Research Runs</span>
             </span>
             <span className="font-mono text-zinc-900 font-bold">
@@ -148,7 +148,7 @@ export const BillingSettingsTab: React.FC = () => {
           <div className="w-full bg-zinc-100 rounded-full h-2.5 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${
-                runsPct > 90 ? 'bg-rose-500' : runsPct > 70 ? 'bg-amber-500' : 'bg-indigo-600'
+                runsPct > 90 ? 'bg-rose-500' : runsPct > 70 ? 'bg-amber-500' : 'bg-[#0B5D4B]'
               }`}
               style={{ width: `${runsPct}%` }}
             />
@@ -194,7 +194,7 @@ export const BillingSettingsTab: React.FC = () => {
               {isBYOK ? (
                 <KeyRound className="w-4 h-4 text-amber-600" />
               ) : (
-                <Cpu className="w-4 h-4 text-indigo-600" />
+                <Cpu className="w-4 h-4 text-[#0B5D4B]" />
               )}
               <span>AI Model Compute</span>
             </span>
@@ -212,7 +212,7 @@ export const BillingSettingsTab: React.FC = () => {
             <div className="w-full bg-zinc-100 rounded-full h-2.5 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-500 ${
-                  tokensPct > 90 ? 'bg-rose-500' : tokensPct > 70 ? 'bg-amber-500' : 'bg-indigo-600'
+                  tokensPct > 90 ? 'bg-rose-500' : tokensPct > 70 ? 'bg-amber-500' : 'bg-[#0B5D4B]'
                 }`}
                 style={{ width: `${tokensPct}%` }}
               />
@@ -231,7 +231,7 @@ export const BillingSettingsTab: React.FC = () => {
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-2xs space-y-4">
         <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
           <div className="flex items-center gap-2.5">
-            <CreditCard className="w-5 h-5 text-indigo-600" />
+            <CreditCard className="w-5 h-5 text-[#0B5D4B]" />
             <h4 className="text-sm font-bold text-zinc-900">Payment Processing & Gateway</h4>
           </div>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">

@@ -104,7 +104,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1 rounded-md bg-indigo-50 text-indigo-600 border border-indigo-100">
+            <span className="p-1 rounded-md bg-emerald-50 text-[#0B5D4B] border border-emerald-100">
               <FileCheck2 className="w-4 h-4" />
             </span>
             <h2 className="text-base font-bold text-zinc-900 tracking-tight">
@@ -206,13 +206,13 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                           : isSuccess
                           ? 'bg-emerald-100 text-emerald-800'
                           : isMixed
-                          ? 'bg-blue-100 text-blue-800'
+                          ? 'bg-emerald-100 text-emerald-800'
                           : 'bg-rose-100 text-rose-800'
                       }`}
                     >
                       {isPending && <Clock className="w-3 h-3 text-amber-600" />}
                       {isSuccess && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
-                      {isMixed && <TrendingUp className="w-3 h-3 text-blue-600" />}
+                      {isMixed && <TrendingUp className="w-3 h-3 text-[#0B5D4B]" />}
                       {isFailed && <XCircle className="w-3 h-3 text-rose-600" />}
                       {dec.status.replace('_', ' ')}
                     </span>
@@ -227,7 +227,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                       onClick={() => openEvaluationModal(dec)}
                       className={`px-3 py-1 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5 ${
                         isPending
-                          ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                          ? 'bg-[#0B5D4B] text-white hover:bg-[#084739]'
                           : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
                       }`}
                     >
@@ -264,7 +264,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                           (dec.executionProgress || 0) === 100
                             ? 'bg-emerald-500'
                             : (dec.executionProgress || 0) > 0
-                            ? 'bg-indigo-500'
+                            ? 'bg-emerald-600'
                             : 'bg-zinc-300'
                         }`}
                         style={{ width: `${Math.min(100, Math.max(0, dec.executionProgress || 0))}%` }}
@@ -290,7 +290,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                         ? isSuccess
                           ? 'bg-emerald-50/50 border-emerald-200'
                           : isMixed
-                          ? 'bg-blue-50/50 border-blue-200'
+                          ? 'bg-emerald-50/50 border-emerald-200'
                           : 'bg-rose-50/50 border-rose-200'
                         : 'bg-zinc-50 border-zinc-200/80 text-zinc-400 italic'
                     }`}
@@ -306,9 +306,9 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
 
                 {/* Institutional Learning Notes */}
                 {dec.learningNotes && (
-                  <div className="p-3 rounded-lg bg-indigo-50/40 border border-indigo-100 text-xs space-y-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-1">
-                      <BookOpen className="w-3 h-3 text-indigo-600" />
+                  <div className="p-3 rounded-lg bg-emerald-50/40 border border-emerald-100 text-xs space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1">
+                      <BookOpen className="w-3 h-3 text-[#0B5D4B]" />
                       Organizational Learning & Takeaway:
                     </span>
                     <p className="text-[11px] text-zinc-800 leading-relaxed break-words">
@@ -328,7 +328,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
           <div className="bg-white rounded-2xl border border-zinc-200 max-w-lg w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-indigo-600" />
+                <FileCheck2 className="w-4 h-4 text-[#0B5D4B]" />
                 <h3 className="text-sm font-bold text-zinc-900">
                   Record Measured Outcome & Learnings
                 </h3>
@@ -357,7 +357,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: 'SUCCESS', label: 'Success', color: 'border-emerald-500 text-emerald-700 bg-emerald-50' },
-                    { id: 'MIXED', label: 'Mixed', color: 'border-blue-500 text-blue-700 bg-blue-50' },
+                    { id: 'MIXED', label: 'Mixed', color: 'border-[#0B5D4B] text-[#0B5D4B] bg-emerald-50' },
                     { id: 'FAILED', label: 'Failed', color: 'border-rose-500 text-rose-700 bg-rose-50' },
                   ].map((s) => (
                     <button
@@ -383,7 +383,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                   value={outcomeText}
                   onChange={(e) => setOutcomeText(e.target.value)}
                   placeholder="e.g. Lifted win rate by +24% during competitor price drop. Prevented 12 customer churn risks."
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                   required
                 />
               </div>
@@ -397,7 +397,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                   value={learningNotes}
                   onChange={(e) => setLearningNotes(e.target.value)}
                   placeholder="What did we learn from executing this action? How should future decisions be calibrated?"
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#0B5D4B]"
                 />
               </div>
 
@@ -412,7 +412,7 @@ export const DecisionLedgerSection: React.FC<DecisionLedgerSectionProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-all shadow-xs"
+                  className="px-4 py-1.5 rounded-lg bg-[#0B5D4B] hover:bg-[#084739] text-white font-bold transition-all shadow-xs"
                 >
                   {isSubmitting ? 'Recording...' : 'Close The Loop'}
                 </button>

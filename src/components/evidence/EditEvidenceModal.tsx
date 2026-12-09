@@ -71,13 +71,13 @@ export const EditEvidenceModal: React.FC<Props> = ({
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-200 flex items-center justify-between bg-zinc-50/50">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
+            <div className="w-8 h-8 rounded-lg bg-[#0B5D4B] flex items-center justify-center text-white">
               <FileCheck className="w-4 h-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-zinc-900">Edit Evidence & Revision History</h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-200 font-mono">
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] rounded-full border border-emerald-200 font-mono">
                   v{evidence.version || 1}
                 </span>
               </div>
@@ -99,13 +99,13 @@ export const EditEvidenceModal: React.FC<Props> = ({
             <div className="bg-zinc-50 p-3 rounded-xl border border-zinc-200">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs text-zinc-700 font-semibold">
-                  <History className="w-4 h-4 text-indigo-600" />
+                  <History className="w-4 h-4 text-[#0B5D4B]" />
                   <span>Prior Revision History ({evidence.history.length} versions)</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowHistory(!showHistory)}
-                  className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                  className="text-xs text-[#0B5D4B] hover:text-[#084739] font-medium"
                 >
                   {showHistory ? 'Hide Prior Versions' : 'View Prior Versions'}
                 </button>
@@ -138,7 +138,7 @@ export const EditEvidenceModal: React.FC<Props> = ({
                 required
                 value={claim}
                 onChange={(e) => setClaim(e.target.value)}
-                className="w-full p-2.5 border border-zinc-300 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                className="w-full p-2.5 border border-zinc-300 rounded-xl text-xs outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
               />
             </div>
 
@@ -148,7 +148,7 @@ export const EditEvidenceModal: React.FC<Props> = ({
                 rows={3}
                 value={supportingText}
                 onChange={(e) => setSupportingText(e.target.value)}
-                className="w-full p-2.5 border border-zinc-300 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-700 bg-zinc-50/50"
+                className="w-full p-2.5 border border-zinc-300 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] text-zinc-700 bg-zinc-50/50"
               />
             </div>
 
@@ -158,7 +158,7 @@ export const EditEvidenceModal: React.FC<Props> = ({
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                  className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                 >
                   <option value="Pricing">Pricing</option>
                   <option value="Features">Features</option>
@@ -174,7 +174,7 @@ export const EditEvidenceModal: React.FC<Props> = ({
                 <select
                   value={confidence}
                   onChange={(e) => setConfidence(e.target.value as any)}
-                  className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                  className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                 >
                   <option value="HIGH">HIGH (Direct Official Source Quote)</option>
                   <option value="MEDIUM">MEDIUM (Inferred from Multiple Signals)</option>
@@ -190,7 +190,7 @@ export const EditEvidenceModal: React.FC<Props> = ({
                 value={changeReason}
                 onChange={(e) => setChangeReason(e.target.value)}
                 placeholder="e.g. Corrected annual discount pricing calculation per 2025 update"
-                className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B]"
               />
             </div>
 
@@ -205,7 +205,7 @@ export const EditEvidenceModal: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-xs font-bold text-white shadow-xs transition-colors"
+                className="flex items-center gap-1.5 px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] rounded-lg text-xs font-bold text-white shadow-xs transition-colors"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{loading ? 'Saving Version...' : 'Save & Publish Version'}</span>

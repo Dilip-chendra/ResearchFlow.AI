@@ -268,8 +268,8 @@ export const ProductShowcaseSection: React.FC<ProductShowcaseSectionProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={onExploreDemo}
-                        className="px-3 py-1.5 rounded bg-[#0B5D4B] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                        onClick={onStartResearching}
+                        className="px-3 py-1.5 rounded bg-[#0B5D4B] hover:bg-[#084739] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                       >
                         Build Campaign
                       </button>

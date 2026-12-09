@@ -161,17 +161,17 @@ export const AudioBriefingPlayer: React.FC<{ jobId: string }> = ({ jobId }) => {
   }
 
   return (
-    <div className="bg-gradient-to-br from-indigo-950 via-slate-900 to-zinc-950 text-white rounded-2xl border border-indigo-900/60 p-5 shadow-lg space-y-4">
+    <div className="bg-gradient-to-br from-[#111210] via-slate-900 to-zinc-950 text-white rounded-2xl border border-[#0B5D4B]/40 p-5 shadow-lg space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+          <div className="w-8 h-8 rounded-xl bg-emerald-600/20 border border-[#0B5D4B]/40 flex items-center justify-center text-emerald-400">
             <Volume2 className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-white tracking-wide uppercase">AI Voice Executive Briefing</span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 bg-indigo-500/30 text-indigo-300 rounded-full border border-indigo-500/40">
+              <span className="text-[10px] font-semibold px-2 py-0.5 bg-emerald-600/30 text-emerald-300 rounded-full border border-[#0B5D4B]/40">
                 Interactive Speech
               </span>
             </div>
@@ -190,7 +190,7 @@ export const AudioBriefingPlayer: React.FC<{ jobId: string }> = ({ jobId }) => {
               onClick={() => handleRateChange(rate)}
               className={`px-2 py-0.5 rounded transition-colors ${
                 playbackRate === rate
-                  ? 'bg-indigo-600 text-white shadow-xs'
+                  ? 'bg-[#0B5D4B] text-white shadow-xs'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -205,7 +205,7 @@ export const AudioBriefingPlayer: React.FC<{ jobId: string }> = ({ jobId }) => {
         <div className="flex items-center gap-3">
           <button
             onClick={handlePlayPause}
-            className="w-10 h-10 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shadow-md transition-transform hover:scale-105 active:scale-95 shrink-0"
+            className="w-10 h-10 rounded-full bg-[#0B5D4B] hover:bg-emerald-600 text-white flex items-center justify-center shadow-md transition-transform hover:scale-105 active:scale-95 shrink-0"
             title={isPlaying ? 'Pause Briefing' : 'Play Audio Briefing'}
           >
             {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
@@ -224,7 +224,7 @@ export const AudioBriefingPlayer: React.FC<{ jobId: string }> = ({ jobId }) => {
             {[40, 70, 30, 90, 50, 80, 60, 100, 45, 75, 35, 85, 65, 95, 55, 70, 40].map((h, i) => (
               <span
                 key={i}
-                className="w-1 rounded-full bg-indigo-500 transition-all duration-300"
+                className="w-1 rounded-full bg-emerald-600 transition-all duration-300"
                 style={{
                   height: isPlaying ? `${Math.max(15, (h * (Math.sin(Date.now() / 200 + i) + 1.2)) % 100)}%` : '20%',
                   opacity: isPlaying ? 0.9 : 0.3,
@@ -241,7 +241,7 @@ export const AudioBriefingPlayer: React.FC<{ jobId: string }> = ({ jobId }) => {
         {/* Progress Bar */}
         <div className="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden">
           <div
-            className="bg-indigo-500 h-full rounded-full transition-all duration-300"
+            className="bg-emerald-600 h-full rounded-full transition-all duration-300"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -259,18 +259,18 @@ export const AudioBriefingPlayer: React.FC<{ jobId: string }> = ({ jobId }) => {
               onClick={() => playFromSection(idx)}
               className={`p-3 rounded-xl text-left border transition-all ${
                 isCurrent
-                  ? 'bg-indigo-900/40 border-indigo-500 text-white shadow-xs'
+                  ? 'bg-emerald-900/40 border-[#0B5D4B] text-white shadow-xs'
                   : isDone
                   ? 'bg-zinc-900/40 border-zinc-800 text-zinc-400 hover:border-zinc-700'
                   : 'bg-zinc-900/20 border-zinc-800/60 text-zinc-400 hover:border-zinc-700'
               }`}
             >
               <div className="flex items-center justify-between text-xs font-semibold mb-1">
-                <span className={isCurrent ? 'text-indigo-300' : 'text-zinc-300'}>{section.title}</span>
+                <span className={isCurrent ? 'text-emerald-300' : 'text-zinc-300'}>{section.title}</span>
                 {isDone ? (
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                 ) : isCurrent && isPlaying ? (
-                  <span className="w-2 h-2 rounded-full bg-indigo-400 animate-ping" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                 ) : null}
               </div>
               <p className="text-[11px] line-clamp-2 leading-relaxed text-zinc-400">

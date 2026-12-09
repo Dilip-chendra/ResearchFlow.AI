@@ -78,13 +78,13 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
         {/* Header */}
         <div className="px-6 py-5 border-b border-zinc-200 flex items-center justify-between bg-zinc-50/50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600/10 border border-indigo-600/20 flex items-center justify-center text-indigo-600 shadow-2xs">
+            <div className="w-10 h-10 rounded-2xl bg-[#0B5D4B]/10 border border-[#0B5D4B]/20 flex items-center justify-center text-[#0B5D4B] shadow-2xs">
               <Compass className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-zinc-900">Perceptual Positioning Matrix</h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-full">
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full">
                   Interactive 2D Radar
                 </span>
               </div>
@@ -123,7 +123,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
                 disabled={isRecalculating}
                 className={`px-3 py-1 rounded-lg font-medium transition-all ${
                   activePresetIndex === idx
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                    ? 'bg-[#0B5D4B] text-white shadow-xs'
                     : 'bg-white text-zinc-700 hover:bg-zinc-200 border border-zinc-200'
                 }`}
               >
@@ -133,7 +133,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
           </div>
 
           {isRecalculating && (
-            <div className="flex items-center gap-1.5 text-indigo-600 text-xs font-medium">
+            <div className="flex items-center gap-1.5 text-[#0B5D4B] text-xs font-medium">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               <span>Re-evaluating coordinates...</span>
             </div>
@@ -153,7 +153,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
               <div className="w-full relative">
                 {/* Quadrant Labels in Background */}
                 <div className="absolute inset-0 grid grid-cols-2 grid-rows-2 pointer-events-none p-6 text-[10px] font-bold tracking-wider uppercase">
-                  <div className="text-indigo-400/40 p-2">Visionaries (High Y, Low X)</div>
+                  <div className="text-emerald-400/40 p-2">Visionaries (High Y, Low X)</div>
                   <div className="text-emerald-400/50 p-2 text-right">Leaders &amp; Dominators</div>
                   <div className="text-zinc-600/40 p-2 flex items-end">Niche Specialists</div>
                   <div className="text-amber-400/40 p-2 flex items-end justify-end">Legacy Challengers</div>
@@ -210,7 +210,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
                             cx={px}
                             cy={py}
                             r={isMain ? "20" : "16"}
-                            fill={isMain ? "rgba(99, 102, 241, 0.3)" : "rgba(255, 255, 255, 0.2)"}
+                            fill={isMain ? "rgba(11, 93, 75, 0.3)" : "rgba(255, 255, 255, 0.2)"}
                           />
                         )}
 
@@ -218,7 +218,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
                           cx={px}
                           cy={py}
                           r={isMain ? "10" : "7"}
-                          fill={isMain ? "#6366f1" : isSelected ? "#38bdf8" : "#94a3b8"}
+                          fill={isMain ? "#0B5D4B" : isSelected ? "#111210" : "#94a3b8"}
                           stroke={isMain ? "#ffffff" : "#0f172a"}
                           strokeWidth="2"
                         />
@@ -248,7 +248,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
               <div className="p-4 bg-zinc-50 rounded-2xl border border-zinc-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                    <div className="w-2.5 h-2.5 rounded-full bg-[#0B5D4B]" />
                     <h4 className="text-sm font-bold text-zinc-900">{selectedPoint.name}</h4>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 bg-zinc-200 text-zinc-800 rounded uppercase">
@@ -276,7 +276,7 @@ export const PositioningMatrixModal: React.FC<Props> = ({ jobId, businessName, o
 
                 <div className="text-xs text-zinc-500 flex items-center justify-between pt-1">
                   <span>Backed by {selectedPoint.evidenceCount} verified claims</span>
-                  <span className="text-indigo-600 font-semibold">Real-Time Vector</span>
+                  <span className="text-[#0B5D4B] font-semibold">Real-Time Vector</span>
                 </div>
               </div>
             )}

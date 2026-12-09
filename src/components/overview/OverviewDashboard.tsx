@@ -235,11 +235,11 @@ export const OverviewDashboard: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveView('evidence')}
-          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#0B5D4B] rounded-xl p-4.5 transition-colors cursor-pointer group"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
             <span>Source-Supported Claims</span>
-            <Database className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+            <Database className="w-4 h-4 text-[#0B5D4B]" aria-hidden="true" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
             {corroboratedEvidenceCount}{' '}
@@ -247,14 +247,14 @@ export const OverviewDashboard: React.FC = () => {
           </p>
           <p className="mt-1 text-xs text-[#64748B] flex items-center justify-between">
             <span>Inspect provenance library</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#0B5D4B] opacity-0 group-hover:opacity-100 transition-opacity" />
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveView('war-room')}
-          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#0B5D4B] rounded-xl p-4.5 transition-colors cursor-pointer group"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
             <span>Market Signals &amp; Risks</span>
@@ -267,14 +267,14 @@ export const OverviewDashboard: React.FC = () => {
             <span>
               {recentMoves.length} move{recentMoves.length === 1 ? '' : 's'} · {threats.length} threat{threats.length === 1 ? '' : 's'}
             </span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#0B5D4B] opacity-0 group-hover:opacity-100 transition-opacity" />
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveView(reviewQueueJobs.length > 0 ? 'research' : 'war-room')}
-          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#0B5D4B] rounded-xl p-4.5 transition-colors cursor-pointer group"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
             <span>Pending Decisions</span>
@@ -287,14 +287,14 @@ export const OverviewDashboard: React.FC = () => {
             <span>
               {reviewQueueJobs.length} campaign review · {pendingDecisions.length} ledger
             </span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#0B5D4B] opacity-0 group-hover:opacity-100 transition-opacity" />
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveView('tasks')}
-          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#0B5D4B] rounded-xl p-4.5 transition-colors cursor-pointer group"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
             <span>Execution Tasks Done</span>
@@ -306,7 +306,7 @@ export const OverviewDashboard: React.FC = () => {
           </p>
           <p className="mt-1 text-xs text-[#64748B] flex items-center justify-between">
             <span>Open action checklist</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#0B5D4B] opacity-0 group-hover:opacity-100 transition-opacity" />
           </p>
         </button>
       </div>
@@ -316,7 +316,7 @@ export const OverviewDashboard: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7">
             <EmptyState
-              icon={<Target className="w-5 h-5 text-[#1D4ED8]" />}
+              icon={<Target className="w-5 h-5 text-[#0B5D4B]" />}
               title="No market research runs in this workspace yet"
               description="Define your company positioning and launch a bounded research sprint against competitor URLs. ResearchFlow extracts verifiable claims, flags pricing conflicts, maps market gaps, and drafts execution tasks."
               actionLabel="Launch First Research Sprint"
@@ -358,7 +358,7 @@ export const OverviewDashboard: React.FC = () => {
             </p>
             <div className="w-full h-2 bg-[#F1F5F9] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#1D4ED8] transition-all duration-300"
+                className="h-full bg-[#0B5D4B] transition-all duration-300"
                 style={{ width: `${Math.min(100, Math.max(0, profilePct))}%` }}
               />
             </div>
@@ -368,7 +368,7 @@ export const OverviewDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveView('company')}
-                  className="font-semibold text-[#1D4ED8] hover:underline"
+                  className="font-semibold text-[#0B5D4B] hover:underline"
                 >
                   {profilePct > 0 ? `${profilePct}% Ready` : 'Initialize'}
                 </button>
@@ -378,7 +378,7 @@ export const OverviewDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsNewResearchModalOpen(true)}
-                  className="font-semibold text-[#1D4ED8] hover:underline"
+                  className="font-semibold text-[#0B5D4B] hover:underline"
                 >
                   Start Run
                 </button>
@@ -388,7 +388,7 @@ export const OverviewDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveView('war-room')}
-                  className="font-semibold text-[#1D4ED8] hover:underline"
+                  className="font-semibold text-[#0B5D4B] hover:underline"
                 >
                   Open War Room
                 </button>
@@ -405,7 +405,7 @@ export const OverviewDashboard: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                    <Activity className="w-4 h-4 text-[#0B5D4B]" aria-hidden="true" />
                     <span>What Changed &amp; Why It Matters</span>
                   </h2>
                   <p className="text-xs text-[#64748B] mt-0.5">
@@ -415,7 +415,7 @@ export const OverviewDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveView('war-room')}
-                  className="text-xs font-semibold text-[#1D4ED8] hover:underline shrink-0"
+                  className="text-xs font-semibold text-[#0B5D4B] hover:underline shrink-0"
                 >
                   Open War Room
                 </button>
@@ -462,7 +462,7 @@ export const OverviewDashboard: React.FC = () => {
                             setSelectedJobId(e.researchJobId);
                             setActiveView('research');
                           }}
-                          className="p-3.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#1D4ED8] transition-colors cursor-pointer space-y-1.5"
+                          className="p-3.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#0B5D4B] transition-colors cursor-pointer space-y-1.5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -493,7 +493,7 @@ export const OverviewDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveView('war-room')}
-                    className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                    className="text-xs font-semibold text-[#0B5D4B] hover:underline"
                   >
                     Explore ({opportunities.length})
                   </button>
@@ -542,7 +542,7 @@ export const OverviewDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveView(conflictingEvidence.length > 0 ? 'evidence' : 'war-room')}
-                    className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                    className="text-xs font-semibold text-[#0B5D4B] hover:underline"
                   >
                     Inspect
                   </button>
@@ -632,7 +632,7 @@ export const OverviewDashboard: React.FC = () => {
                     <div
                       key={d.id}
                       onClick={() => setActiveView('war-room')}
-                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#1D4ED8] cursor-pointer transition-colors space-y-1"
+                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#0B5D4B] cursor-pointer transition-colors space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#0F172A] truncate">{d.title}</span>
@@ -649,13 +649,13 @@ export const OverviewDashboard: React.FC = () => {
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
-                  <Compass className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                  <Compass className="w-4 h-4 text-[#0B5D4B]" aria-hidden="true" />
                   <span>What to Do Next</span>
                 </h2>
                 <button
                   type="button"
                   onClick={() => setActiveView('tasks')}
-                  className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                  className="text-xs font-semibold text-[#0B5D4B] hover:underline"
                 >
                   All Tasks ({pendingTasks.length})
                 </button>
@@ -667,7 +667,7 @@ export const OverviewDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsNewResearchModalOpen(true)}
-                    className="font-semibold text-[#1D4ED8] hover:underline"
+                    className="font-semibold text-[#0B5D4B] hover:underline"
                   >
                     Launch a research sprint to generate verified action items →
                   </button>
@@ -678,7 +678,7 @@ export const OverviewDashboard: React.FC = () => {
                     <div
                       key={t.id}
                       onClick={() => setActiveView('tasks')}
-                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#1D4ED8] cursor-pointer transition-colors space-y-1"
+                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#0B5D4B] cursor-pointer transition-colors space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#0F172A] line-clamp-1">{t.title}</span>
@@ -707,7 +707,7 @@ export const OverviewDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveView('audit')}
-                  className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                  className="text-xs font-semibold text-[#0B5D4B] hover:underline"
                 >
                   Audit Log ({activity.length})
                 </button>

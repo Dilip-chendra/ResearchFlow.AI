@@ -261,7 +261,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600">
+            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100 text-[#0B5D4B]">
               <Sliders className="w-5 h-5" />
             </div>
             <div>
@@ -281,14 +281,14 @@ export const AIProvidersSettingsTab: React.FC = () => {
                   : 'text-zinc-600 hover:text-zinc-900'
               }`}
             >
-              <Cpu className="w-3.5 h-3.5 text-indigo-600" />
+              <Cpu className="w-3.5 h-3.5 text-[#0B5D4B]" />
               <span>Managed AI</span>
             </button>
             <button
               onClick={() => handleSwitchMode('BYOK')}
               className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 effectiveMode === 'BYOK'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  ? 'bg-[#0B5D4B] text-white shadow-2xs'
                   : 'text-zinc-600 hover:text-zinc-900'
               }`}
             >
@@ -303,17 +303,17 @@ export const AIProvidersSettingsTab: React.FC = () => {
             onClick={() => handleSwitchMode('MANAGED')}
             className={`p-4 rounded-xl border transition-all cursor-pointer ${
               effectiveMode === 'MANAGED'
-                ? 'border-indigo-500 bg-indigo-50/20 ring-2 ring-indigo-500/20'
+                ? 'border-[#0B5D4B] bg-emerald-50/20 ring-2 ring-[#0B5D4B]/20'
                 : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300'
             }`}
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                <Cpu className="w-4 h-4 text-indigo-600" />
+                <Cpu className="w-4 h-4 text-[#0B5D4B]" />
                 <span>Mode A: Platform Managed AI</span>
               </span>
               {effectiveMode === 'MANAGED' && (
-                <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                   Active
                 </span>
               )}
@@ -328,7 +328,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
             onClick={() => handleSwitchMode('BYOK')}
             className={`p-4 rounded-xl border transition-all cursor-pointer ${
               effectiveMode === 'BYOK'
-                ? 'border-indigo-500 bg-indigo-50/20 ring-2 ring-indigo-500/20'
+                ? 'border-[#0B5D4B] bg-emerald-50/20 ring-2 ring-[#0B5D4B]/20'
                 : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300'
             }`}
           >
@@ -376,7 +376,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
                 }}
                 className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                   isSelected
-                    ? 'border-indigo-600 bg-indigo-50/30 ring-2 ring-indigo-600/20 shadow-2xs'
+                    ? 'border-[#0B5D4B] bg-emerald-50/30 ring-2 ring-[#0B5D4B]/20 shadow-2xs'
                     : 'border-zinc-200 hover:border-zinc-300 bg-white'
                 }`}
               >
@@ -425,7 +425,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
                   href={PROVIDER_METADATA[selectedProvider].docsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-indigo-600 hover:underline font-semibold inline-flex items-center gap-0.5"
+                  className="text-[#0B5D4B] hover:underline font-semibold inline-flex items-center gap-0.5"
                 >
                   <span>{PROVIDER_METADATA[selectedProvider].name} Console</span>
                   <ExternalLink className="w-2.5 h-2.5" />
@@ -457,14 +457,14 @@ export const AIProvidersSettingsTab: React.FC = () => {
                     onClick={() => setSelectedModel(m.id)}
                     className={`p-2.5 rounded-xl border text-left text-xs font-medium transition-all cursor-pointer ${
                       isCurrentModel
-                        ? 'border-indigo-600 bg-white shadow-2xs font-bold text-zinc-900'
+                        ? 'border-[#0B5D4B] bg-white shadow-2xs font-bold text-zinc-900'
                         : 'border-zinc-200 bg-white/60 text-zinc-600 hover:border-zinc-300'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span>{m.label}</span>
                       {m.badge && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700">
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-50 text-[#0B5D4B]">
                           {m.badge}
                         </span>
                       )}
@@ -490,7 +490,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
                     ? `Currently set to ${existingKeyForSelected.keyMask}`
                     : PROVIDER_METADATA[selectedProvider].keyPlaceholder
                 }
-                className="w-full pl-3.5 pr-10 py-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                className="w-full pl-3.5 pr-10 py-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B]"
               />
               <button
                 type="button"
@@ -538,14 +538,14 @@ export const AIProvidersSettingsTab: React.FC = () => {
               disabled={testingKey || !inputApiKey.trim()}
               className="px-4 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-xl text-xs font-semibold text-zinc-700 flex items-center gap-2 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${testingKey ? 'animate-spin text-indigo-600' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${testingKey ? 'animate-spin text-[#0B5D4B]' : ''}`} />
               <span>Test Connection</span>
             </button>
 
             <button
               onClick={handleSaveKey}
               disabled={savingKey || !inputApiKey.trim()}
-              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+              className="px-5 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>{savingKey ? 'Encrypting & Saving...' : 'Save & Encrypt Key'}</span>
@@ -560,7 +560,7 @@ export const AIProvidersSettingsTab: React.FC = () => {
             id="strictBYOKCheckbox"
             checked={strictBYOK}
             onChange={(e) => handleToggleStrict(e.target.checked)}
-            className="mt-0.5 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+            className="mt-0.5 rounded border-zinc-300 text-[#0B5D4B] focus:ring-[#0B5D4B] cursor-pointer"
           />
           <label htmlFor="strictBYOKCheckbox" className="text-xs cursor-pointer">
             <span className="font-bold text-zinc-900 block">Strict BYOK Isolation Guarantee</span>
@@ -572,8 +572,8 @@ export const AIProvidersSettingsTab: React.FC = () => {
         </div>
 
         {/* Cryptographic Vault Guarantee Banner */}
-        <div className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-100 flex items-start gap-3 text-xs text-indigo-900">
-          <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-100 flex items-start gap-3 text-xs text-emerald-900">
+          <ShieldCheck className="w-5 h-5 text-[#0B5D4B] shrink-0 mt-0.5" />
           <div className="leading-relaxed">
             <span className="font-bold">Enterprise Cryptographic Vault: </span>
             <span>

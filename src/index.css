@@ -16,9 +16,12 @@
   --border-strong: #CBD5E1;
   --border-obsidian: rgba(255, 255, 255, 0.1);
 
-  --accent-cobalt: #1D4ED8;
-  --accent-cobalt-hover: #1E40AF;
-  --accent-gold: #C9A227;
+  --accent-cobalt: #0B5D4B;
+  --accent-cobalt-hover: #084739;
+  --accent-veridian: #0B5D4B;
+  --accent-veridian-hover: #084739;
+  --accent-obsidian: #111210;
+  --accent-gold: #B68B2E;
 
   --status-verified: #059669;
   --status-conflict: #D97706;
@@ -47,13 +50,13 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent-cobalt);
+    outline: 2px solid #0B5D4B;
     outline-offset: 2px;
   }
 
   ::selection {
-    background-color: rgba(29, 78, 216, 0.16);
-    color: #0F172A;
+    background-color: rgba(11, 93, 75, 0.16);
+    color: #111210;
   }
 
   /* Subtle themed scrollbars */

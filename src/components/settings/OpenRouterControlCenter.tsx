@@ -428,7 +428,7 @@ export const OpenRouterControlCenter: React.FC = () => {
                     </div>
                     <div className="font-mono text-[10px] text-zinc-500 break-all">{m.id}</div>
                     {m.isAlias && m.canonicalId && (
-                      <div className="text-[10px] text-indigo-600 font-mono">
+                      <div className="text-[10px] text-[#0B5D4B] font-mono">
                         Alias → {m.canonicalId}
                       </div>
                     )}
@@ -454,7 +454,7 @@ export const OpenRouterControlCenter: React.FC = () => {
                         <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px]">Tools</span>
                       )}
                       {m.supportsStructuredOutput && (
-                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px]">JSON</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#0B5D4B] text-[10px]">JSON</span>
                       )}
                       {m.inputModalities?.includes('image') && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px]">Vision</span>
@@ -636,7 +636,7 @@ export const OpenRouterControlCenter: React.FC = () => {
                 {collabResult.stages.map((st, idx) => (
                   <div key={idx} className="flex items-center justify-between text-[10px] border-b border-zinc-100 pb-1">
                     <span className="font-semibold text-zinc-800">{st.stage}</span>
-                    <span className="font-mono text-indigo-700 truncate max-w-[190px]">{st.modelUsed}</span>
+                    <span className="font-mono text-[#0B5D4B] truncate max-w-[190px]">{st.modelUsed}</span>
                     <span className={`px-1.5 py-0.2 rounded font-bold ${st.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
                       {st.latencyMs}ms
                     </span>

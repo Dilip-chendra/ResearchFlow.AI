@@ -225,7 +225,7 @@ export const BansosControlPanel: React.FC<{ onStatusRefresh?: () => void }> = ({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50/50">
             <div className="text-[11px] text-zinc-500 flex items-center gap-1">
-              <Gauge className="w-3.5 h-3.5 text-indigo-600" /> Rolling Rate Limit
+              <Gauge className="w-3.5 h-3.5 text-[#0B5D4B]" /> Rolling Rate Limit
             </div>
             <div className="text-lg font-bold text-zinc-900 mt-1">
               {usage.rpmCurrent} / {usage.rpmLimit} RPM
@@ -278,7 +278,7 @@ export const BansosControlPanel: React.FC<{ onStatusRefresh?: () => void }> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h5 className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-              <FlaskConical className="w-4 h-4 text-indigo-600" />
+              <FlaskConical className="w-4 h-4 text-[#0B5D4B]" />
               Registered Models &amp; Empirical Health Matrix (6 Models)
             </h5>
             <p className="text-[11px] text-zinc-500">
@@ -288,7 +288,7 @@ export const BansosControlPanel: React.FC<{ onStatusRefresh?: () => void }> = ({
           <button
             onClick={() => handleRunTest({ all: true })}
             disabled={testingModel !== null || !configured}
-            className="px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="px-3.5 py-2 rounded-lg text-xs font-bold bg-[#0B5D4B] hover:bg-[#084739] text-white inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${testingModel === 'ALL' ? 'animate-spin' : ''}`} />
             {testingModel === 'ALL' ? 'Benchmarking All 6...' : 'Benchmark All 6 Models'}
@@ -376,7 +376,7 @@ export const BansosControlPanel: React.FC<{ onStatusRefresh?: () => void }> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2 border-t border-zinc-100">
           <div className="lg:col-span-5 space-y-2.5">
             <h5 className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-indigo-600" />
+              <Sliders className="w-3.5 h-3.5 text-[#0B5D4B]" />
               Failover Priority Order
             </h5>
             <div className="space-y-1.5">

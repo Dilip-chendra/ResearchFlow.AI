@@ -112,7 +112,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
           <Command label="Command Menu" className="flex flex-col">
             <div className="flex items-center gap-2.5 px-4 h-12 border-b border-[#E2E8F0]">
               {searching ? (
-                <Loader2 className="w-4 h-4 text-[#1D4ED8] animate-spin shrink-0" />
+                <Loader2 className="w-4 h-4 text-[#0B5D4B] animate-spin shrink-0" />
               ) : (
                 <Search className="w-4 h-4 text-[#64748B] shrink-0" />
               )}
@@ -152,7 +152,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
                             : 'research';
                         go(targetView, r.jobId || null);
                       }}
-                      className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-[#EFF6FF] aria-selected:text-[#1E3A8A]"
+                      className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-[#ECFDF5] aria-selected:text-[#084739]"
                     >
                       <div className="min-w-0">
                         <div className="font-semibold truncate">{r.title}</div>
@@ -174,7 +174,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
                     onOpenChange(false);
                     setIsNewResearchModalOpen(true);
                   }}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer aria-selected:bg-[#EFF6FF] aria-selected:text-[#1D4ED8]"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer aria-selected:bg-[#ECFDF5] aria-selected:text-[#0B5D4B]"
                 >
                   <Plus className="w-4 h-4" />
                   <span>New Research Run</span>
@@ -185,7 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
                     onOpenChange(false);
                     setIsOnboardingOpen(true);
                   }}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer aria-selected:bg-[#EFF6FF] aria-selected:text-[#1D4ED8]"
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer aria-selected:bg-[#ECFDF5] aria-selected:text-[#0B5D4B]"
                 >
                   <Building2 className="w-4 h-4" />
                   <span>Create New Workspace</span>
@@ -218,7 +218,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
                       key={nav.id}
                       value={nav.label}
                       onSelect={() => go(nav.id, null)}
-                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer aria-selected:bg-[#EFF6FF] aria-selected:text-[#1D4ED8]"
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] cursor-pointer aria-selected:bg-[#ECFDF5] aria-selected:text-[#0B5D4B]"
                     >
                       <Icon className="w-4 h-4 text-[#475569]" />
                       <span>{nav.label}</span>

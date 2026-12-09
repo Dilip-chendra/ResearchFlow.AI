@@ -182,7 +182,7 @@ export const GlobalSearchBar: React.FC = () => {
   const getItemIcon = (type: SearchResultItem['type']) => {
     switch (type) {
       case 'research':
-        return <Layers className="w-4 h-4 text-indigo-600" />;
+        return <Layers className="w-4 h-4 text-[#0B5D4B]" />;
       case 'campaign':
         return <Megaphone className="w-4 h-4 text-purple-600" />;
       case 'task':
@@ -197,7 +197,7 @@ export const GlobalSearchBar: React.FC = () => {
   const getItemTypeBadge = (type: SearchResultItem['type']) => {
     switch (type) {
       case 'research':
-        return <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">RESEARCH JOB</span>;
+        return <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0B5D4B] border border-emerald-200">RESEARCH JOB</span>;
       case 'campaign':
         return <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">CAMPAIGN</span>;
       case 'task':
@@ -213,13 +213,13 @@ export const GlobalSearchBar: React.FC = () => {
       <div
         className={`relative flex items-center w-full transition-all duration-150 rounded-xl border ${
           isOpen
-            ? 'bg-white border-indigo-500 ring-2 ring-indigo-500/20 shadow-md'
+            ? 'bg-white border-[#0B5D4B] ring-2 ring-[#0B5D4B]/20 shadow-md'
             : 'bg-zinc-100/90 hover:bg-zinc-100 border-zinc-200 hover:border-zinc-300'
         }`}
       >
         <div className="pl-2.5 sm:pl-3 pr-1.5 sm:pr-2 flex items-center pointer-events-none text-zinc-400 shrink-0">
           {isLoading ? (
-            <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600 animate-spin" />
+            <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0B5D4B] animate-spin" />
           ) : (
             <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           )}
@@ -276,7 +276,7 @@ export const GlobalSearchBar: React.FC = () => {
                 }}
                 className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors text-xs ${
                   activeCategory === tab.id
-                    ? 'bg-white text-indigo-700 shadow-xs border border-zinc-200/90 font-semibold'
+                    ? 'bg-white text-[#0B5D4B] shadow-xs border border-zinc-200/90 font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80'
                 }`}
               >
@@ -289,7 +289,7 @@ export const GlobalSearchBar: React.FC = () => {
           <div className="max-h-[60vh] overflow-y-auto divide-y divide-zinc-100">
             {isLoading && results.length === 0 ? (
               <div className="py-10 text-center text-zinc-500 flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+                <Loader2 className="w-6 h-6 animate-spin text-[#0B5D4B]" />
                 <p className="text-xs font-medium text-zinc-600">Searching workspace items...</p>
               </div>
             ) : query.trim() && results.length === 0 ? (
@@ -328,7 +328,7 @@ export const GlobalSearchBar: React.FC = () => {
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={`group p-2.5 sm:p-3 rounded-xl cursor-pointer transition-all flex items-start gap-3 ${
                         isSelected
-                          ? 'bg-indigo-50/80 border border-indigo-200 shadow-2xs'
+                          ? 'bg-emerald-50/80 border border-emerald-200 shadow-2xs'
                           : 'hover:bg-zinc-50/80 border border-transparent'
                       }`}
                     >
@@ -346,7 +346,7 @@ export const GlobalSearchBar: React.FC = () => {
                           )}
                         </div>
 
-                        <h4 className="text-xs sm:text-sm font-semibold text-zinc-900 truncate group-hover:text-indigo-600 transition-colors">
+                        <h4 className="text-xs sm:text-sm font-semibold text-zinc-900 truncate group-hover:text-[#0B5D4B] transition-colors">
                           {item.title}
                         </h4>
 
@@ -363,7 +363,7 @@ export const GlobalSearchBar: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="shrink-0 self-center opacity-0 group-hover:opacity-100 transition-opacity pr-1 text-indigo-600">
+                      <div className="shrink-0 self-center opacity-0 group-hover:opacity-100 transition-opacity pr-1 text-[#0B5D4B]">
                         <ArrowRight className="w-4 h-4" />
                       </div>
                     </div>
@@ -385,7 +385,7 @@ export const GlobalSearchBar: React.FC = () => {
                         setQuery(tag);
                         performSearch(tag, activeCategory);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-zinc-200 text-zinc-700 text-xs font-medium transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-50 hover:text-[#0B5D4B] hover:border-emerald-200 border border-zinc-200 text-zinc-700 text-xs font-medium transition-colors"
                     >
                       {tag}
                     </button>

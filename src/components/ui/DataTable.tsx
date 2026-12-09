@@ -53,7 +53,7 @@ export function DataTable<TData>({
             onChange={(e) => setGlobalFilter(e.target.value)}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="w-full h-8 pl-8 pr-3 bg-white border border-[#CBD5E1] rounded-md text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#1D4ED8]"
+            className="w-full h-8 pl-8 pr-3 bg-white border border-[#CBD5E1] rounded-md text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0B5D4B]"
           />
         </div>
         <div className="text-xs text-[#475569] tabular-nums">

@@ -71,7 +71,7 @@ export const StrategicSearchModal: React.FC<StrategicSearchModalProps> = ({
             onChange={e => setQuery(e.target.value)}
             className="w-full bg-transparent text-sm focus:outline-none text-zinc-900 placeholder:text-zinc-400"
           />
-          {isSearching && <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />}
+          {isSearching && <Loader2 className="w-4 h-4 text-[#0B5D4B] animate-spin shrink-0" />}
           <button
             onClick={onClose}
             className="text-zinc-400 hover:text-zinc-700 p-1 rounded-lg hover:bg-zinc-200/60 transition-colors"
@@ -162,7 +162,7 @@ export const StrategicSearchModal: React.FC<StrategicSearchModalProps> = ({
                           <div className="font-semibold text-zinc-900">{g.featureName}</div>
                           <div className="text-[11px] text-zinc-500">{g.classification} · Action: {g.recommendationAction}</div>
                         </div>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-100 text-blue-700 font-bold">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-[#0B5D4B] font-bold">
                           Score: {g.buildPriorityScore}
                         </span>
                       </div>

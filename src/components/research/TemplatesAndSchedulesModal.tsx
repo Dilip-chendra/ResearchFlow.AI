@@ -199,7 +199,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-200 flex items-center justify-between bg-zinc-50/50">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
+            <div className="w-8 h-8 rounded-lg bg-[#0B5D4B] flex items-center justify-center text-white">
               <Layers className="w-4 h-4" />
             </div>
             <div>
@@ -224,7 +224,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
             }}
             className={`py-3 px-4 flex items-center gap-2 border-b-2 transition-colors ${
               activeTab === 'templates'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-[#0B5D4B] text-[#0B5D4B]'
                 : 'border-transparent text-zinc-500 hover:text-zinc-800'
             }`}
           >
@@ -238,7 +238,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
             }}
             className={`py-3 px-4 flex items-center gap-2 border-b-2 transition-colors ${
               activeTab === 'schedules'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-[#0B5D4B] text-[#0B5D4B]'
                 : 'border-transparent text-zinc-500 hover:text-zinc-800'
             }`}
           >
@@ -258,7 +258,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                 {!isCreatingTemplate && (
                   <button
                     onClick={() => setIsCreatingTemplate(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors shrink-0"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-bold shadow-xs transition-colors shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Create Template</span>
@@ -278,7 +278,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                         value={templateForm.name}
                         onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
                         placeholder="e.g. Enterprise Pricing Teardown"
-                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                       />
                     </div>
                     <div>
@@ -288,7 +288,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                         value={templateForm.targetAudience}
                         onChange={(e) => setTemplateForm({ ...templateForm, targetAudience: e.target.value })}
                         placeholder="e.g. VP Engineering & CTOs"
-                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                       />
                     </div>
                   </div>
@@ -301,7 +301,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                       value={templateForm.defaultObjective}
                       onChange={(e) => setTemplateForm({ ...templateForm, defaultObjective: e.target.value })}
                       placeholder="Extract exact tier structures, enterprise add-ons, seat minimums..."
-                      className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                      className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                     />
                   </div>
 
@@ -312,7 +312,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                       value={templateForm.sourceUrls}
                       onChange={(e) => setTemplateForm({ ...templateForm, sourceUrls: e.target.value })}
                       placeholder="https://competitor.com/pricing&#10;https://competitor2.com"
-                      className="w-full p-2 border border-zinc-300 rounded-lg text-xs font-mono outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                      className="w-full p-2 border border-zinc-300 rounded-lg text-xs font-mono outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                     />
                   </div>
 
@@ -326,7 +326,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                     </button>
                     <button
                       type="submit"
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-xs font-bold text-white shadow-xs"
+                      className="px-3 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] rounded-lg text-xs font-bold text-white shadow-xs"
                     >
                       Save Template
                     </button>
@@ -344,12 +344,12 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                     templates.map((tmpl) => (
                       <div
                         key={tmpl.id}
-                        className="p-4 rounded-xl border border-zinc-200 bg-white hover:border-indigo-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                        className="p-4 rounded-xl border border-zinc-200 bg-white hover:border-emerald-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <h4 className="font-bold text-xs text-zinc-900">{tmpl.name}</h4>
-                            <span className="text-[10px] font-semibold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-200">
+                            <span className="text-[10px] font-semibold px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] rounded border border-emerald-200">
                               {tmpl.runCount || 0} runs
                             </span>
                           </div>
@@ -365,7 +365,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             onClick={() => handleRunTemplate(tmpl.id)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors"
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-bold shadow-xs transition-colors"
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Run Job</span>
@@ -395,7 +395,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                 {!isCreatingSchedule && (
                   <button
                     onClick={() => setIsCreatingSchedule(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors shrink-0"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-bold shadow-xs transition-colors shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Create Schedule</span>
@@ -415,7 +415,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                         value={scheduleForm.name}
                         onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
                         placeholder="e.g. Weekly Linear vs Jira Scan"
-                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                       />
                     </div>
                     <div>
@@ -423,7 +423,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                       <select
                         value={scheduleForm.frequency}
                         onChange={(e) => setScheduleForm({ ...scheduleForm, frequency: e.target.value })}
-                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                       >
                         <option value="DAILY">Daily (24 Hours)</option>
                         <option value="WEEKLY">Weekly (Every 7 Days)</option>
@@ -442,7 +442,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                         value={scheduleForm.businessName}
                         onChange={(e) => setScheduleForm({ ...scheduleForm, businessName: e.target.value })}
                         placeholder="e.g. Linear App"
-                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                       />
                     </div>
                     <div>
@@ -452,7 +452,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                         value={scheduleForm.targetAudience}
                         onChange={(e) => setScheduleForm({ ...scheduleForm, targetAudience: e.target.value })}
                         placeholder="e.g. Product Managers & Developers"
-                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                        className="w-full p-2 border border-zinc-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                       />
                     </div>
                   </div>
@@ -464,7 +464,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                       value={scheduleForm.sourceUrls}
                       onChange={(e) => setScheduleForm({ ...scheduleForm, sourceUrls: e.target.value })}
                       placeholder="https://linear.app/pricing&#10;https://jira.atlassian.com"
-                      className="w-full p-2 border border-zinc-300 rounded-lg text-xs font-mono outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                      className="w-full p-2 border border-zinc-300 rounded-lg text-xs font-mono outline-none focus:ring-1 focus:ring-[#0B5D4B] bg-white"
                     />
                   </div>
 
@@ -478,7 +478,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                     </button>
                     <button
                       type="submit"
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 rounded-lg text-xs font-bold text-white shadow-xs"
+                      className="px-3 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] rounded-lg text-xs font-bold text-white shadow-xs"
                     >
                       Activate Schedule
                     </button>
@@ -496,7 +496,7 @@ export const TemplatesAndSchedulesModal: React.FC<Props> = ({
                     schedules.map((sched) => (
                       <div
                         key={sched.id}
-                        className="p-4 rounded-xl border border-zinc-200 bg-white hover:border-indigo-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                        className="p-4 rounded-xl border border-zinc-200 bg-white hover:border-emerald-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">

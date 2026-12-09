@@ -106,7 +106,7 @@ export const CampaignsView: React.FC = () => {
   if (loading) {
     return (
       <div className="p-16 text-center text-zinc-500 text-xs">
-        <div className="animate-spin w-7 h-7 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-3" />
+        <div className="animate-spin w-7 h-7 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-3" />
         <span className="font-semibold">Loading Campaign Strategy Hub...</span>
       </div>
     );
@@ -128,7 +128,7 @@ export const CampaignsView: React.FC = () => {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setActiveView('research')}
-            className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold shadow-2xs transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Launch New Sprint</span>
@@ -151,8 +151,8 @@ export const CampaignsView: React.FC = () => {
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-2xs space-y-1">
-          <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Evidence Claims Grounded</span>
-          <div className="text-2xl font-black text-indigo-600">{totalEvidenceClaims}</div>
+          <span className="text-[11px] font-bold text-[#0B5D4B] uppercase tracking-wider block">Evidence Claims Grounded</span>
+          <div className="text-2xl font-black text-[#0B5D4B]">{totalEvidenceClaims}</div>
           <span className="text-[10px] text-zinc-500">Linked directly to source evidence</span>
         </div>
 
@@ -200,7 +200,7 @@ export const CampaignsView: React.FC = () => {
               placeholder="Search campaigns, audience, copy..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-zinc-200 bg-zinc-50/50 outline-none focus:ring-2 focus:ring-indigo-500 w-48 sm:w-56"
+              className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-zinc-200 bg-zinc-50/50 outline-none focus:ring-2 focus:ring-[#0B5D4B] w-48 sm:w-56"
             />
           </div>
 
@@ -231,7 +231,7 @@ export const CampaignsView: React.FC = () => {
           {campaigns.length === 0 && (
             <button
               onClick={() => setActiveView('research')}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
+              className="px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
             >
               Start First Sprint
             </button>
@@ -243,7 +243,7 @@ export const CampaignsView: React.FC = () => {
             <div
               key={c.id}
               onClick={() => setActiveCampaignId(c.id)}
-              className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-2xs hover:shadow-md hover:border-indigo-300 transition-all flex flex-col justify-between space-y-5 cursor-pointer group"
+              className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-2xs hover:shadow-md hover:border-emerald-300 transition-all flex flex-col justify-between space-y-5 cursor-pointer group"
             >
               <div className="space-y-4">
                 {/* Card Header */}
@@ -259,7 +259,7 @@ export const CampaignsView: React.FC = () => {
                         : c.status === 'REJECTED'
                         ? 'bg-rose-50 text-rose-700 border-rose-200'
                         : c.status === 'IN_REVIEW'
-                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        ? 'bg-emerald-50 text-[#0B5D4B] border-emerald-200'
                         : 'bg-zinc-100 text-zinc-700 border-zinc-200'
                     }`}
                   >
@@ -269,7 +269,7 @@ export const CampaignsView: React.FC = () => {
 
                 {/* Title & Product */}
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-zinc-900 group-hover:text-indigo-600 transition-colors leading-snug">
+                  <h3 className="text-sm sm:text-base font-bold text-zinc-900 group-hover:text-[#0B5D4B] transition-colors leading-snug">
                     {c.title || c.campaignAngle}
                   </h3>
                   <p className="text-xs text-zinc-500 mt-0.5">
@@ -280,7 +280,7 @@ export const CampaignsView: React.FC = () => {
                 {/* Audience & Angle Box */}
                 <div className="p-3.5 bg-zinc-50/80 rounded-xl border border-zinc-200/70 space-y-1.5 text-xs">
                   <div className="flex items-center gap-1.5 text-zinc-500 text-[11px] font-semibold uppercase tracking-wider">
-                    <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
+                    <UserCheck className="w-3.5 h-3.5 text-[#0B5D4B]" />
                     <span>Target Audience</span>
                   </div>
                   <p className="font-bold text-zinc-900 leading-snug">{c.targetAudience}</p>
@@ -297,14 +297,14 @@ export const CampaignsView: React.FC = () => {
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                     <span>{c.evidenceCount} verified claims</span>
                   </div>
-                  <div className="font-bold text-indigo-600">
+                  <div className="font-bold text-[#0B5D4B]">
                     Quality: {c.qualityScore}/10
                   </div>
                 </div>
 
                 {/* Channel Tags */}
                 <div className="flex items-center gap-1.5 pt-1">
-                  <span className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 bg-blue-50 text-blue-700 rounded-md">
+                  <span className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] rounded-md">
                     <Linkedin className="w-3 h-3" /> LinkedIn (3 variants)
                   </span>
                   <span className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 bg-purple-50 text-purple-700 rounded-md">
@@ -320,7 +320,7 @@ export const CampaignsView: React.FC = () => {
               <div className="pt-3 border-t border-zinc-100">
                 <button
                   onClick={() => setActiveCampaignId(c.id)}
-                  className="w-full py-2 bg-zinc-900 group-hover:bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center gap-1.5 transition-colors"
+                  className="w-full py-2 bg-zinc-900 group-hover:bg-[#0B5D4B] text-white rounded-xl text-xs font-bold shadow-2xs flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <span>Review Campaign Workspace</span>
                   <ArrowRight className="w-3.5 h-3.5" />

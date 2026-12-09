@@ -58,7 +58,7 @@ export const EvidenceCard: React.FC<EvidenceCardProps> = ({
             href={evidence.sourceUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1D4ED8] hover:underline truncate max-w-xs"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B5D4B] hover:underline truncate max-w-xs"
           >
             <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{evidence.sourceTitle || formatDomain(evidence.sourceUrl)}</span>
@@ -91,7 +91,7 @@ export const EvidenceCard: React.FC<EvidenceCardProps> = ({
             <button
               type="button"
               onClick={() => onCreateTask(evidence)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B5D4B] hover:underline cursor-pointer"
             >
               <CheckSquare className="w-3 h-3" />
               <span>Create Task</span>

@@ -98,38 +98,36 @@ function renderResearchFlowPixel(x: number, y: number, size: number = 32): [numb
   const dist = Math.abs(nx - ny + 0); // Distance perpendicular
   const inThrust = (proj >= 0 && proj <= 22 && dist <= 7.5);
 
-  // Colors:
-  // Sky Azure: #38BDF8 = (56, 189, 248)
-  // Electric Blue: #3B82F6 = (59, 130, 246)
-  // Indigo: #6366F1 = (99, 102, 241)
-  // Cyan: #06B6D4 = (6, 182, 212)
-  // Emerald: #10B981 = (16, 185, 129)
+  // Green & Black Brand Palette:
+  // Obsidian Black: #111210 = (17, 18, 16)
+  // Forest Veridian: #0B5D4B = (11, 93, 75)
+  // Vibrant Veridian: #199E80 = (25, 158, 128)
 
   if (inSignal1) {
-    // Gradient from Sky Azure (56, 189, 248) to Indigo (99, 102, 241)
+    // Gradient from Obsidian Black (17, 18, 16) to Forest Veridian (11, 93, 75)
     const t = Math.min(1, Math.max(0, nx / 50));
-    const r = Math.round(56 + (99 - 56) * t);
-    const g = Math.round(189 + (102 - 189) * t);
-    const b = Math.round(248 + (241 - 248) * t);
+    const r = Math.round(17 + (11 - 17) * t);
+    const g = Math.round(18 + (93 - 18) * t);
+    const b = Math.round(16 + (75 - 16) * t);
     return [r, g, b, 255];
   }
 
   if (inSignal2) {
-    // Sky Azure #38BDF8
-    return [56, 189, 248, 255];
+    // Obsidian Black #111210 -> Deep Veridian
+    return [17, 18, 16, 255];
   }
 
   if (inSignal3) {
-    // Electric Blue #60A5FA
-    return [96, 165, 250, 255];
+    // Forest Veridian #0B5D4B
+    return [11, 93, 75, 255];
   }
 
   if (inThrust) {
-    // Indigo to Cyan/Emerald Gradient #6366F1 -> #06B6D4
+    // Forest Veridian to Vibrant Veridian Gradient #0B5D4B -> #199E80
     const t = Math.min(1, Math.max(0, proj / 22));
-    const r = Math.round(99 + (6 - 99) * t);
-    const g = Math.round(102 + (182 - 102) * t);
-    const b = Math.round(241 + (212 - 241) * t);
+    const r = Math.round(11 + (25 - 11) * t);
+    const g = Math.round(93 + (158 - 93) * t);
+    const b = Math.round(75 + (128 - 75) * t);
     return [r, g, b, 255];
   }
 

@@ -40,10 +40,10 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
   if (!isOpen) return null;
 
   const nodeColorMap: Record<string, { bg: string; text: string; border: string }> = {
-    OUR_PRODUCT: { bg: 'bg-indigo-600', text: 'text-white', border: 'border-indigo-700' },
+    OUR_PRODUCT: { bg: 'bg-[#0B5D4B]', text: 'text-white', border: 'border-[#084739]' },
     COMPETITOR: { bg: 'bg-purple-100', text: 'text-purple-900', border: 'border-purple-300' },
     MOVE: { bg: 'bg-amber-100', text: 'text-amber-900', border: 'border-amber-300' },
-    CAPABILITY: { bg: 'bg-blue-100', text: 'text-blue-900', border: 'border-blue-300' },
+    CAPABILITY: { bg: 'bg-emerald-100', text: 'text-emerald-900', border: 'border-emerald-300' },
     OPPORTUNITY: { bg: 'bg-emerald-100', text: 'text-emerald-900', border: 'border-emerald-300' },
     THREAT: { bg: 'bg-rose-100', text: 'text-rose-900', border: 'border-rose-300' },
   };
@@ -59,13 +59,13 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
         {/* Header */}
         <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600/10 flex items-center justify-center text-indigo-600">
+            <div className="w-10 h-10 rounded-xl bg-[#0B5D4B]/10 flex items-center justify-center text-[#0B5D4B]">
               <Network className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-zinc-900">Market Knowledge Graph</h2>
-                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-[#0B5D4B] font-semibold">
                   EVIDENCE-GROUNDED GRAPH
                 </span>
               </div>
@@ -133,7 +133,7 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
                           onClick={() => setSelectedNode(node)}
                           className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
                             isSelected
-                              ? 'ring-2 ring-indigo-500 shadow-md bg-white'
+                              ? 'ring-2 ring-[#0B5D4B] shadow-md bg-white'
                               : 'bg-white hover:border-zinc-300 shadow-2xs'
                           }`}
                         >
@@ -199,7 +199,7 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
             {selectedNode ? (
               <div className="space-y-4">
                 <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/50">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 mb-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B5D4B] mb-1">
                     {selectedNode.type}
                   </div>
                   <h3 className="text-sm font-bold text-zinc-900 mb-2">
@@ -245,7 +245,7 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
                                 href={String(v)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[#1D4ED8] hover:underline inline-flex items-center gap-1 break-all text-right"
+                                className="text-[#0B5D4B] hover:underline inline-flex items-center gap-1 break-all text-right"
                               >
                                 <span className="truncate max-w-[200px]">{String(v)}</span>
                                 <ExternalLink className="w-3 h-3 shrink-0" />
@@ -262,8 +262,8 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
                   </div>
                 )}
 
-                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex items-start gap-2 text-xs text-indigo-900">
-                  <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2 text-xs text-emerald-900">
+                  <ShieldCheck className="w-4 h-4 text-[#0B5D4B] shrink-0 mt-0.5" />
                   <p className="text-[11px] leading-relaxed">
                     Every node in the ResearchFlow Market Graph maps back to verified URLs, timestamped claims, and company context.
                   </p>

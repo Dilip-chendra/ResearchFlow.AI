@@ -125,7 +125,7 @@ export const OnboardingModal: React.FC = () => {
 
         {/* Header & Step Indicator */}
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#0B5D4B]/20 border border-[#0B5D4B]/30 flex items-center justify-center text-emerald-400 shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
@@ -137,7 +137,7 @@ export const OnboardingModal: React.FC = () => {
         {/* Progress Bar */}
         <div className="w-full bg-slate-800 h-1.5 rounded-full mb-5 overflow-hidden">
           <div
-            className="bg-indigo-500 h-full transition-all duration-300 rounded-full"
+            className="bg-emerald-600 h-full transition-all duration-300 rounded-full"
             style={{ width: `${(step / 3) * 100}%` }}
           />
         </div>
@@ -158,7 +158,7 @@ export const OnboardingModal: React.FC = () => {
                     value={workspaceName}
                     onChange={(e) => setWorkspaceName(e.target.value)}
                     placeholder="e.g. Apex Growth Studio"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                   />
                 </div>
               </div>
@@ -175,7 +175,7 @@ export const OnboardingModal: React.FC = () => {
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
                     placeholder="e.g. FlowState AI"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                   />
                 </div>
               </div>
@@ -189,7 +189,7 @@ export const OnboardingModal: React.FC = () => {
                   value={industry}
                   onChange={(e) => setIndustry(e.target.value)}
                   placeholder="e.g. B2B Developer Tools / FinTech / Healthcare AI"
-                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                 />
               </div>
             </div>
@@ -215,7 +215,7 @@ export const OnboardingModal: React.FC = () => {
                       onClick={() => setPrimaryGoal(goal)}
                       className={`text-left p-2.5 rounded-lg border text-xs font-medium transition-all ${
                         primaryGoal === goal
-                          ? 'border-indigo-500 bg-indigo-950/60 text-white font-semibold'
+                          ? 'border-[#0B5D4B] bg-emerald-950/60 text-white font-semibold'
                           : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-800'
                       }`}
                     >
@@ -236,7 +236,7 @@ export const OnboardingModal: React.FC = () => {
                     value={targetAudience}
                     onChange={(e) => setTargetAudience(e.target.value)}
                     placeholder="e.g. VP of Product, Engineering Leads, Growth Marketers"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                   />
                 </div>
               </div>
@@ -257,7 +257,7 @@ export const OnboardingModal: React.FC = () => {
                     value={initialCompetitors}
                     onChange={(e) => setInitialCompetitors(e.target.value)}
                     placeholder="e.g. linear.app, notion.so, monday.com (comma separated)"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
@@ -274,12 +274,12 @@ export const OnboardingModal: React.FC = () => {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="e.g. The fastest autonomous market intelligence engine that turns raw competitor claims into verified strategy."
-                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B] resize-none"
                 />
               </div>
 
-              <div className="p-3 bg-indigo-950/40 rounded-xl border border-indigo-500/20 text-xs text-indigo-300 flex items-start gap-2">
-                <Shield className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+              <div className="p-3 bg-emerald-950/40 rounded-xl border border-[#0B5D4B]/20 text-xs text-emerald-300 flex items-start gap-2">
+                <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
                   All research runs in isolated tenant sandboxes with cryptographic citation hashing and anti-hallucination verification.
                 </span>
@@ -312,7 +312,7 @@ export const OnboardingModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleNext}
-                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-md transition-all"
+                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0B5D4B] hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold shadow-md transition-all"
               >
                 <span>Continue</span>
                 <ArrowRight className="w-3.5 h-3.5" />

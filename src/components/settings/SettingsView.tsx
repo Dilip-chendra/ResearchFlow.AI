@@ -361,19 +361,19 @@ export const SettingsView: React.FC = () => {
             disabled={loadingHealth}
             className="px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg text-xs font-semibold text-zinc-700 flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingHealth ? 'animate-spin text-indigo-600' : 'text-zinc-500'}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingHealth ? 'animate-spin text-[#0B5D4B]' : 'text-zinc-500'}`} />
             <span>Refresh Diagnostics</span>
           </button>
         </div>
       </div>
 
       {actionNotice && (
-        <div className="p-3 bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs rounded-xl flex items-center justify-between">
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs rounded-xl flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+            <Sparkles className="w-4 h-4 text-[#0B5D4B] shrink-0" />
             <span>{actionNotice}</span>
           </div>
-          <button onClick={() => setActionNotice(null)} className="text-indigo-500 hover:text-indigo-800 cursor-pointer">
+          <button onClick={() => setActionNotice(null)} className="text-emerald-600 hover:text-[#084739] cursor-pointer">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -385,7 +385,7 @@ export const SettingsView: React.FC = () => {
           onClick={() => setActiveSettingsTab('profile')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
             activeSettingsTab === 'profile'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
@@ -397,13 +397,13 @@ export const SettingsView: React.FC = () => {
           onClick={() => setActiveSettingsTab('billing')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
             activeSettingsTab === 'billing'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
           <CreditCard className="w-4 h-4" />
           <span>Billing & Subscription</span>
-          <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+          <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-[#0B5D4B] text-[10px] font-bold">
             Razorpay Live
           </span>
         </button>
@@ -412,7 +412,7 @@ export const SettingsView: React.FC = () => {
           onClick={() => setActiveSettingsTab('byok')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
             activeSettingsTab === 'byok'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
@@ -427,7 +427,7 @@ export const SettingsView: React.FC = () => {
           onClick={() => setActiveSettingsTab('telemetry')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
             activeSettingsTab === 'telemetry'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-900'
           }`}
         >
@@ -506,7 +506,7 @@ export const SettingsView: React.FC = () => {
                     onChange={(e) => setProfileName(e.target.value)}
                     required
                     maxLength={100}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] bg-white"
                     placeholder="e.g. Alex Chen"
                   />
                 </div>
@@ -520,7 +520,7 @@ export const SettingsView: React.FC = () => {
                     value={profileDisplayName}
                     onChange={(e) => setProfileDisplayName(e.target.value)}
                     maxLength={100}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 bg-white"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]/20 focus:border-[#0B5D4B] bg-white"
                     placeholder="e.g. Alex (CEO)"
                   />
                 </div>
@@ -537,7 +537,7 @@ export const SettingsView: React.FC = () => {
                     onClick={() => handleSelectAvatarType('INITIALS')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'INITIALS'
-                        ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
+                        ? 'border-[#0B5D4B] bg-emerald-50/80 text-[#0B5D4B] ring-1 ring-[#0B5D4B]'
                         : 'border-zinc-200 hover:border-zinc-300 text-zinc-700 bg-white'
                     }`}
                   >
@@ -550,7 +550,7 @@ export const SettingsView: React.FC = () => {
                     onClick={() => handleSelectAvatarType('EMOJI')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'EMOJI'
-                        ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
+                        ? 'border-[#0B5D4B] bg-emerald-50/80 text-[#0B5D4B] ring-1 ring-[#0B5D4B]'
                         : 'border-zinc-200 hover:border-zinc-300 text-zinc-700 bg-white'
                     }`}
                   >
@@ -563,7 +563,7 @@ export const SettingsView: React.FC = () => {
                     onClick={() => handleSelectAvatarType('IMAGE')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'IMAGE'
-                        ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
+                        ? 'border-[#0B5D4B] bg-emerald-50/80 text-[#0B5D4B] ring-1 ring-[#0B5D4B]'
                         : 'border-zinc-200 hover:border-zinc-300 text-zinc-700 bg-white'
                     }`}
                   >
@@ -576,7 +576,7 @@ export const SettingsView: React.FC = () => {
                     onClick={() => handleSelectAvatarType('DEFAULT')}
                     className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       avatarType === 'DEFAULT'
-                        ? 'border-indigo-600 bg-indigo-50/80 text-indigo-700 ring-1 ring-indigo-600'
+                        ? 'border-[#0B5D4B] bg-emerald-50/80 text-[#0B5D4B] ring-1 ring-[#0B5D4B]'
                         : 'border-zinc-200 hover:border-zinc-300 text-zinc-700 bg-white'
                     }`}
                   >
@@ -600,7 +600,7 @@ export const SettingsView: React.FC = () => {
                         onClick={() => handleSelectEmoji(emoji)}
                         className={`text-lg p-1.5 rounded-lg transition-transform hover:scale-110 cursor-pointer flex items-center justify-center ${
                           avatarValue === emoji
-                            ? 'bg-indigo-100 ring-2 ring-indigo-600 shadow-2xs'
+                            ? 'bg-emerald-100 ring-2 ring-[#0B5D4B] shadow-2xs'
                             : 'hover:bg-zinc-200/80'
                         }`}
                       >
@@ -633,14 +633,14 @@ export const SettingsView: React.FC = () => {
                     ref={fileInputRef}
                     onChange={handlePhotoSelected}
                     accept="image/jpeg,image/png,image/webp"
-                    className="block w-full text-xs text-zinc-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
+                    className="block w-full text-xs text-zinc-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#0B5D4B] hover:file:bg-emerald-100 cursor-pointer"
                   />
                 </div>
               )}
 
               {avatarType === 'INITIALS' && (
                 <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-200 text-xs text-zinc-600 flex items-center gap-2 animate-in fade-in">
-                  <Type className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <Type className="w-4 h-4 text-[#0B5D4B] shrink-0" />
                   <span>
                     Initials are automatically generated from <strong>{profileName || 'your name'}</strong> and styled with a distinct, deterministic gradient palette.
                   </span>
@@ -655,7 +655,7 @@ export const SettingsView: React.FC = () => {
                   className={`px-4 py-2 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer ${
                     savedRecently
                       ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-300'
-                      : 'bg-indigo-600 hover:bg-indigo-700'
+                      : 'bg-[#0B5D4B] hover:bg-[#084739]'
                   }`}
                 >
                   {savedRecently ? (
@@ -684,7 +684,7 @@ export const SettingsView: React.FC = () => {
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100">
+            <div className="p-2 bg-emerald-50 text-[#0B5D4B] rounded-xl border border-emerald-100">
               <Cpu className="w-5 h-5" />
             </div>
             <div>
@@ -756,7 +756,7 @@ export const SettingsView: React.FC = () => {
               Gemini Standby / Pro
             </span>
             <div className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${aiHealth?.geminiStatus === 'CONNECTED' ? 'bg-emerald-500' : 'bg-indigo-500'}`} />
+              <span className={`w-2.5 h-2.5 rounded-full ${aiHealth?.geminiStatus === 'CONNECTED' ? 'bg-emerald-500' : 'bg-emerald-600'}`} />
               <span className="text-sm font-bold text-zinc-900">
                 {aiHealth?.geminiStatus || 'READY'}
               </span>
@@ -783,18 +783,18 @@ export const SettingsView: React.FC = () => {
         </div>
 
         {/* Routing Mode Policy Selector */}
-        <div className="p-4 bg-indigo-50/50 rounded-xl border border-indigo-100 space-y-3">
+        <div className="p-4 bg-emerald-50/50 rounded-xl border border-emerald-100 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h4 className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-indigo-600" />
+              <h4 className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[#0B5D4B]" />
                 <span>Active Routing Policy</span>
               </h4>
-              <p className="text-[11px] text-indigo-800">
+              <p className="text-[11px] text-emerald-800">
                 Controls the primary dispatch tier and automatic cost containment rules.
               </p>
             </div>
-            <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-semibold">
+            <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-semibold">
               Current: {aiHealth?.routingMode || 'FREE_ONLY'}
             </span>
           </div>
@@ -805,13 +805,13 @@ export const SettingsView: React.FC = () => {
               disabled={updatingMode}
               className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
                 aiHealth?.routingMode === 'FREE_ONLY'
-                  ? 'bg-white border-indigo-600 text-zinc-900 shadow-xs ring-1 ring-indigo-600'
-                  : 'bg-white/60 border-indigo-200 text-zinc-700 hover:bg-white'
+                  ? 'bg-white border-[#0B5D4B] text-zinc-900 shadow-xs ring-1 ring-[#0B5D4B]'
+                  : 'bg-white/60 border-emerald-200 text-zinc-700 hover:bg-white'
               }`}
             >
               <div className="flex items-center justify-between font-bold">
                 <span>1. FREE ONLY (Recommended)</span>
-                {aiHealth?.routingMode === 'FREE_ONLY' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                {aiHealth?.routingMode === 'FREE_ONLY' && <Check className="w-3.5 h-3.5 text-[#0B5D4B]" />}
               </div>
               <p className="text-[10px] text-zinc-500 mt-1 leading-snug">
                 Prioritizes OpenRouter Free Models & Auto-Router. Trips to Gemini only if free models are rate-limited.
@@ -823,13 +823,13 @@ export const SettingsView: React.FC = () => {
               disabled={updatingMode}
               className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
                 aiHealth?.routingMode === 'BALANCED'
-                  ? 'bg-white border-indigo-600 text-zinc-900 shadow-xs ring-1 ring-indigo-600'
-                  : 'bg-white/60 border-indigo-200 text-zinc-700 hover:bg-white'
+                  ? 'bg-white border-[#0B5D4B] text-zinc-900 shadow-xs ring-1 ring-[#0B5D4B]'
+                  : 'bg-white/60 border-emerald-200 text-zinc-700 hover:bg-white'
               }`}
             >
               <div className="flex items-center justify-between font-bold">
                 <span>2. BALANCED HYBRID</span>
-                {aiHealth?.routingMode === 'BALANCED' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                {aiHealth?.routingMode === 'BALANCED' && <Check className="w-3.5 h-3.5 text-[#0B5D4B]" />}
               </div>
               <p className="text-[10px] text-zinc-500 mt-1 leading-snug">
                 Dispatches high-reasoning tasks across Gemini & Free fleet dynamically based on latency.
@@ -841,13 +841,13 @@ export const SettingsView: React.FC = () => {
               disabled={updatingMode}
               className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
                 aiHealth?.routingMode === 'CUSTOM'
-                  ? 'bg-white border-indigo-600 text-zinc-900 shadow-xs ring-1 ring-indigo-600'
-                  : 'bg-white/60 border-indigo-200 text-zinc-700 hover:bg-white'
+                  ? 'bg-white border-[#0B5D4B] text-zinc-900 shadow-xs ring-1 ring-[#0B5D4B]'
+                  : 'bg-white/60 border-emerald-200 text-zinc-700 hover:bg-white'
               }`}
             >
               <div className="flex items-center justify-between font-bold">
                 <span>3. EXPLICIT PROVIDER</span>
-                {aiHealth?.routingMode === 'CUSTOM' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                {aiHealth?.routingMode === 'CUSTOM' && <Check className="w-3.5 h-3.5 text-[#0B5D4B]" />}
               </div>
               <p className="text-[10px] text-zinc-500 mt-1 leading-snug">
                 Enables manual model pinning for specific enterprise research suites.
@@ -897,7 +897,7 @@ export const SettingsView: React.FC = () => {
                           m.reasoningLevel === 'HIGH'
                             ? 'bg-purple-100 text-purple-800'
                             : m.reasoningLevel === 'MEDIUM'
-                            ? 'bg-blue-100 text-blue-800'
+                            ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-zinc-100 text-zinc-700'
                         }`}>
                           {m.reasoningLevel}
@@ -927,7 +927,7 @@ export const SettingsView: React.FC = () => {
                       <td className="py-2.5 px-3 text-right">
                         <button
                           onClick={() => handleResetHealth(m.id)}
-                          className="text-[11px] text-indigo-600 hover:text-indigo-900 font-semibold cursor-pointer"
+                          className="text-[11px] text-[#0B5D4B] hover:text-emerald-900 font-semibold cursor-pointer"
                         >
                           Reset
                         </button>
@@ -973,7 +973,7 @@ export const SettingsView: React.FC = () => {
                     setSimulatedFailure(val);
                     if (testModeEnabled) handleToggleTestMode(true, val);
                   }}
-                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-[#0B5D4B] cursor-pointer"
                 >
                   <option value="RATE_LIMIT">HTTP 429 Rate Limit</option>
                   <option value="TIMEOUT">Socket Timeout (&gt;25s)</option>
@@ -1032,7 +1032,7 @@ export const SettingsView: React.FC = () => {
         {aiHealth?.recentRuns && aiHealth.recentRuns.length > 0 && (
           <div className="space-y-2 border-t border-zinc-100 pt-4">
             <h4 className="text-xs font-bold text-zinc-900 uppercase tracking-wider flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-indigo-600" />
+              <Activity className="w-3.5 h-3.5 text-[#0B5D4B]" />
               <span>Recent AI Execution Telemetry ({aiHealth.recentRuns.length} recorded)</span>
             </h4>
 
@@ -1055,7 +1055,7 @@ export const SettingsView: React.FC = () => {
                       <td className="py-2 px-3 font-semibold text-zinc-900">
                         {r.taskType}
                       </td>
-                      <td className="py-2 px-3 uppercase text-[11px] font-mono font-bold text-indigo-600">
+                      <td className="py-2 px-3 uppercase text-[11px] font-mono font-bold text-[#0B5D4B]">
                         {r.provider}
                       </td>
                       <td className="py-2 px-3 font-mono text-[11px] text-zinc-800">
@@ -1079,7 +1079,7 @@ export const SettingsView: React.FC = () => {
                             ? 'bg-emerald-100 text-emerald-800'
                             : r.status === 'FALLBACK_SUCCESS'
                             ? 'bg-amber-100 text-amber-800'
-                            : 'bg-blue-100 text-blue-800'
+                            : 'bg-emerald-100 text-emerald-800'
                         }`}>
                           {r.status}
                         </span>
@@ -1102,7 +1102,7 @@ export const SettingsView: React.FC = () => {
       {/* Baseline Comparison Card (Manual vs ResearchFlow AI) */}
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-xs space-y-4">
         <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-          <TrendingUp className="w-4 h-4 text-indigo-600" />
+          <TrendingUp className="w-4 h-4 text-[#0B5D4B]" />
           <span>Operational Baseline Comparison (Before vs. After)</span>
         </h3>
 
@@ -1164,7 +1164,7 @@ export const SettingsView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-100">
           <div>
             <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-indigo-600" />
+              <Layers className="w-4 h-4 text-[#0B5D4B]" />
               <span>System Topology & Architectural Invariants</span>
             </h3>
             <p className="text-xs text-zinc-500 mt-0.5">
@@ -1173,7 +1173,7 @@ export const SettingsView: React.FC = () => {
           </div>
           <button
             onClick={() => setActiveView('architecture')}
-            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors shadow-2xs flex items-center gap-1.5 shrink-0"
+            className="px-3.5 py-1.5 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-bold transition-colors shadow-2xs flex items-center gap-1.5 shrink-0"
           >
             <span>Explore Full Architecture</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -1209,7 +1209,7 @@ export const SettingsView: React.FC = () => {
             },
           ].map((d) => (
             <div key={d.phase} className="p-3.5 bg-zinc-50 rounded-xl border border-zinc-200 space-y-1">
-              <span className="font-bold text-indigo-600 uppercase text-[10px] tracking-wider block font-mono">
+              <span className="font-bold text-[#0B5D4B] uppercase text-[10px] tracking-wider block font-mono">
                 {d.phase}
               </span>
               <p className="font-bold text-zinc-900">{d.title}</p>
@@ -1223,7 +1223,7 @@ export const SettingsView: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
         <div className="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <Cpu className="w-4 h-4 text-indigo-600" />
+            <Cpu className="w-4 h-4 text-[#0B5D4B]" />
             <span>AI Model & Safety Configuration</span>
           </h4>
           <div className="space-y-2 text-zinc-700">
@@ -1241,14 +1241,14 @@ export const SettingsView: React.FC = () => {
             </div>
             <div className="flex justify-between py-1">
               <span className="font-medium text-zinc-500">Prompt Injection Shield</span>
-              <span className="font-mono font-semibold text-indigo-600">XML Isolation & Keyword Scrubbing</span>
+              <span className="font-mono font-semibold text-[#0B5D4B]">XML Isolation & Keyword Scrubbing</span>
             </div>
           </div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-            <Building2 className="w-4 h-4 text-indigo-600" />
+            <Building2 className="w-4 h-4 text-[#0B5D4B]" />
             <span>Active Workspace Context</span>
           </h4>
           <div className="space-y-2 text-zinc-700">

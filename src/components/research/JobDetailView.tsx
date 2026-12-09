@@ -251,7 +251,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
         <div className="flex items-center justify-center gap-3 pt-2">
           <button
             onClick={() => loadJob(0)}
-            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+            className="px-3 py-1.5 rounded-lg bg-[#0B5D4B] text-white text-xs font-semibold hover:bg-[#084739]"
           >
             Retry
           </button>
@@ -272,7 +272,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
   if (!jobData) {
     return (
       <div className="p-8 text-center text-zinc-500">
-        <div className="animate-spin w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full mx-auto mb-3" />
+        <div className="animate-spin w-8 h-8 border-3 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-3" />
         <p className="text-xs">Loading research job telemetry...</p>
       </div>
     );
@@ -449,8 +449,8 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
             {isRunning ? (
               <>
-                <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 border border-indigo-200 rounded-lg text-xs font-semibold text-indigo-700 animate-pulse">
-                  <div className="w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
+                <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-[#0B5D4B] animate-pulse">
+                  <div className="w-2 h-2 rounded-full bg-[#0B5D4B] animate-ping" />
                   <span>Running Pipeline ({job.progressPercent}%)</span>
                 </div>
                 {job.isStalled && (
@@ -487,7 +487,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                 <button
                   id="btn-resume-job"
                   onClick={handleResumeJob}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-2xs transition-colors"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#0B5D4B] hover:bg-[#084739] rounded-lg shadow-2xs transition-colors"
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>{job.status === 'paused' ? 'Resume Pipeline' : 'Retry Incomplete Stages'}</span>
@@ -519,13 +519,13 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                 setShareTargetSection('FULL_RESEARCH');
                 setIsShareModalOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50/90 hover:bg-indigo-100/90 rounded-lg border border-indigo-200 transition-colors shadow-2xs"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#0B5D4B] bg-emerald-50/90 hover:bg-emerald-100/90 rounded-lg border border-emerald-200 transition-colors shadow-2xs"
               title="Share research dossier or assign team review"
             >
-              <Share2 className="w-3.5 h-3.5 text-indigo-600" />
+              <Share2 className="w-3.5 h-3.5 text-[#0B5D4B]" />
               <span>Share & Review</span>
               {((jobData?.shareLinks?.length || 0) + (jobData?.reviewAssignments?.length || 0)) > 0 && (
-                <span className="w-4 h-4 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center font-bold">
+                <span className="w-4 h-4 rounded-full bg-[#0B5D4B] text-white text-[10px] flex items-center justify-center font-bold">
                   {(jobData?.shareLinks?.length || 0) + (jobData?.reviewAssignments?.length || 0)}
                 </span>
               )}
@@ -569,14 +569,14 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           <div className="pt-4">
             <div className="flex items-center justify-between text-xs text-zinc-600 mb-1.5 font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-indigo-600" />
+                <span className="w-2 h-2 rounded-full bg-[#0B5D4B]" />
                 {job.currentStepMessage}
               </span>
               <span className="font-mono font-semibold">{job.progressPercent}%</span>
             </div>
             <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
               <div
-                className="h-full bg-indigo-600 transition-all duration-300 rounded-full"
+                className="h-full bg-[#0B5D4B] transition-all duration-300 rounded-full"
                 style={{ width: `${job.progressPercent}%` }}
               />
             </div>
@@ -593,7 +593,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           </div>
           <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
             <span className="text-[11px] text-zinc-500 font-medium">Extracted Evidence</span>
-            <p className="text-lg font-bold text-indigo-600 mt-0.5">{evidence.length}</p>
+            <p className="text-lg font-bold text-[#0B5D4B] mt-0.5">{evidence.length}</p>
           </div>
           <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
             <span className="text-[11px] text-zinc-500 font-medium">Competitor Conflicts</span>
@@ -615,7 +615,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           <div className="mt-4 pt-4 border-t border-zinc-100 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-zinc-900 flex items-center gap-1.5">
-                <Share2 className="w-3.5 h-3.5 text-indigo-600" />
+                <Share2 className="w-3.5 h-3.5 text-[#0B5D4B]" />
                 <span>Team Collaboration & Active Reviews</span>
               </span>
               <button
@@ -623,7 +623,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                   setShareTargetNote(undefined);
                   setIsShareModalOpen(true);
                 }}
-                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 transition-colors flex items-center gap-1"
+                className="text-[11px] font-bold text-[#0B5D4B] hover:text-[#0B5D4B] transition-colors flex items-center gap-1"
               >
                 <span>Manage Shares & Reviewers</span>
                 <ArrowRight className="w-3 h-3" />
@@ -634,7 +634,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
               {jobData.reviewAssignments?.map((rev) => (
                 <div
                   key={rev.id}
-                  className="bg-indigo-50/50 border border-indigo-200/70 rounded-xl p-2.5 flex items-center justify-between gap-3 text-xs"
+                  className="bg-emerald-50/50 border border-emerald-200/70 rounded-xl p-2.5 flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <UserAvatar
@@ -661,7 +661,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                           : rev.status === 'CHANGES_REQUESTED'
                           ? 'bg-amber-50 text-amber-700 border-amber-200'
                           : rev.status === 'IN_REVIEW'
-                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          ? 'bg-emerald-50 text-[#0B5D4B] border-emerald-200'
                           : 'bg-zinc-100 text-zinc-700 border-zinc-200'
                       }`}
                     >
@@ -680,7 +680,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 font-bold text-zinc-900 text-xs truncate">
-                        <Globe className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <Globe className="w-3.5 h-3.5 text-[#0B5D4B] shrink-0" />
                         <span className="truncate">{sl.title}</span>
                       </div>
                       <div className="text-[10px] text-zinc-500 mt-0.5">
@@ -702,7 +702,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                       </button>
                       <button
                         onClick={() => setPreviewShareToken(sl.token)}
-                        className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold rounded border border-indigo-200 text-[10px] transition-colors flex items-center gap-1"
+                        className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#0B5D4B] font-semibold rounded border border-emerald-200 text-[10px] transition-colors flex items-center gap-1"
                         title="Preview Live View"
                       >
                         <Eye className="w-3 h-3" />
@@ -820,16 +820,16 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
               onClick={() => setActiveTab(tab.id as any)}
               className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
                 isActive
-                  ? 'border-indigo-600 text-indigo-600 bg-indigo-50/30'
+                  ? 'border-[#0B5D4B] text-[#0B5D4B] bg-emerald-50/30'
                   : 'border-transparent text-zinc-600 hover:text-zinc-900 hover:border-zinc-300'
               }`}
             >
-              <TabIcon className={`w-3.5 h-3.5 ${isActive ? 'text-indigo-600' : 'text-zinc-400'}`} />
+              <TabIcon className={`w-3.5 h-3.5 ${isActive ? 'text-[#0B5D4B]' : 'text-zinc-400'}`} />
               <span>{tab.label}</span>
               {tab.count !== undefined && (
                 <span
                   className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
-                    isActive ? 'bg-indigo-100 text-indigo-700' : 'bg-zinc-100 text-zinc-600'
+                    isActive ? 'bg-emerald-100 text-[#0B5D4B]' : 'bg-zinc-100 text-zinc-600'
                   }`}
                 >
                   {tab.count}
@@ -846,7 +846,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           <div className="bg-white rounded-2xl border border-zinc-200 p-6">
             <h3 className="text-sm font-bold text-zinc-900 mb-4 flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-indigo-600" />
+                <Layers className="w-4 h-4 text-[#0B5D4B]" />
                 <span>Checkpointed Multi-Stage Execution Lifecycle</span>
               </span>
               {job.durationMs && (
@@ -899,7 +899,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                     key={stage.key}
                     className={`p-3.5 rounded-xl border flex items-start gap-3 transition-all ${
                       isRunningStage
-                        ? 'border-indigo-500 bg-indigo-50/40 shadow-xs'
+                        ? 'border-[#0B5D4B] bg-emerald-50/40 shadow-xs'
                         : isFailed
                         ? 'border-rose-300 bg-rose-50/40'
                         : isDone || isPartial
@@ -915,7 +915,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                       ) : isFailed ? (
                         <XCircle className="w-4 h-4 text-rose-600" />
                       ) : isRunningStage ? (
-                        <div className="w-4 h-4 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin" />
+                        <div className="w-4 h-4 rounded-full border-2 border-[#0B5D4B] border-t-transparent animate-spin" />
                       ) : (
                         <div className="w-4 h-4 rounded-full border border-zinc-300" />
                       )}
@@ -935,7 +935,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                             </span>
                           )}
                           {isRunningStage && (
-                            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">
+                            <span className="text-[10px] font-bold text-[#0B5D4B] bg-emerald-100 px-2 py-0.5 rounded">
                               RUNNING
                             </span>
                           )}
@@ -982,7 +982,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                         </span>
                       )}
                       {src.isCompetitor && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.2 bg-indigo-50 text-indigo-700 rounded border border-indigo-200">
+                        <span className="text-[10px] font-semibold px-1.5 py-0.2 bg-emerald-50 text-[#0B5D4B] rounded border border-emerald-200">
                           Competitor
                         </span>
                       )}
@@ -991,7 +991,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-indigo-600 hover:underline flex items-center gap-1 mt-1 font-mono"
+                      className="text-xs text-[#0B5D4B] hover:underline flex items-center gap-1 mt-1 font-mono"
                     >
                       <span>{src.url}</span>
                       <ExternalLink className="w-3 h-3" />
@@ -1038,7 +1038,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                 value={searchEvidence}
                 onChange={e => setSearchEvidence(e.target.value)}
                 placeholder="Search claims, snippets, or sources..."
-                className="text-xs p-1.5 border border-zinc-200 rounded-lg w-full sm:w-64 outline-none focus:ring-1 focus:ring-indigo-500"
+                className="text-xs p-1.5 border border-zinc-200 rounded-lg w-full sm:w-64 outline-none focus:ring-1 focus:ring-[#0B5D4B]"
               />
             </div>
 
@@ -1048,7 +1048,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                 onClick={() => setSelectedCategory('ALL')}
                 className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors ${
                   selectedCategory === 'ALL'
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-[#0B5D4B] text-white'
                     : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
                 }`}
               >
@@ -1063,7 +1063,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                     onClick={() => setSelectedCategory(cat)}
                     className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors whitespace-nowrap ${
                       selectedCategory === cat
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-[#0B5D4B] text-white'
                         : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
                     }`}
                   >
@@ -1124,13 +1124,13 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             {/* Audience Signals */}
             <div className="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
-                <BrainCircuit className="w-4 h-4 text-indigo-600" />
+                <BrainCircuit className="w-4 h-4 text-[#0B5D4B]" />
                 <span>Audience Signals</span>
               </h4>
               <ul className="space-y-2 text-xs text-zinc-700">
                 {intelligence.audienceSignals.map((sig, idx) => (
                   <li key={idx} className="flex items-start gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 mt-1.5 shrink-0" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0" />
                     <span>{sig}</span>
                   </li>
                 ))}
@@ -1198,7 +1198,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base font-bold text-zinc-900">Evidence-Backed Campaign Brief</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded uppercase">
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] border border-emerald-200 rounded uppercase">
                   {campaignBrief.status}
                 </span>
                 <ConfidenceBadge level={campaignBrief.confidence} />
@@ -1208,9 +1208,9 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
 
             <button
               onClick={() => openShareForNote(`Campaign Angle: ${campaignBrief.campaignAngle}. Primary Message: ${campaignBrief.primaryMessage}`, 'CAMPAIGN_BRIEF')}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors shrink-0"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shrink-0"
             >
-              <Share2 className="w-3.5 h-3.5 text-indigo-600" />
+              <Share2 className="w-3.5 h-3.5 text-[#0B5D4B]" />
               <span>Assign Brief Review</span>
             </button>
           </div>
@@ -1242,7 +1242,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           {/* Evidence Citations Table */}
           <div className="space-y-2">
             <span className="font-bold text-zinc-700 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-indigo-600" />
+              <ShieldCheck className="w-4 h-4 text-[#0B5D4B]" />
               <span>Evidence Provenance Citations ({campaignBrief.evidenceReferences.length})</span>
             </span>
             <div className="border border-zinc-200 rounded-xl overflow-hidden">
@@ -1266,7 +1266,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                           href={ref.sourceUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-mono text-[11px]"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-mono text-[11px]"
                         >
                           <span>Open</span>
                           <ExternalLink className="w-3 h-3" />
@@ -1320,12 +1320,12 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                   <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-100">
                     <div className="flex items-center gap-2.5">
                       {isLinkedin && (
-                        <div className="p-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200">
+                        <div className="p-2 rounded-xl bg-emerald-50 text-[#0B5D4B] border border-emerald-200">
                           <Linkedin className="w-4 h-4" />
                         </div>
                       )}
                       {isEmail && (
-                        <div className="p-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <div className="p-2 rounded-xl bg-emerald-50 text-[#0B5D4B] border border-emerald-200">
                           <Mail className="w-4 h-4" />
                         </div>
                       )}
@@ -1369,7 +1369,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                       {/* Author Header */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
+                          <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0B5D4B] to-violet-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
                             {(job?.businessName || 'Business').slice(0, 2).toUpperCase()}
                           </div>
                           <div>
@@ -1380,7 +1380,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                             <p className="text-[11px] text-zinc-500">Market Intelligence & Strategy • Just now • 🌐</p>
                           </div>
                         </div>
-                        <button className="text-indigo-600 font-bold text-xs hover:bg-indigo-50 px-2.5 py-1 rounded-full">
+                        <button className="text-[#0B5D4B] font-bold text-xs hover:bg-emerald-50 px-2.5 py-1 rounded-full">
                           + Follow
                         </button>
                       </div>
@@ -1396,8 +1396,8 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                       </div>
 
                       {/* CTA */}
-                      <div className="font-bold text-indigo-700 pt-2 border-t border-zinc-100 flex items-center gap-1.5">
-                        <ArrowRight className="w-3.5 h-3.5 text-indigo-600" />
+                      <div className="font-bold text-[#0B5D4B] pt-2 border-t border-zinc-100 flex items-center gap-1.5">
+                        <ArrowRight className="w-3.5 h-3.5 text-[#0B5D4B]" />
                         <span>{(asset.content as any).cta}</span>
                       </div>
 
@@ -1458,7 +1458,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
 
                         {/* Call to action button */}
                         <div className="pt-2">
-                          <div className="inline-block px-5 py-2.5 bg-indigo-600 text-white font-bold rounded-xl shadow-xs text-xs">
+                          <div className="inline-block px-5 py-2.5 bg-[#0B5D4B] text-white font-bold rounded-xl shadow-xs text-xs">
                             {(asset.content as any).cta}
                           </div>
                         </div>
@@ -1493,7 +1493,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div className="bg-white p-3 rounded-xl border border-zinc-200 space-y-1">
                             <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block flex items-center gap-1">
-                              <Key className="w-3 h-3 text-indigo-600" />
+                              <Key className="w-3 h-3 text-[#0B5D4B]" />
                               <span>Primary Target Keyword</span>
                             </span>
                             <span className="font-bold text-zinc-900 text-sm block">
@@ -1531,13 +1531,13 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                         {/* Outline Steps */}
                         <div>
                           <span className="text-zinc-700 font-bold block text-[11px] mb-2 uppercase tracking-wider flex items-center gap-1.5">
-                            <ListOrdered className="w-3.5 h-3.5 text-indigo-600" />
+                            <ListOrdered className="w-3.5 h-3.5 text-[#0B5D4B]" />
                             <span>Pillar Article Blueprint Outline</span>
                           </span>
                           <div className="space-y-2">
                             {((asset.content as any).outline || []).map((sec: string, i: number) => (
                               <div key={i} className="p-3 bg-white rounded-xl border border-zinc-200 flex items-start gap-2.5 text-zinc-800 font-medium">
-                                <span className="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                <span className="w-5 h-5 rounded-full bg-emerald-100 text-[#0B5D4B] font-bold text-[10px] flex items-center justify-center shrink-0">
                                   {i + 1}
                                 </span>
                                 <span>{sec}</span>
@@ -1600,7 +1600,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                 <button
                   id="btn-regenerate-job-tasks"
                   onClick={handleRegenerateTasks}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Generate / Refresh Tasks</span>
@@ -1654,7 +1654,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                               {task.category}
                             </span>
                             {task.suggestedOwner && (
-                              <span className="text-[10px] font-medium px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-200">
+                              <span className="text-[10px] font-medium px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] rounded border border-emerald-200">
                                 {task.suggestedOwner}
                               </span>
                             )}

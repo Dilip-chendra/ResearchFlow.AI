@@ -242,7 +242,7 @@ export const IntelligenceFlowDemo: React.FC<{
                   className={cn(
                     'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all duration-150 ease-out cursor-pointer active:scale-[0.97]',
                     isSelected
-                      ? 'bg-[#1D4ED8] text-white shadow-sm'
+                      ? 'bg-[#0B5D4B] text-white shadow-sm'
                       : isPassed
                       ? 'bg-white/10 text-slate-200 hover:bg-white/15'
                       : 'bg-white/5 text-slate-400 hover:text-slate-200 hover:bg-white/10'
@@ -267,7 +267,7 @@ export const IntelligenceFlowDemo: React.FC<{
         <div className="lg:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#1D4ED8]/20 border border-[#1D4ED8]/40 text-[#93C5FD] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-[#0B5D4B]/20 border border-[#0B5D4B]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
                 <Icon className="w-4 h-4" />
               </div>
               <div>
@@ -282,7 +282,7 @@ export const IntelligenceFlowDemo: React.FC<{
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                   : stage.verificationBadge.tone === 'warning'
                   ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                  : 'bg-blue-500/15 text-blue-300 border-blue-500/30'
+                  : 'bg-emerald-600/15 text-emerald-300 border-[#0B5D4B]/30'
               )}
             >
               {stage.verificationBadge.tone === 'warning' ? (
@@ -300,7 +300,7 @@ export const IntelligenceFlowDemo: React.FC<{
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
             <span className="inline-flex items-center gap-1.5 font-mono text-slate-300">
-              <ExternalLink className="w-3.5 h-3.5 text-[#93C5FD]" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#6EE7B7]" />
               {stage.originLabel}
             </span>
             <span className="tabular-nums">{stage.originDate}</span>
@@ -334,13 +334,13 @@ export const IntelligenceFlowDemo: React.FC<{
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Recommended Next Step
             </div>
-            <p className="text-xs text-[#93C5FD] font-medium leading-relaxed">{stage.recommendedAction}</p>
+            <p className="text-xs text-[#6EE7B7] font-medium leading-relaxed">{stage.recommendedAction}</p>
           </div>
           <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setSelectedIdx((selectedIdx + 1) % SAMPLE_FLOW_STAGES.length)}
-              className="text-xs font-semibold text-white hover:text-[#93C5FD] inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-white hover:text-[#6EE7B7] inline-flex items-center gap-1 cursor-pointer"
             >
               <span>Next in flow</span>
               <ArrowRight className="w-3.5 h-3.5" />

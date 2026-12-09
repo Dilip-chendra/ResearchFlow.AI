@@ -23,12 +23,12 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-    primary: 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white border border-transparent shadow-2xs',
-    secondary: 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] border border-[#E2E8F0]',
-    outline: 'bg-white hover:bg-[#F8FAFC] text-[#0F172A] border border-[#CBD5E1]',
-    ghost: 'bg-transparent hover:bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A] border border-transparent',
+    primary: 'bg-[#0B5D4B] hover:bg-[#084739] text-white border border-transparent shadow-2xs',
+    secondary: 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#111210] border border-[#E2E8F0]',
+    outline: 'bg-white hover:bg-[#F6F4EF] text-[#111210] border border-[#CBD5E1]',
+    ghost: 'bg-transparent hover:bg-[#F1F5F9] text-[#475569] hover:text-[#111210] border border-transparent',
     danger: 'bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] border border-[#FECACA]',
-    obsidian: 'bg-[#0A0B0F] hover:bg-[#12141C] text-white border border-[#1E293B]',
+    obsidian: 'bg-[#111210] hover:bg-[#1E201D] text-white border border-[#27272A]',
   };
 
   const sizes: Record<NonNullable<ButtonProps['size']>, string> = {

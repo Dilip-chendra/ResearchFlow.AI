@@ -120,14 +120,14 @@ export const Sidebar: React.FC = () => {
                   mobile ? 'min-h-[44px] py-2.5' : 'py-2'
                 } ${
                   isActive
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8] font-semibold'
-                    : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+                    ? 'bg-[#0B5D4B]/10 text-[#0B5D4B] font-semibold'
+                    : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#111210]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      isActive ? 'text-[#1D4ED8]' : 'text-[#64748B]'
+                      isActive ? 'text-[#0B5D4B]' : 'text-[#64748B]'
                     }`}
                   />
                   <span className="truncate">{item.label}</span>
@@ -158,7 +158,7 @@ export const Sidebar: React.FC = () => {
             className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[#475569] hover:text-[#0F172A] hover:bg-white border border-transparent hover:border-[#E2E8F0] transition-colors cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Layers className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <Layers className="w-3.5 h-3.5 text-[#0B5D4B]" />
               System Architecture
             </span>
             <span className="w-2 h-2 rounded-full bg-[#059669]" title="Operational" />
@@ -176,7 +176,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="relative w-4/5 max-w-xs bg-white h-full shadow-2xl flex flex-col justify-between z-10 border-r border-[#E2E8F0]">
             <div className="p-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <BrandLogo size="xs" variant="light" />
+              <BrandLogo size="xs" variant="editorial" />
               <button
                 type="button"
                 onClick={() => setIsMobileNavOpen(false)}
@@ -194,7 +194,7 @@ export const Sidebar: React.FC = () => {
                   setIsNewResearchModalOpen(true);
                   setIsMobileNavOpen(false);
                 }}
-                className="w-full py-2.5 px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer"
+                className="w-full py-2.5 px-3 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>New Research Run</span>

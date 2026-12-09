@@ -88,7 +88,7 @@ export const EvaluationView: React.FC = () => {
   if (loading) {
     return (
       <div className="p-12 text-center text-zinc-500 text-xs">
-        <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-2" />
+        <div className="animate-spin w-6 h-6 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-2" />
         <span>Loading evaluation benchmark...</span>
       </div>
     );
@@ -100,7 +100,7 @@ export const EvaluationView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-bold tracking-wider px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded uppercase">
+            <span className="text-[10px] font-bold tracking-wider px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] border border-emerald-200 rounded uppercase">
               Rigorous Evaluation Suite
             </span>
             <span className="text-xs text-zinc-500 font-mono">12 Pre-Engineered Test Cases</span>
@@ -140,7 +140,7 @@ export const EvaluationView: React.FC = () => {
             id="btn-run-eval-all"
             onClick={handleRunAll}
             disabled={running}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
           >
             {running ? (
               <>
@@ -218,7 +218,7 @@ export const EvaluationView: React.FC = () => {
       {/* Test Cases List */}
       <div className="space-y-3">
         <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-          <Layers className="w-4 h-4 text-indigo-600" />
+          <Layers className="w-4 h-4 text-[#0B5D4B]" />
           <span>All 12 Test Cases</span>
         </h3>
 
@@ -284,7 +284,7 @@ export const EvaluationView: React.FC = () => {
                         <span className="animate-spin">...</span>
                       ) : (
                         <>
-                          <Play className="w-3 h-3 fill-current text-indigo-600" />
+                          <Play className="w-3 h-3 fill-current text-[#0B5D4B]" />
                           <span>Run</span>
                         </>
                       )}
@@ -306,7 +306,7 @@ export const EvaluationView: React.FC = () => {
                         </span>
                         <p className="font-semibold text-zinc-900">{tc.input.businessName}</p>
                         <p className="text-zinc-600 text-[11px] mt-0.5">{tc.input.campaignObjective}</p>
-                        <div className="mt-1 font-mono text-[10px] text-indigo-600">
+                        <div className="mt-1 font-mono text-[10px] text-[#0B5D4B]">
                           {tc.input.competitorUrls.join(', ')}
                         </div>
                       </div>

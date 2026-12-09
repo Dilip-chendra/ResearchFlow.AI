@@ -140,7 +140,7 @@ export const BattlecardBuilder: React.FC<Props> = ({ job, onClose }) => {
           <button
             onClick={handleExportPDF}
             disabled={!battlecard || loading}
-            className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors"
+            className="flex items-center gap-1.5 px-3 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export Battlecard PDF</span>
@@ -212,24 +212,24 @@ export const BattlecardBuilder: React.FC<Props> = ({ job, onClose }) => {
           </div>
 
           {/* Kill-Shot Questions */}
-          <div className="p-5 bg-indigo-50/50 rounded-2xl border border-indigo-200 space-y-3 text-xs">
+          <div className="p-5 bg-emerald-50/50 rounded-2xl border border-emerald-200 space-y-3 text-xs">
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-indigo-950 flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-indigo-600" />
+              <h4 className="font-bold text-emerald-950 flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-[#0B5D4B]" />
                 <span>"Kill-Shot" Discovery Questions (Ask the Buyer)</span>
               </h4>
-              <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded">
+              <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
                 High-Conversion Talk Tracks
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {battlecard.killShotQuestions.map((q, idx) => (
-                <div key={idx} className="p-3.5 bg-white rounded-xl border border-indigo-100 space-y-2 flex flex-col justify-between">
+                <div key={idx} className="p-3.5 bg-white rounded-xl border border-emerald-100 space-y-2 flex flex-col justify-between">
                   <p className="font-medium text-zinc-800 italic">{q}</p>
                   <button
                     onClick={() => handleCopySection(`q_${idx}`, q)}
-                    className="self-end text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 pt-1"
+                    className="self-end text-[11px] font-semibold text-[#0B5D4B] hover:text-[#084739] flex items-center gap-1 pt-1"
                   >
                     {copiedKey === `q_${idx}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
                     <span>Copy Question</span>

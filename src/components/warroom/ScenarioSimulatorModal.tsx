@@ -219,15 +219,15 @@ export const ScenarioSimulatorModal: React.FC<ScenarioSimulatorModalProps> = ({
                 </div>
 
                 {/* First-Order Effects */}
-                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2 min-w-0 overflow-hidden">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-blue-900 flex items-center gap-1.5 truncate">
-                    <ArrowRight className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2 min-w-0 overflow-hidden">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5 truncate">
+                    <ArrowRight className="w-3.5 h-3.5 text-[#0B5D4B] shrink-0" />
                     First-Order Immediate Effects (0–30 Days)
                   </h4>
                   <ul className="space-y-1.5">
                     {activeSimulation.firstOrderEffects.map((effect, idx) => (
-                      <li key={idx} className="text-xs text-blue-950 flex items-start gap-2 min-w-0">
-                        <span className="text-blue-500 font-bold shrink-0">•</span>
+                      <li key={idx} className="text-xs text-emerald-950 flex items-start gap-2 min-w-0">
+                        <span className="text-emerald-600 font-bold shrink-0">•</span>
                         <span className="break-words">{effect}</span>
                       </li>
                     ))}

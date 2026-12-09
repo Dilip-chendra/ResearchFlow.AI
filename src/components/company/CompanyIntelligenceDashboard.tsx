@@ -156,7 +156,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center p-20 space-y-4">
-        <RotateCw className="w-8 h-8 text-indigo-600 animate-spin" />
+        <RotateCw className="w-8 h-8 text-[#0B5D4B] animate-spin" />
         <p className="text-xs font-semibold text-zinc-500 uppercase tracking-wider font-mono">
           Loading Verified Company Knowledge...
         </p>
@@ -188,7 +188,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
       <div className="bg-white rounded-2xl border border-zinc-200/80 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-emerald-50 text-[#0B5D4B] border border-emerald-200/60">
               Company Intelligence
             </span>
             {profile?.stage && (
@@ -221,7 +221,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                 href={profile.website}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs text-zinc-400 hover:text-indigo-600 flex items-center gap-1 font-mono"
+                className="text-xs text-zinc-400 hover:text-[#0B5D4B] flex items-center gap-1 font-mono"
               >
                 <span>{profile.website.replace(/^https?:\/\//, '')}</span>
                 <ExternalLink className="w-3 h-3 shrink-0" />
@@ -254,7 +254,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           <button
             onClick={handleTriggerCrawl}
             disabled={isCrawling}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
           >
             {isCrawling ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             <span>{isCrawling ? 'Crawling...' : (latestCrawl ? 'Deep Re-Crawl' : 'Run Website Crawl')}</span>
@@ -268,7 +268,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
         <div className="bg-white p-5 rounded-2xl border border-zinc-200/80 shadow-xs space-y-2">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-[11px] font-semibold uppercase tracking-wider">Profile Completeness</span>
-            <Building2 className="w-4 h-4 text-indigo-600" />
+            <Building2 className="w-4 h-4 text-[#0B5D4B]" />
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold text-zinc-900">
@@ -279,12 +279,12 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             </span>
           </div>
           <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
-            <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${completeness}%` }} />
+            <div className="h-full bg-[#0B5D4B] rounded-full" style={{ width: `${completeness}%` }} />
           </div>
           {profile?.missingFields && profile.missingFields.length > 0 && (
             <button
               onClick={() => setIsWizardMode(true)}
-              className="text-[11px] text-indigo-600 hover:underline font-medium text-left truncate block w-full"
+              className="text-[11px] text-[#0B5D4B] hover:underline font-medium text-left truncate block w-full"
               title={`Missing: ${profile.missingFields.join(', ')}`}
             >
               Missing: {profile.missingFields.slice(0, 2).join(', ')}
@@ -304,7 +304,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
               <p className="text-[11px] text-zinc-500">Connect your website to begin collecting company intelligence.</p>
               <button
                 onClick={() => setIsAddPropOpen(true)}
-                className="text-[11px] font-bold text-indigo-600 hover:underline"
+                className="text-[11px] font-bold text-[#0B5D4B] hover:underline"
               >
                 + Connect website
               </button>
@@ -375,7 +375,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           onClick={() => setActiveTab('8d')}
           className={`px-4 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
             activeTab === '8d'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-800'
           }`}
         >
@@ -385,7 +385,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           onClick={() => setActiveTab('footprint')}
           className={`px-4 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
             activeTab === 'footprint'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-800'
           }`}
         >
@@ -395,7 +395,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           onClick={() => setActiveTab('product')}
           className={`px-4 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
             activeTab === 'product'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-800'
           }`}
         >
@@ -405,7 +405,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           onClick={() => setActiveTab('customer')}
           className={`px-4 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
             activeTab === 'customer'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-800'
           }`}
         >
@@ -415,7 +415,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           onClick={() => setActiveTab('telemetry')}
           className={`px-4 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
             activeTab === 'telemetry'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-800'
           }`}
         >
@@ -425,7 +425,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           onClick={() => setActiveTab('corrections')}
           className={`px-4 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
             activeTab === 'corrections'
-              ? 'border-indigo-600 text-indigo-600'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
               : 'border-transparent text-zinc-500 hover:text-zinc-800'
           }`}
         >
@@ -438,11 +438,11 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
         <div className="space-y-6">
           {/* Change Detection Notice */}
           {businessIntel?.changeSummarySinceLastCrawl && businessIntel.changeSummarySinceLastCrawl.length > 0 && (
-            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 flex items-start gap-3">
-              <Sparkles className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-              <div className="text-xs text-indigo-950 space-y-1">
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 flex items-start gap-3">
+              <Sparkles className="w-4 h-4 text-[#0B5D4B] shrink-0 mt-0.5" />
+              <div className="text-xs text-emerald-950 space-y-1">
                 <div className="font-bold">Automated Change Detection</div>
-                <div className="text-indigo-800 leading-relaxed">
+                <div className="text-emerald-800 leading-relaxed">
                   {businessIntel.changeSummarySinceLastCrawl.join(' ')}
                 </div>
               </div>
@@ -472,7 +472,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                         <span className="text-emerald-700 font-semibold">{fact.confidenceScore}% conf</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-2.5 h-2.5" />
                           <span>Correct</span>
@@ -485,27 +485,27 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             </div>
 
             {/* 2. What Company Says */}
-            <div className="p-4 rounded-2xl bg-blue-50/40 border border-blue-200 flex flex-col justify-between space-y-3">
+            <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200 flex flex-col justify-between space-y-3">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                    <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wider">Company Stated</h3>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D4B]"></span>
+                    <h3 className="text-xs font-bold text-emerald-950 uppercase tracking-wider">Company Stated</h3>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-100/60 px-1.5 py-0.5 rounded">
+                  <span className="text-[10px] font-mono font-bold text-[#0B5D4B] bg-emerald-100/60 px-1.5 py-0.5 rounded">
                     {businessIntel?.whatCompanySaysAboutItself.length || 0}
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-500">Marketing statements, value propositions, and self-reported copy.</p>
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {businessIntel?.whatCompanySaysAboutItself.map((fact) => (
-                    <div key={fact.id} className="p-2.5 rounded-xl bg-white border border-blue-100 text-xs text-zinc-800 space-y-1 shadow-2xs">
+                    <div key={fact.id} className="p-2.5 rounded-xl bg-white border border-emerald-100 text-xs text-zinc-800 space-y-1 shadow-2xs">
                       <div className="leading-snug">"{fact.claim}"</div>
                       <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                        <span className="text-blue-700 font-semibold">Self-Reported</span>
+                        <span className="text-[#0B5D4B] font-semibold">Self-Reported</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-2.5 h-2.5" />
                           <span>Correct</span>
@@ -538,7 +538,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                         <span className="text-purple-700 font-semibold">{fact.confidenceScore}% conf</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-2.5 h-2.5" />
                           <span>Correct</span>
@@ -571,7 +571,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                         <span className="text-amber-700 font-semibold">Analytical Deductions</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-2.5 h-2.5" />
                           <span>Correct</span>
@@ -604,7 +604,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                         <span className="text-rose-700 font-semibold">Low Confidence</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-2.5 h-2.5" />
                           <span>Clarify</span>
@@ -637,7 +637,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                         <span className="text-zinc-600 font-semibold">Missing Gap</span>
                         <button
                           onClick={() => setSelectedFactForCorrection(fact)}
-                          className="text-indigo-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-medium cursor-pointer"
                         >
                           <Edit3 className="w-2.5 h-2.5" />
                           <span>Supply Data</span>
@@ -677,21 +677,21 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             </div>
 
             {/* 8. Needs User Confirmation */}
-            <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-300 flex flex-col justify-between space-y-3">
+            <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-300 flex flex-col justify-between space-y-3">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <HelpCircle className="w-3.5 h-3.5 text-indigo-700" />
-                    <h3 className="text-xs font-bold text-indigo-950 uppercase tracking-wider">Needs Confirmation</h3>
+                    <HelpCircle className="w-3.5 h-3.5 text-[#0B5D4B]" />
+                    <h3 className="text-xs font-bold text-emerald-950 uppercase tracking-wider">Needs Confirmation</h3>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-indigo-800 bg-indigo-200/70 px-1.5 py-0.5 rounded">
+                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-200/70 px-1.5 py-0.5 rounded">
                     {businessIntel?.requiresUserConfirmation.length || 0}
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-500">Strategic decisions that materially impact War Room guidance.</p>
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                   {businessIntel?.requiresUserConfirmation.map((q) => (
-                    <div key={q.id} className="p-2.5 rounded-xl bg-white border border-indigo-200 text-xs text-zinc-800 space-y-2 shadow-2xs">
+                    <div key={q.id} className="p-2.5 rounded-xl bg-white border border-emerald-200 text-xs text-zinc-800 space-y-2 shadow-2xs">
                       <div className="font-semibold text-zinc-900 leading-snug">{q.question}</div>
                       <div className="text-[11px] text-zinc-500 italic">{q.impactOnAnalysis}</div>
                       {q.options && (
@@ -700,7 +700,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                             <button
                               key={oi}
                               onClick={() => handleSaveCorrection(q.id, `Confirmed: ${opt}`)}
-                              className="w-full text-left px-2 py-1 rounded bg-zinc-50 hover:bg-indigo-50 border border-zinc-200 hover:border-indigo-300 text-[11px] text-zinc-700 transition-colors cursor-pointer"
+                              className="w-full text-left px-2 py-1 rounded bg-zinc-50 hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-300 text-[11px] text-zinc-700 transition-colors cursor-pointer"
                             >
                               {opt}
                             </button>
@@ -723,7 +723,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             <h2 className="text-sm font-bold text-zinc-900">Connected Digital Properties ({digitalProps.length})</h2>
             <button
               onClick={() => setIsAddPropOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Property URL</span>
@@ -743,7 +743,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                       href={prop.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] text-zinc-400 hover:text-indigo-600 flex items-center gap-1 font-mono truncate"
+                      className="text-[11px] text-zinc-400 hover:text-[#0B5D4B] flex items-center gap-1 font-mono truncate"
                     >
                       <span className="truncate">{prop.url}</span>
                       <ExternalLink className="w-3 h-3 shrink-0" />
@@ -787,7 +787,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
               <div key={prod.id} className="bg-white p-5 rounded-2xl border border-zinc-200 shadow-xs space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-zinc-900">{prod.name}</h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0B5D4B] border border-emerald-200">
                     {prod.maturity}
                   </span>
                 </div>
@@ -859,7 +859,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             <button
               onClick={handleTriggerCrawl}
               disabled={isCrawling}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#0B5D4B] hover:bg-[#084739] transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
             >
               {isCrawling ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <RotateCw className="w-3.5 h-3.5" />}
               <span>Re-Crawl Footprint</span>

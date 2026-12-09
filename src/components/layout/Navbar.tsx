@@ -152,10 +152,10 @@ export const Navbar: React.FC = () => {
             aria-label="Go to Overview"
           >
             <span className="sm:hidden">
-              <BrandSymbol size={24} variant="light" />
+              <BrandSymbol size={24} variant="editorial" />
             </span>
             <span className="hidden sm:inline-flex">
-              <BrandLogo size="xs" variant="light" />
+              <BrandLogo size="xs" variant="editorial" />
             </span>
           </button>
 
@@ -202,7 +202,7 @@ export const Navbar: React.FC = () => {
                       )}
                     </div>
                     {activeWorkspace?.id === ws.id && (
-                      <Check className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                      <Check className="w-4 h-4 text-[#0B5D4B] shrink-0" />
                     )}
                   </button>
                 ))}
@@ -214,7 +214,7 @@ export const Navbar: React.FC = () => {
                         setIsWsDropdownOpen(false);
                         setIsOnboardingOpen(true);
                       }}
-                      className="w-full text-left px-3 py-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] flex items-center gap-1.5 cursor-pointer"
+                      className="w-full text-left px-3 py-2 text-xs font-semibold text-[#0B5D4B] hover:bg-[#0B5D4B]/10 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>New Workspace</span>
@@ -268,7 +268,7 @@ export const Navbar: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsNewResearchModalOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition-transform active:scale-[0.97] cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-semibold transition-transform active:scale-[0.97] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Research</span>
@@ -289,7 +289,7 @@ export const Navbar: React.FC = () => {
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#1D4ED8]" />
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#0B5D4B]" />
               )}
             </button>
 
@@ -303,7 +303,7 @@ export const Navbar: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleMarkAllRead}
-                      className="text-xs text-[#1D4ED8] hover:underline font-medium flex items-center gap-1 cursor-pointer"
+                      className="text-xs text-[#0B5D4B] hover:underline font-medium flex items-center gap-1 cursor-pointer"
                     >
                       <CheckCheck className="w-3 h-3" />
                       <span>Mark all read</span>
@@ -323,7 +323,7 @@ export const Navbar: React.FC = () => {
                         key={n.id}
                         onClick={() => handleNotificationClick(n)}
                         className={`w-full text-left p-3 text-xs hover:bg-[#F8FAFC] flex items-start gap-2.5 cursor-pointer ${
-                          !n.read ? 'bg-[#EFF6FF]/60' : ''
+                          !n.read ? 'bg-[#0B5D4B]/5' : ''
                         }`}
                       >
                         <div className="mt-0.5 shrink-0">
@@ -332,7 +332,7 @@ export const Navbar: React.FC = () => {
                           ) : n.category === 'SOURCE_HEALTH' ? (
                             <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626]" />
                           ) : (
-                            <Info className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                            <Info className="w-3.5 h-3.5 text-[#0B5D4B]" />
                           )}
                         </div>
                         <div className="flex-1 min-w-0">

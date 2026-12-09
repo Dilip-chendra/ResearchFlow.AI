@@ -236,20 +236,20 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
   return (
     <div className="bg-white rounded-2xl border border-zinc-200 shadow-2xs overflow-hidden">
       {/* Header Banner */}
-      <div className="p-5 bg-linear-to-r from-indigo-900 via-indigo-800 to-zinc-900 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-5 bg-linear-to-r from-[#111210] via-[#084739] to-[#111210] text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 bg-indigo-500/30 rounded-lg border border-indigo-400/30">
-              <Sparkles className="w-4 h-4 text-indigo-300" />
+            <span className="p-1.5 bg-emerald-600/30 rounded-lg border border-emerald-400/30">
+              <Sparkles className="w-4 h-4 text-emerald-300" />
             </span>
             <h3 className="text-sm font-bold tracking-tight">
               Actionable Task Identification Engine
             </h3>
-            <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-500/40 text-indigo-200 border border-indigo-400/30 rounded uppercase tracking-wide">
+            <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-600/40 text-emerald-200 border border-emerald-400/30 rounded uppercase tracking-wide">
               GTM Synthesis Engine
             </span>
           </div>
-          <p className="text-xs text-indigo-200 mt-1 max-w-2xl">
+          <p className="text-xs text-emerald-200 mt-1 max-w-2xl">
             Automatically extracts actionable operational tasks from dictated research notes, market opportunities, and competitor evidence.
           </p>
         </div>
@@ -287,7 +287,7 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
             title="Open global TasksView checklist"
           >
             <span>Open TasksView</span>
-            <ArrowRight className="w-3.5 h-3.5 text-indigo-200" />
+            <ArrowRight className="w-3.5 h-3.5 text-emerald-200" />
           </button>
         </div>
       </div>
@@ -339,10 +339,10 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
                   }
                   onShareNote(customNotes);
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-lg transition-colors shadow-2xs"
+                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-[#0B5D4B] bg-white hover:bg-emerald-50 border border-emerald-200 rounded-lg transition-colors shadow-2xs"
                 title="Assign a teammate to review this note or generate a share link"
               >
-                <Share2 className="w-3.5 h-3.5 text-indigo-600" />
+                <Share2 className="w-3.5 h-3.5 text-[#0B5D4B]" />
                 <span>Share / Assign Review</span>
               </button>
             )}
@@ -351,7 +351,7 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
               id="btn-re-extract-tasks"
               onClick={() => handleExtractTasks()}
               disabled={loading}
-              className="flex items-center gap-1.5 px-3 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1 text-[11px] font-bold text-[#0B5D4B] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
             >
               <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
               <span>{loading ? 'Analyzing...' : 'Identify Tasks from Notes'}</span>
@@ -365,7 +365,7 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
           value={customNotes}
           onChange={(e) => setCustomNotes(e.target.value)}
           placeholder="Type or dictate additional research notes, competitor directives, or feature priorities (e.g. 'Must add a comparison calculator for ATS pricing and follow up on email copy with recruiter pain point')..."
-          className="w-full text-xs p-2.5 bg-white border border-zinc-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none leading-relaxed"
+          className="w-full text-xs p-2.5 bg-white border border-zinc-300 rounded-xl focus:ring-2 focus:ring-[#0B5D4B] focus:border-[#0B5D4B] outline-none leading-relaxed"
         />
       </div>
 
@@ -382,7 +382,7 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
 
         {loading ? (
           <div className="p-8 text-center text-zinc-500 text-xs space-y-2">
-            <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto" />
+            <div className="animate-spin w-6 h-6 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto" />
             <p className="font-semibold text-zinc-800">Analyzing research directives & notes...</p>
             <p className="text-[11px] text-zinc-500">Extracting high-impact operational execution tasks</p>
           </div>
@@ -418,7 +418,7 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
                           {item.category}
                         </span>
                         {item.suggestedFrom && (
-                          <span className="text-[10px] font-medium px-2 py-0.2 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded flex items-center gap-1">
+                          <span className="text-[10px] font-medium px-2 py-0.2 bg-emerald-50 text-[#0B5D4B] border border-emerald-100 rounded flex items-center gap-1">
                             <Tag className="w-2.5 h-2.5" />
                             {item.suggestedFrom}
                           </span>
@@ -466,7 +466,7 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
                       className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                         isSynced
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-default'
-                          : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs active:scale-98'
+                          : 'bg-[#0B5D4B] hover:bg-[#084739] text-white shadow-xs active:scale-98'
                       }`}
                     >
                       {isCreatingThis ? (

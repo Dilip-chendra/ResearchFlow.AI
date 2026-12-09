@@ -220,7 +220,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
   if (loading) {
     return (
       <div className="p-16 text-center text-zinc-500 text-xs">
-        <div className="animate-spin w-7 h-7 border-2 border-indigo-600 border-t-transparent rounded-full mx-auto mb-3" />
+        <div className="animate-spin w-7 h-7 border-2 border-[#0B5D4B] border-t-transparent rounded-full mx-auto mb-3" />
         <span className="font-semibold">Loading Campaign Workspace...</span>
       </div>
     );
@@ -231,7 +231,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
       <div className="p-12 text-center bg-white rounded-2xl border border-zinc-200 space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
         <h3 className="text-sm font-bold text-zinc-900">Campaign Not Found</h3>
-        <button onClick={onBack} className="text-xs font-semibold text-indigo-600 hover:underline">
+        <button onClick={onBack} className="text-xs font-semibold text-[#0B5D4B] hover:underline">
           ← Return to Campaign Hub
         </button>
       </div>
@@ -298,7 +298,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                     : campaign.status === 'REJECTED'
                     ? 'bg-rose-50 text-rose-700 border-rose-200'
                     : campaign.status === 'IN_REVIEW'
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    ? 'bg-emerald-50 text-[#0B5D4B] border-emerald-200'
                     : 'bg-zinc-100 text-zinc-700 border-zinc-200'
                 }`}
               >
@@ -364,11 +364,11 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
               onClick={() => setActiveTab(tab.key as any)}
               className={`flex items-center gap-1.5 px-3.5 py-2.5 whitespace-nowrap border-b-2 transition-all cursor-pointer ${
                 isActive
-                  ? 'border-indigo-600 text-indigo-700 bg-indigo-50/50 rounded-t-lg'
+                  ? 'border-[#0B5D4B] text-[#0B5D4B] bg-emerald-50/50 rounded-t-lg'
                   : 'border-transparent text-zinc-500 hover:text-zinc-800 hover:border-zinc-300'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-indigo-600' : 'text-zinc-400'}`} />
+              <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#0B5D4B]' : 'text-zinc-400'}`} />
               <span>{tab.label}</span>
             </button>
           );
@@ -382,10 +382,10 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
             <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                  <Compass className="w-4 h-4 text-indigo-600" />
+                  <Compass className="w-4 h-4 text-[#0B5D4B]" />
                   <span>Strategic Positioning Statement</span>
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md">
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] rounded-md">
                   CORE THESIS
                 </span>
               </div>
@@ -398,8 +398,8 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                   <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">Business Problem</span>
                   <p className="text-xs text-zinc-800 leading-relaxed">{campaign.coreProblem}</p>
                 </div>
-                <div className="p-4 bg-indigo-50/40 rounded-xl border border-indigo-100 space-y-1">
-                  <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">Primary Strategic Angle</span>
+                <div className="p-4 bg-emerald-50/40 rounded-xl border border-emerald-100 space-y-1">
+                  <span className="text-[11px] font-bold text-[#0B5D4B] uppercase tracking-wider">Primary Strategic Angle</span>
                   <p className="text-xs text-zinc-900 font-semibold leading-relaxed">{campaign.campaignAngle}</p>
                 </div>
               </div>
@@ -433,12 +433,12 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
           <div className="space-y-5">
             <div className="bg-white p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                <ShieldCheck className="w-4 h-4 text-[#0B5D4B]" />
                 <span>Evidence Grounding Score</span>
               </h4>
-              <div className="p-4 bg-indigo-50/50 rounded-xl border border-indigo-100 text-center space-y-1">
-                <div className="text-2xl font-black text-indigo-700">{campaign.confidenceScore || 94}%</div>
-                <div className="text-xs font-bold text-indigo-900 uppercase tracking-wider">{campaign.confidence} CONFIDENCE</div>
+              <div className="p-4 bg-emerald-50/50 rounded-xl border border-emerald-100 text-center space-y-1">
+                <div className="text-2xl font-black text-[#0B5D4B]">{campaign.confidenceScore || 94}%</div>
+                <div className="text-xs font-bold text-emerald-900 uppercase tracking-wider">{campaign.confidence} CONFIDENCE</div>
                 <p className="text-[11px] text-zinc-600 pt-1 leading-snug">
                   {campaign.confidenceExplanation || `Grounded in ${campaign.evidenceReferences?.length || evidence.length} verified competitor evidence claims.`}
                 </p>
@@ -461,14 +461,14 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-bold text-zinc-900 flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-indigo-600" />
+                <UserCheck className="w-5 h-5 text-[#0B5D4B]" />
                 <span>Target Persona Architecture</span>
               </h3>
               <p className="text-xs text-zinc-500 mt-0.5">
                 Audience profile, trigger events, underlying pains, and decision criteria driving this campaign.
               </p>
             </div>
-            <span className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold">
+            <span className="px-3 py-1 bg-emerald-50 text-[#0B5D4B] border border-emerald-200 rounded-lg text-xs font-bold">
               {campaign.targetPersona?.role || campaign.audience}
             </span>
           </div>
@@ -558,7 +558,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 key={angle.id || idx}
                 className={`p-6 rounded-2xl border transition-all flex flex-col justify-between space-y-4 ${
                   angle.isSelected
-                    ? 'bg-indigo-50/30 border-indigo-600 ring-2 ring-indigo-600/20 shadow-sm'
+                    ? 'bg-emerald-50/30 border-[#0B5D4B] ring-2 ring-[#0B5D4B]/20 shadow-sm'
                     : 'bg-white border-zinc-200 shadow-2xs hover:border-zinc-300'
                 }`}
               >
@@ -573,7 +573,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                       </span>
                     )}
                     {angle.isSelected && (
-                      <span className="text-[9px] font-bold px-2 py-0.5 bg-indigo-600 text-white rounded uppercase">
+                      <span className="text-[9px] font-bold px-2 py-0.5 bg-[#0B5D4B] text-white rounded uppercase">
                         ACTIVE ANGLE
                       </span>
                     )}
@@ -613,8 +613,8 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                   disabled={actionLoading || angle.isSelected}
                   className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     angle.isSelected
-                      ? 'bg-indigo-600 text-white cursor-default'
-                      : 'bg-zinc-100 hover:bg-indigo-600 hover:text-white text-zinc-700'
+                      ? 'bg-[#0B5D4B] text-white cursor-default'
+                      : 'bg-zinc-100 hover:bg-[#0B5D4B] hover:text-white text-zinc-700'
                   }`}
                 >
                   {angle.isSelected ? '✓ Active Selected Angle' : 'Use This Angle'}
@@ -630,7 +630,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
         <div className="bg-white p-6 sm:p-8 rounded-2xl border border-zinc-200 shadow-2xs space-y-6">
           <div>
             <h3 className="text-base font-bold text-zinc-900 flex items-center gap-2">
-              <Layers className="w-5 h-5 text-indigo-600" />
+              <Layers className="w-5 h-5 text-[#0B5D4B]" />
               <span>Message Architecture &amp; Proof Pillars</span>
             </h3>
             <p className="text-xs text-zinc-500 mt-1">
@@ -639,8 +639,8 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
           </div>
 
           {/* Core Message Pillar */}
-          <div className="p-5 bg-gradient-to-r from-indigo-50/80 to-blue-50/80 rounded-2xl border border-indigo-100 space-y-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Core Narrative Anchor</span>
+          <div className="p-5 bg-gradient-to-r from-emerald-50/80 to-emerald-50/40 rounded-2xl border border-emerald-100 space-y-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0B5D4B]">Core Narrative Anchor</span>
             <p className="text-base font-black text-zinc-900 leading-snug">
               "{campaign.messageArchitecture?.coreMessage || campaign.primaryMessage}"
             </p>
@@ -683,7 +683,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                     href={e.sourceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[11px] text-indigo-600 hover:underline flex items-center gap-1 shrink-0"
+                    className="text-[11px] text-[#0B5D4B] hover:underline flex items-center gap-1 shrink-0"
                   >
                     <span>Inspect Source</span>
                     <ExternalLink className="w-3 h-3" />
@@ -714,13 +714,13 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                     onClick={() => setSelectedChannel(ch.key as any)}
                     className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-indigo-600 text-white shadow-sm'
+                        ? 'bg-[#0B5D4B] text-white shadow-sm'
                         : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{ch.label}</span>
-                    <span className={`text-[9px] px-1.5 py-0.2 rounded font-medium ${isSelected ? 'bg-indigo-700 text-indigo-100' : 'bg-zinc-200 text-zinc-600'}`}>
+                    <span className={`text-[9px] px-1.5 py-0.2 rounded font-medium ${isSelected ? 'bg-[#084739] text-emerald-100' : 'bg-zinc-200 text-zinc-600'}`}>
                       {ch.badge}
                     </span>
                   </button>
@@ -740,7 +740,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                     onClick={() => setSelectedLiVariant(i)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       selectedLiVariant === i
-                        ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                        ? 'bg-emerald-50 text-[#0B5D4B] border border-emerald-200'
                         : 'text-zinc-600 hover:bg-zinc-100'
                     }`}
                   >
@@ -754,7 +754,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 <div className="bg-white p-6 sm:p-8 rounded-2xl border border-zinc-200 shadow-2xs space-y-5">
                   <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-sm">
+                      <div className="w-10 h-10 rounded-full bg-[#0B5D4B] text-white flex items-center justify-center font-bold text-sm">
                         RF
                       </div>
                       <div>
@@ -795,7 +795,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                   <div className="space-y-3 font-sans text-xs sm:text-sm text-zinc-900 leading-relaxed bg-zinc-50/50 p-5 rounded-xl border border-zinc-200/60">
                     <p className="font-bold text-zinc-950">{liVariants[selectedLiVariant].hook}</p>
                     <div className="whitespace-pre-line text-zinc-800">{liVariants[selectedLiVariant].body}</div>
-                    <p className="font-semibold text-indigo-600 pt-2">{liVariants[selectedLiVariant].cta}</p>
+                    <p className="font-semibold text-[#0B5D4B] pt-2">{liVariants[selectedLiVariant].cta}</p>
                   </div>
 
                   {/* Post Footer Specs */}
@@ -814,12 +814,12 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                       placeholder='Direct re-prompt (e.g. "Make this more technical", "Shorten hook", "Focus on ROI")...'
                       value={targetedPrompt}
                       onChange={e => setTargetedPrompt(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 text-xs outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                     />
                     <button
                       onClick={() => handleTargetedRegenerate(linkedinAsset)}
                       disabled={regenerating || !targetedPrompt.trim()}
-                      className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                      className="px-3.5 py-2 bg-[#0B5D4B] hover:bg-[#084739] disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
                       <span>{regenerating ? 'Regenerating...' : 'Regenerate'}</span>
@@ -841,7 +841,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                     onClick={() => setSelectedEmailIndex(i)}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       selectedEmailIndex === i
-                        ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                        ? 'bg-emerald-50 text-[#0B5D4B] border border-emerald-200'
                         : 'text-zinc-600 hover:bg-zinc-100'
                     }`}
                   >
@@ -897,7 +897,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                     <p className="font-semibold text-zinc-900">{emailList[selectedEmailIndex].greeting}</p>
                     <div className="whitespace-pre-line leading-relaxed">{emailList[selectedEmailIndex].body}</div>
                     <div className="pt-2">
-                      <span className="inline-block px-4 py-2 bg-indigo-600 text-white rounded-lg font-bold text-xs shadow-xs">
+                      <span className="inline-block px-4 py-2 bg-[#0B5D4B] text-white rounded-lg font-bold text-xs shadow-xs">
                         {emailList[selectedEmailIndex].cta}
                       </span>
                     </div>
@@ -910,12 +910,12 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                       placeholder='Direct email re-prompt (e.g. "Make more concise", "More conversational", "Add specific proof point")...'
                       value={targetedPrompt}
                       onChange={e => setTargetedPrompt(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 text-xs outline-none focus:ring-2 focus:ring-[#0B5D4B]"
                     />
                     <button
                       onClick={() => handleTargetedRegenerate(emailAsset)}
                       disabled={regenerating || !targetedPrompt.trim()}
-                      className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                      className="px-3.5 py-2 bg-[#0B5D4B] hover:bg-[#084739] disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
                       <span>{regenerating ? 'Regenerating...' : 'Regenerate'}</span>
@@ -933,7 +933,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 <div>
                   <h3 className="text-base font-bold text-zinc-900">{seoContent.suggestedTitle || seoContent.topic}</h3>
                   <div className="flex items-center gap-3 text-xs text-zinc-500 mt-1">
-                    <span>Search Intent: <strong className="text-indigo-600">{seoContent.searchIntent}</strong></span>
+                    <span>Search Intent: <strong className="text-[#0B5D4B]">{seoContent.searchIntent}</strong></span>
                     <span>·</span>
                     <span>Target Keyword: <strong className="text-zinc-900 font-mono">{seoContent.primaryKeyword}</strong></span>
                   </div>
@@ -976,7 +976,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 <div className="space-y-2 text-xs">
                   {(seoContent.outline || []).map((sec, idx) => (
                     <div key={idx} className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/70 flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-md bg-indigo-50 text-indigo-700 font-bold flex items-center justify-center text-[10px] shrink-0">
+                      <span className="w-6 h-6 rounded-md bg-emerald-50 text-[#0B5D4B] font-bold flex items-center justify-center text-[10px] shrink-0">
                         0{idx + 1}
                       </span>
                       <span className="font-semibold text-zinc-800">{sec}</span>
@@ -1089,7 +1089,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-zinc-900 flex items-center gap-2">
-                  <Award className="w-5 h-5 text-indigo-600" />
+                  <Award className="w-5 h-5 text-[#0B5D4B]" />
                   <span>8-Dimension Campaign Quality Scorecard</span>
                 </h3>
                 <p className="text-xs text-zinc-500 mt-1">
@@ -1097,7 +1097,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 </p>
               </div>
               <div className="text-right">
-                <div className="text-2xl font-black text-indigo-600">
+                <div className="text-2xl font-black text-[#0B5D4B]">
                   {campaign.qualityReview?.overallScore || 9.1}
                   <span className="text-xs font-normal text-zinc-400">/10</span>
                 </div>
@@ -1120,10 +1120,10 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 <div key={i} className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/60 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-zinc-800">{dim.label}</span>
-                    <span className="font-bold text-indigo-600">{dim.score}/10</span>
+                    <span className="font-bold text-[#0B5D4B]">{dim.score}/10</span>
                   </div>
                   <div className="w-full h-1.5 bg-zinc-200 rounded-full overflow-hidden">
-                    <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${(dim.score / 10) * 100}%` }} />
+                    <div className="h-full bg-[#0B5D4B] rounded-full" style={{ width: `${(dim.score / 10) * 100}%` }} />
                   </div>
                 </div>
               ))}
@@ -1146,14 +1146,14 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 </ul>
               </div>
 
-              <div className="p-4 bg-indigo-50/40 rounded-xl border border-indigo-100 space-y-2">
-                <span className="font-bold text-indigo-800 uppercase tracking-wider block text-[10px]">Actionable Improvements</span>
+              <div className="p-4 bg-emerald-50/40 rounded-xl border border-emerald-100 space-y-2">
+                <span className="font-bold text-emerald-800 uppercase tracking-wider block text-[10px]">Actionable Improvements</span>
                 <ul className="space-y-1.5 text-zinc-800">
                   {(campaign.qualityReview?.suggestedImprovements || [
                     'Highlight specific time-saving metrics in tactical LinkedIn variant',
                   ]).map((imp, idx) => (
                     <li key={idx} className="flex items-start gap-1.5">
-                      <span className="text-indigo-600 font-bold">💡</span>
+                      <span className="text-[#0B5D4B] font-bold">💡</span>
                       <span>{imp}</span>
                     </li>
                   ))}
@@ -1202,7 +1202,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
         <div className="max-w-3xl mx-auto bg-white p-6 sm:p-8 rounded-2xl border border-zinc-200 shadow-2xs space-y-6">
           <div>
             <h3 className="text-base font-bold text-zinc-900 flex items-center gap-2">
-              <CheckSquare className="w-5 h-5 text-indigo-600" />
+              <CheckSquare className="w-5 h-5 text-[#0B5D4B]" />
               <span>Human-in-the-Loop Approval Gate</span>
             </h3>
             <p className="text-xs text-zinc-500 mt-1">
@@ -1226,7 +1226,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
               value={reviewNotes}
               onChange={e => setReviewNotes(e.target.value)}
               placeholder="Add internal review notes, approval directives, or revision requests..."
-              className="w-full p-3 text-xs rounded-xl border border-zinc-200 outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full p-3 text-xs rounded-xl border border-zinc-200 outline-none focus:ring-2 focus:ring-[#0B5D4B]"
             />
           </div>
 
@@ -1272,7 +1272,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                   setActiveView('tasks');
                 }
               }}
-              className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-[#0B5D4B] hover:underline flex items-center gap-1 cursor-pointer"
             >
               <span>Open Full Kanban Board</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -1336,7 +1336,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
               rows={12}
               value={editText}
               onChange={e => setEditText(e.target.value)}
-              className="w-full p-4 text-xs font-sans rounded-xl border border-zinc-200 outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed"
+              className="w-full p-4 text-xs font-sans rounded-xl border border-zinc-200 outline-none focus:ring-2 focus:ring-[#0B5D4B] leading-relaxed"
             />
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
@@ -1349,7 +1349,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
               <button
                 onClick={handleSaveAssetEdit}
                 disabled={actionLoading}
-                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-bold shadow-sm cursor-pointer"
               >
                 Save Changes
               </button>

@@ -17,18 +17,18 @@ export const CinematicFooter: React.FC<CinematicFooterProps> = ({
   };
 
   return (
-    <footer className="relative border-t border-amber-400/25 bg-[#07080C]/95 backdrop-blur-2xl text-xs font-mono text-white/85 pt-16 pb-[calc(4rem+env(safe-area-inset-bottom))] px-6 sm:px-12 mt-16 shadow-[0_-10px_40px_rgba(0,0,0,0.8)]">
+    <footer className="relative border-t border-white/10 bg-[#111210]/95 backdrop-blur-2xl text-xs font-mono text-white/85 pt-16 pb-[calc(4rem+env(safe-area-inset-bottom))] px-6 sm:px-12 mt-16 shadow-[0_-10px_40px_rgba(0,0,0,0.8)]">
       <div className="max-w-5xl mx-auto space-y-12">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-8">
           {/* Brand Info */}
           <div className="col-span-2 space-y-3">
             <div className="flex items-center gap-2.5">
-              <BrandSymbol size={24} variant="gold" className="drop-shadow-[0_0_10px_rgba(212,175,55,0.4)]" />
+              <BrandSymbol size={24} variant="editorial-dark" />
               <div className="flex items-center gap-1.5">
-                <span className="font-display font-extrabold text-base text-gold-gradient drop-shadow-[0_0_12px_rgba(212,175,55,0.4)] tracking-tight">
-                  Research<span className="font-black ml-px">Flow</span>
+                <span className="font-display font-extrabold text-base text-white tracking-tight">
+                  Research<span className="text-[#199E80] font-black ml-px">Flow</span>
                 </span>
-                <span className="text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 text-[#F5D77F] font-bold">
+                <span className="text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded-full border border-[#199E80]/40 bg-[#0B5D4B]/25 text-[#34D399] font-bold">
                   AI
                 </span>
               </div>

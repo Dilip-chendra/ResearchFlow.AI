@@ -137,7 +137,7 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
         {/* Header */}
         <div className="p-5 border-b border-zinc-200 flex items-center justify-between bg-zinc-50/80">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[#0B5D4B] text-white flex items-center justify-center shadow-xs">
               <Eye className="w-5 h-5" />
             </div>
             <div>
@@ -168,7 +168,7 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
         <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
           {loading && (
             <div className="py-16 text-center space-y-3">
-              <RefreshCw className="w-6 h-6 animate-spin text-indigo-600 mx-auto" />
+              <RefreshCw className="w-6 h-6 animate-spin text-[#0B5D4B] mx-auto" />
               <div className="text-xs text-zinc-500 font-medium">
                 Loading encrypted research snapshot...
               </div>
@@ -232,7 +232,7 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
               {data.intelligence && (
                 <div className="space-y-3">
                   <h3 className="font-bold text-zinc-900 flex items-center gap-1.5 text-xs">
-                    <Sparkles className="w-4 h-4 text-indigo-600" />
+                    <Sparkles className="w-4 h-4 text-[#0B5D4B]" />
                     <span>Key Market Findings & Directives</span>
                   </h3>
                   <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-3 shadow-2xs">
@@ -291,13 +291,13 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
               {/* Reviewer Feedback Section (Interactive if permission allows) */}
               {(data.shareLink.permission === 'CAN_COMMENT' ||
                 data.shareLink.permission === 'REVIEW_APPROVAL') && (
-                <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 space-y-3">
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-indigo-950 flex items-center gap-1.5">
-                      <MessageSquare className="w-4 h-4 text-indigo-600" />
+                    <span className="font-bold text-emerald-950 flex items-center gap-1.5">
+                      <MessageSquare className="w-4 h-4 text-[#0B5D4B]" />
                       <span>Reviewer Feedback & Sign-Off</span>
                     </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded">
+                    <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
                       Interactive Reviewer Mode
                     </span>
                   </div>
@@ -314,7 +314,7 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
                         placeholder="Add review notes, comments, or competitor validation comments..."
                         value={reviewerComment}
                         onChange={(e) => setReviewerComment(e.target.value)}
-                        className="w-full bg-white border border-indigo-200 rounded-lg p-2.5 text-xs text-zinc-800 outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                        className="w-full bg-white border border-emerald-200 rounded-lg p-2.5 text-xs text-zinc-800 outline-none focus:ring-2 focus:ring-[#0B5D4B] resize-none"
                       />
 
                       <div className="flex items-center justify-end gap-2">

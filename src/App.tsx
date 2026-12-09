@@ -52,7 +52,7 @@ const ToastContainer: React.FC = () => {
             {isSuccess && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />}
             {isError && <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />}
             {isWarning && <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />}
-            {!isSuccess && !isError && !isWarning && <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />}
+            {!isSuccess && !isError && !isWarning && <Info className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />}
 
             <div className="flex-1 leading-snug">{toast.text || (toast as any).message}</div>
 
@@ -162,7 +162,7 @@ const MainApp: React.FC = () => {
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#F6F4EF] flex flex-col items-center justify-center text-[#111210] gap-4">
-        <BrandSymbol size="lg" animated={true} variant="gold" />
+        <BrandSymbol size="lg" animated={true} variant="editorial" />
         <p className="text-xs font-semibold tracking-wider text-[#57564F]">
           Initializing Evidence Workspace...
         </p>

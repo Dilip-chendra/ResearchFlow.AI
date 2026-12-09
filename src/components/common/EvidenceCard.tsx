@@ -35,7 +35,7 @@ export const EvidenceCard: React.FC<{
         onClick={onSelect}
         className={`rounded-2xl border p-4.5 transition-all duration-200 flex flex-col justify-between ${
           isSelected
-            ? 'border-indigo-600 bg-indigo-50/20 ring-2 ring-indigo-500/20 shadow-xs'
+            ? 'border-[#0B5D4B] bg-emerald-50/20 ring-2 ring-[#0B5D4B]/20 shadow-xs'
             : 'border-zinc-200 bg-white hover:border-zinc-300 hover:shadow-2xs'
         } ${onSelect ? 'cursor-pointer' : ''}`}
       >
@@ -59,7 +59,7 @@ export const EvidenceCard: React.FC<{
                   vs.tone === 'success'
                     ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
                     : vs.tone === 'info'
-                      ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                      ? 'bg-[#ECFDF5] text-[#0B5D4B] border-[#A7F3D0]'
                       : vs.tone === 'warning'
                         ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
                         : vs.tone === 'danger'
@@ -84,7 +84,7 @@ export const EvidenceCard: React.FC<{
             <div className="flex items-center gap-1">
               <button
                 onClick={handleOpenEdit}
-                className="p-1 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+                className="p-1 text-zinc-400 hover:text-[#0B5D4B] hover:bg-emerald-50 rounded-md transition-colors"
                 title="Edit verified claim & inspect version history"
               >
                 <Edit3 className="w-3.5 h-3.5" />
@@ -104,13 +104,13 @@ export const EvidenceCard: React.FC<{
           {currentEvidence.supportingText && (
             <div className="relative p-3 mb-3 bg-zinc-50/80 rounded-xl border border-zinc-200/70 text-xs text-zinc-700 leading-relaxed group">
               <div className="flex items-start gap-2">
-                <Quote className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5 opacity-80" />
+                <Quote className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 opacity-80" />
                 <p className="italic flex-1 text-zinc-600 line-clamp-3">
                   "{currentEvidence.supportingText}"
                 </p>
                 <button
                   onClick={handleCopyQuote}
-                  className="p-1 rounded text-zinc-400 hover:text-indigo-600 transition-colors shrink-0"
+                  className="p-1 rounded text-zinc-400 hover:text-[#0B5D4B] transition-colors shrink-0"
                   title="Copy verified quote"
                 >
                   {copied ? (
@@ -125,9 +125,9 @@ export const EvidenceCard: React.FC<{
 
           {/* Normalized Extracted Metric / Value */}
           {currentEvidence.normalizedValue && (
-            <div className="mb-3 text-xs bg-indigo-50/50 text-indigo-950 px-3 py-1.5 rounded-xl border border-indigo-100 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-indigo-700 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+            <div className="mb-3 text-xs bg-emerald-50/50 text-emerald-950 px-3 py-1.5 rounded-xl border border-emerald-100 flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[#0B5D4B] flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-[#0B5D4B]" />
                 <span>Extracted Benchmark:</span>
               </span>
               <span className="font-mono font-bold text-zinc-900">{currentEvidence.normalizedValue}</span>
@@ -170,7 +170,7 @@ export const EvidenceCard: React.FC<{
               target="_blank"
               rel="noopener noreferrer"
               onClick={e => e.stopPropagation()}
-              className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold hover:underline shrink-0"
+              className="inline-flex items-center gap-1 text-[#0B5D4B] hover:text-[#084739] font-semibold hover:underline shrink-0"
             >
               <span>Source</span>
               <ExternalLink className="w-3 h-3" />

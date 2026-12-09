@@ -35,7 +35,7 @@ import { HeadlineEntrance } from '../common/HeadlineEntrance';
 type AdvantageTab = 'graph' | 'timeline' | 'evidence' | 'opportunities' | 'learning' | 'demo';
 
 const ENTITY_COLORS: Record<string, string> = {
-  COMPANY: 'bg-indigo-600 text-white border-indigo-700',
+  COMPANY: 'bg-[#111210] text-white border-zinc-800',
   COMPETITOR: 'bg-rose-600 text-white border-rose-700',
   PRICING_CHANGE: 'bg-amber-500 text-zinc-950 border-amber-600',
   PRODUCT_LAUNCH: 'bg-sky-600 text-white border-sky-700',
@@ -43,7 +43,7 @@ const ENTITY_COLORS: Record<string, string> = {
   EVIDENCE_SOURCE: 'bg-zinc-700 text-white border-zinc-800',
   OPPORTUNITY: 'bg-violet-600 text-white border-violet-700',
   THREAT: 'bg-orange-600 text-white border-orange-700',
-  DECISION: 'bg-blue-700 text-white border-blue-800',
+  DECISION: 'bg-[#084739] text-white border-[#084739]',
   ACTION: 'bg-teal-600 text-white border-teal-700',
   OUTCOME: 'bg-emerald-700 text-white border-emerald-800',
 };
@@ -250,7 +250,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('demo')}
-            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center gap-1.5 shadow-sm"
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0B5D4B] hover:bg-[#084739] text-white inline-flex items-center gap-1.5 shadow-sm"
           >
             <Play className="w-3.5 h-3.5" />
             11-Step Investor Demo
@@ -345,7 +345,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                       onClick={() => inspectNode(node.id)}
                       className={`text-left p-3 rounded-lg border transition-all ${
                         isSel
-                          ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500'
+                          ? 'border-[#0B5D4B] bg-emerald-50/40 ring-1 ring-[#0B5D4B]'
                           : 'border-zinc-200 hover:border-zinc-300 bg-white'
                       }`}
                     >
@@ -372,7 +372,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
 
           <div className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 p-4 space-y-4">
             <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-indigo-600" />
+              <Layers className="w-4 h-4 text-[#0B5D4B]" />
               Node Relationships & Evidence Lineage
             </h3>
             {!selectedNodeDetail ? (
@@ -408,7 +408,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                           className="w-full text-left px-2.5 py-1.5 rounded border border-zinc-200 hover:bg-zinc-50 flex items-center justify-between gap-2"
                         >
                           <span className="truncate">
-                            <span className="font-mono text-[10px] text-indigo-700 font-semibold">{dir} {edge.relationType}</span>{' '}
+                            <span className="font-mono text-[10px] text-[#0B5D4B] font-semibold">{dir} {edge.relationType}</span>{' '}
                             <span className="font-medium text-zinc-800">{other?.label || otherId}</span>
                           </span>
                           <span className="text-[10px] text-zinc-400 shrink-0">{edge.confidenceScore}%</span>
@@ -513,7 +513,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                   <div className="text-[10px] text-zinc-500 mt-1 flex items-center justify-between">
                     <span>{obs.recordedAt.slice(0, 16).replace('T', ' ')}</span>
                     {obs.sourceUrl && (
-                      <span className="inline-flex items-center gap-1 text-indigo-600 truncate max-w-[220px]">
+                      <span className="inline-flex items-center gap-1 text-[#0B5D4B] truncate max-w-[220px]">
                         {obs.sourceUrl} <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                       </span>
                     )}
@@ -578,7 +578,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                         }`}>{gap.severity}</span>
                       </div>
                       <p className="text-zinc-600">{gap.gapDescription}</p>
-                      <div className="text-[11px] text-indigo-700 bg-indigo-50 px-2 py-1 rounded">
+                      <div className="text-[11px] text-[#0B5D4B] bg-emerald-50 px-2 py-1 rounded">
                         Verify: {gap.recommendedVerificationQuery}
                       </div>
                       {gap.status === 'OPEN' && (
@@ -597,7 +597,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
 
             <div className="bg-white rounded-xl border border-zinc-200 p-4 space-y-3">
               <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-1.5">
-                <Database className="w-4 h-4 text-indigo-600" />
+                <Database className="w-4 h-4 text-[#0B5D4B]" />
                 Domain Source Authority Profiles ({overview.evidenceQuality.sourceProfiles.length})
               </h3>
               <div className="space-y-2 max-h-72 overflow-y-auto">
@@ -608,7 +608,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                       <div className="text-[11px] text-zinc-500">{prof.sourceType} · avg age {prof.avgFreshnessDays}d · conflict rate {Math.round(prof.conflictRate * 100)}%</div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-bold text-indigo-700">{prof.baseTrustScore}/100</div>
+                      <div className="text-sm font-bold text-[#0B5D4B]">{prof.baseTrustScore}/100</div>
                       <div className="text-[10px] text-zinc-400">trust heuristic</div>
                     </div>
                   </div>
@@ -683,7 +683,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-zinc-900">{sig.competitorName} · {sig.changeType}</span>
                       <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                        sig.isNoiseFiltered ? 'bg-zinc-200 text-zinc-700' : 'bg-indigo-100 text-indigo-800'
+                        sig.isNoiseFiltered ? 'bg-zinc-200 text-zinc-700' : 'bg-emerald-100 text-emerald-800'
                       }`}>
                         {sig.isNoiseFiltered ? 'NOISE FILTERED' : `Rank Score ${sig.compositeRankScore}/100`}
                       </span>
@@ -752,7 +752,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                     </div>
                     <div className="text-zinc-600">Target: {match.targetOutcome}</div>
                     <div className="text-zinc-800 font-medium">Observed: {match.actualOutcome}</div>
-                    {match.learningNotes && <div className="text-indigo-700 italic">Lesson: {match.learningNotes}</div>}
+                    {match.learningNotes && <div className="text-[#0B5D4B] italic">Lesson: {match.learningNotes}</div>}
                     <div className="text-[10px] text-zinc-400">
                       Similarity {(match.similarityScore * 100).toFixed(0)}% · Matched terms: {match.matchedTerms.join(', ') || 'context'}
                     </div>
@@ -766,7 +766,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-1.5">
-                  <FlaskConical className="w-4 h-4 text-indigo-600" />
+                  <FlaskConical className="w-4 h-4 text-[#0B5D4B]" />
                   Reproducible Moat Evaluation Benchmark
                 </h3>
                 <p className="text-xs text-zinc-500">
@@ -775,7 +775,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
               </div>
               <button
                 onClick={handleRunBenchmark}
-                className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+                className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0B5D4B] text-white hover:bg-[#084739]"
               >
                 Run Benchmark Suite
               </button>
@@ -786,7 +786,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                   <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200">
                     <div className="text-zinc-500">Composite Pass Rate</div>
-                    <div className="text-lg font-bold text-indigo-700">{benchmark.overallCompositeScore}% ({benchmark.datasetSize} cases)</div>
+                    <div className="text-lg font-bold text-[#0B5D4B]">{benchmark.overallCompositeScore}% ({benchmark.datasetSize} cases)</div>
                   </div>
                   <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200">
                     <div className="text-zinc-500">Dedup Precision / Recall</div>
@@ -833,7 +833,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
             <button
               onClick={() => handleRunDemoStep(0)}
               disabled={runningStep !== null}
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#0B5D4B] hover:bg-[#084739] text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
               {runningStep === 0 ? 'Running All 11 Steps...' : 'Execute Full 11-Step Flow'}
@@ -851,7 +851,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
             {INVESTOR_DEMO_STEPS.map(s => (
               <div key={s.step} className="p-3.5 rounded-xl border border-zinc-200 bg-zinc-50/50 flex flex-col justify-between gap-2.5">
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-indigo-600">Stage {s.step} of 11</div>
+                  <div className="text-[10px] font-bold uppercase text-[#0B5D4B]">Stage {s.step} of 11</div>
                   <div className="text-xs font-bold text-zinc-900 mt-0.5">{s.title}</div>
                   <div className="text-[11px] text-zinc-600 mt-1">{s.focus}</div>
                 </div>

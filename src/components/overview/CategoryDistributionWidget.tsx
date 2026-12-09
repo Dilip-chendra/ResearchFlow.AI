@@ -39,8 +39,8 @@ interface CategoryDistributionWidgetProps {
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
-  Pricing: '#6366f1', // Indigo
-  Positioning: '#3b82f6', // Blue
+  Pricing: '#0B5D4B', // Indigo
+  Positioning: '#199E80', // Blue
   Features: '#0ea5e9', // Sky
   Audience: '#10b981', // Emerald
   Messaging: '#8b5cf6', // Violet
@@ -169,13 +169,13 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
       <div className="p-5 border-b border-zinc-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg border border-indigo-100">
+            <span className="p-1.5 bg-emerald-50 text-[#0B5D4B] rounded-lg border border-emerald-100">
               <Sparkles className="w-4 h-4" />
             </span>
             <h3 className="text-sm font-bold text-zinc-900 tracking-tight">
               AI Research Category Distribution
             </h3>
-            <span className="text-[10px] font-bold px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded uppercase">
+            <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-50 text-[#0B5D4B] border border-emerald-200 rounded uppercase">
               Recharts Visualizer
             </span>
           </div>
@@ -213,7 +213,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
               onClick={() => setChartType('bar')}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold text-xs transition-colors ${
                 chartType === 'bar'
-                  ? 'bg-white text-indigo-600 shadow-2xs'
+                  ? 'bg-white text-[#0B5D4B] shadow-2xs'
                   : 'text-zinc-600 hover:text-zinc-900'
               }`}
               title="Bar Chart View"
@@ -227,7 +227,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
               onClick={() => setChartType('pie')}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold text-xs transition-colors ${
                 chartType === 'pie'
-                  ? 'bg-white text-indigo-600 shadow-2xs'
+                  ? 'bg-white text-[#0B5D4B] shadow-2xs'
                   : 'text-zinc-600 hover:text-zinc-900'
               }`}
               title="Donut / Pie View"
@@ -241,7 +241,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
               onClick={() => setChartType('radar')}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold text-xs transition-colors ${
                 chartType === 'radar'
-                  ? 'bg-white text-indigo-600 shadow-2xs'
+                  ? 'bg-white text-[#0B5D4B] shadow-2xs'
                   : 'text-zinc-600 hover:text-zinc-900'
               }`}
               title="Radar Pillar Coverage"
@@ -267,7 +267,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
               onClick={() => setBreakdownMode('confidence')}
               className={`px-2.5 py-0.5 rounded text-[11px] font-semibold transition-colors ${
                 breakdownMode === 'confidence'
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-[#0B5D4B] text-white'
                   : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-100'
               }`}
             >
@@ -278,7 +278,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
               onClick={() => setBreakdownMode('type')}
               className={`px-2.5 py-0.5 rounded text-[11px] font-semibold transition-colors ${
                 breakdownMode === 'type'
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-[#0B5D4B] text-white'
                   : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-100'
               }`}
             >
@@ -326,7 +326,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                             <div className="bg-zinc-900 text-white p-3 rounded-xl shadow-xl text-xs space-y-1.5 border border-zinc-800">
                               <div className="flex items-center justify-between gap-3 border-b border-zinc-800 pb-1">
                                 <span className="font-bold text-zinc-100">{label}</span>
-                                <span className="font-mono text-indigo-300 font-bold">
+                                <span className="font-mono text-emerald-300 font-bold">
                                   {item?.total} claims (
                                   {totalEvidenceCount > 0
                                     ? Math.round(((item?.total || 0) / totalEvidenceCount) * 100)
@@ -351,7 +351,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                                 </div>
                               ) : (
                                 <div className="space-y-1 text-[11px] pt-0.5">
-                                  <div className="flex items-center justify-between gap-2 text-indigo-300">
+                                  <div className="flex items-center justify-between gap-2 text-emerald-300">
                                     <span>Verified Facts:</span>
                                     <span className="font-mono">{item?.facts}</span>
                                   </div>
@@ -410,7 +410,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                           dataKey="facts"
                           name="Facts"
                           stackId="b"
-                          fill="#6366f1"
+                          fill="#0B5D4B"
                           radius={[0, 0, 0, 0]}
                         />
                         <Bar
@@ -476,8 +476,8 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                     <Radar
                       name="Total Evidence Claims"
                       dataKey="count"
-                      stroke="#6366f1"
-                      fill="#6366f1"
+                      stroke="#0B5D4B"
+                      fill="#0B5D4B"
                       fillOpacity={0.4}
                     />
                     <Radar
@@ -515,7 +515,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                       />
                       {topCategory.category}
                     </span>
-                    <span className="font-mono font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+                    <span className="font-mono font-bold text-[#0B5D4B] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
                       {topCategory.total} items
                     </span>
                   </div>
@@ -572,7 +572,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                 <button
                   id="btn-explore-evidence-from-chart"
                   onClick={onExploreAllEvidence}
-                  className="w-full mt-2 pt-2 border-t border-zinc-200/80 flex items-center justify-center gap-1.5 text-indigo-600 hover:text-indigo-700 font-bold text-[11px] transition-colors"
+                  className="w-full mt-2 pt-2 border-t border-zinc-200/80 flex items-center justify-center gap-1.5 text-[#0B5D4B] hover:text-[#0B5D4B] font-bold text-[11px] transition-colors"
                 >
                   <span>Explore Full Evidence Base</span>
                   <ArrowRight className="w-3 h-3" />
