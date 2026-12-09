@@ -30,7 +30,7 @@ interface WorkspaceContextType {
   googleLogin: (email: string, name?: string) => Promise<void>;
   loginWithSession: (sessionUser: User, token: string, userWorkspaces: Workspace[]) => void;
   logout: () => Promise<void>;
-  enterDemoMode: () => void;
+  enterDemoMode: () => Promise<void> | void;
   exitDemoMode: () => void;
   refreshWorkspaces: () => Promise<void>;
   updateUserProfile: (data: {
@@ -67,7 +67,9 @@ const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefin
 
 export const VALID_VIEWS = [
   'overview',
+  'company',
   'war-room',
+  'advantage',
   'research',
   'evidence',
   'intelligence',
@@ -78,6 +80,7 @@ export const VALID_VIEWS = [
   'settings',
   'architecture',
   'pricing',
+  'admin',
 ];
 
 const CLIENT_VAULT_KEY = 'rf_client_vault';
@@ -90,7 +93,6 @@ export interface ClientAccountBackup {
   avatarValue?: string;
   avatarUrl?: string;
   profileImageUrl?: string;
-  password?: string;
   workspaceName?: string;
   businessName?: string;
   industry?: string;
@@ -298,46 +300,117 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     } catch (err: any) {
       // Unauthenticated or network issue
-      if (!isDemoMode) {
-        const isAuthError = err?.message?.includes('401') || err?.message?.includes('Unauthenticated');
-        if (isAuthError || !localStorage.getItem('rf_auth_token')) {
-          setAuthToken(null);
-          setIsAuthenticated(false);
-          setUser(null);
-          try {
-            localStorage.removeItem('rf_user');
-          } catch {}
-        }
+      const isAuthError =
+        err?.status === 401 ||
+        err?.status === 403 ||
+        err?.message?.includes('401') ||
+        err?.message?.toLowerCase().includes('unauthenticated') ||
+        err?.message?.toLowerCase().includes('authentication required');
+      if (isAuthError || (!isDemoMode && !localStorage.getItem('rf_auth_token'))) {
+        setAuthToken(null);
+        setActiveWorkspaceHeader(null);
+        setDemoModeHeader(false);
+        setIsDemoMode(false);
+        setIsAuthenticated(false);
+        setUser(null);
+        setWorkspaces([]);
+        setActiveWorkspaceState(null);
+        try {
+          localStorage.removeItem('rf_user');
+          localStorage.removeItem('rf_workspace_id');
+          localStorage.removeItem('rf_demo_mode');
+        } catch {}
       }
     } finally {
       setIsLoading(false);
     }
   }, [activeWorkspace, isDemoMode]);
 
+  const clearScopedClientSession = useCallback(() => {
+    setAuthToken(null);
+    setActiveWorkspaceHeader(null);
+    setDemoModeHeader(false);
+    setIsDemoMode(false);
+    setSelectedJobIdState(null);
+    setActiveViewState('overview');
+    setWorkspaces([]);
+    setActiveWorkspaceState(null);
+    setSubscription(null);
+    setSubscriptionPlan(null);
+    setQuotaUsage(null);
+    try {
+      localStorage.removeItem('rf_user');
+      localStorage.removeItem('rf_workspace_id');
+      localStorage.removeItem('rf_demo_mode');
+    } catch {}
+  }, []);
+
+  const applyAuthenticatedSession = useCallback((
+    sessionUser: User,
+    token: string,
+    userWorkspaces: Workspace[],
+    preferredWorkspaceId?: string,
+    isDemo = false
+  ) => {
+    setSelectedJobIdState(null);
+    setActiveViewState('overview');
+    setAuthToken(token);
+    setDemoModeHeader(isDemo);
+    setIsDemoMode(isDemo);
+    setUser(sessionUser);
+    try {
+      localStorage.setItem('rf_user', JSON.stringify(sessionUser));
+    } catch {}
+    setIsAuthenticated(true);
+    setWorkspaces(userWorkspaces || []);
+    if (userWorkspaces && userWorkspaces.length > 0) {
+      const targetWs =
+        (preferredWorkspaceId && userWorkspaces.find(w => w.id === preferredWorkspaceId)) ||
+        userWorkspaces[0];
+      setActiveWorkspaceState(targetWs);
+      setActiveWorkspaceHeader(targetWs.id);
+      setIsOnboardingOpen(false);
+    } else {
+      setActiveWorkspaceState(null);
+      setActiveWorkspaceHeader(null);
+      setIsOnboardingOpen(true);
+    }
+    syncBrowserUrl('overview', null);
+  }, [syncBrowserUrl]);
+
   const login = async (email: string, password?: string) => {
     setIsLoading(true);
     const normalizedEmail = email.trim().toLowerCase();
     const clientBackup = getClientAccountBackup(normalizedEmail);
+    const sanitizedBackup = clientBackup
+      ? {
+          email: clientBackup.email,
+          name: clientBackup.name,
+          displayName: clientBackup.displayName,
+          avatarType: clientBackup.avatarType,
+          avatarValue: clientBackup.avatarValue,
+          avatarUrl: clientBackup.avatarUrl,
+          profileImageUrl: clientBackup.profileImageUrl,
+          workspaceName: clientBackup.workspaceName,
+          businessName: clientBackup.businessName,
+          industry: clientBackup.industry,
+          updatedAt: clientBackup.updatedAt,
+        }
+      : undefined;
     try {
-      const res = await api.login({ email: normalizedEmail, password, clientAccountSync: clientBackup || undefined });
+      clearScopedClientSession();
+      const res = await api.login({ email: normalizedEmail, password, clientAccountSync: sanitizedBackup });
+      applyAuthenticatedSession(res.user, res.token, res.workspaces, res.activeWorkspaceId, false);
 
-      setAuthToken(res.token);
-      setDemoModeHeader(false);
-      setIsDemoMode(false);
-      setUser(res.user);
-      setIsAuthenticated(true);
-      setWorkspaces(res.workspaces);
-      if (res.workspaces.length > 0) {
-        setActiveWorkspace(res.workspaces[0]);
-      } else {
-        setIsOnboardingOpen(true);
-      }
-
-      // Refresh client vault
+      // Refresh non-sensitive display metadata backup only (never store password in browser storage)
       saveClientAccountBackup({
         email: normalizedEmail,
         name: res.user.name,
-        password: password || clientBackup?.password,
+        displayName: res.user.displayName,
+        avatarType: res.user.avatarType,
+        avatarValue: res.user.avatarValue,
+        avatarUrl: res.user.avatarUrl,
+        profileImageUrl: res.user.profileImageUrl,
         workspaceName: res.workspaces[0]?.name,
         businessName: res.workspaces[0]?.businessName,
         industry: res.workspaces[0]?.industry,
@@ -364,27 +437,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsLoading(true);
     const normalizedEmail = data.email.trim().toLowerCase();
     try {
+      clearScopedClientSession();
       const res = await api.signup({
         ...data,
         email: normalizedEmail,
       });
-      setAuthToken(res.token);
-      setDemoModeHeader(false);
-      setIsDemoMode(false);
-      setUser(res.user);
-      setIsAuthenticated(true);
-      setWorkspaces(res.workspaces);
-      if (res.workspaces.length > 0) {
-        setActiveWorkspace(res.workspaces[0]);
-      } else {
-        setIsOnboardingOpen(true);
-      }
+      applyAuthenticatedSession(res.user, res.token, res.workspaces, res.activeWorkspaceId, false);
 
-      // Persist in client-side vault for seamless recovery across serverless restarts
       saveClientAccountBackup({
         email: normalizedEmail,
         name: data.name.trim(),
-        password: data.password,
         workspaceName: data.workspaceName,
         businessName: data.businessName,
         industry: data.industry,
@@ -402,16 +464,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const googleLogin = async (email: string, name?: string) => {
     setIsLoading(true);
     try {
+      clearScopedClientSession();
       const res = await api.googleLogin({ email, name });
-      setAuthToken(res.token);
-      setDemoModeHeader(false);
-      setIsDemoMode(false);
-      setUser(res.user);
-      setIsAuthenticated(true);
-      setWorkspaces(res.workspaces);
-      if (res.workspaces.length > 0) {
-        setActiveWorkspace(res.workspaces[0]);
-      }
+      applyAuthenticatedSession(res.user, res.token, res.workspaces, res.activeWorkspaceId, false);
       addToast(`Signed in as ${res.user.name}`, 'success');
     } catch (err: any) {
       throw err;
@@ -421,20 +476,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const loginWithSession = (sessionUser: User, token: string, userWorkspaces: Workspace[]) => {
-    setAuthToken(token);
-    setDemoModeHeader(false);
-    setIsDemoMode(false);
-    setUser(sessionUser);
-    try {
-      localStorage.setItem('rf_user', JSON.stringify(sessionUser));
-    } catch {}
-    setIsAuthenticated(true);
-    setWorkspaces(userWorkspaces);
-    if (userWorkspaces.length > 0) {
-      setActiveWorkspace(userWorkspaces[0]);
-    } else {
-      setIsOnboardingOpen(true);
-    }
+    clearScopedClientSession();
+    applyAuthenticatedSession(sessionUser, token, userWorkspaces, userWorkspaces[0]?.id, false);
   };
 
   const logout = async () => {
@@ -443,26 +486,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {
       // continue logout locally
     }
-    setAuthToken(null);
-    setActiveWorkspaceHeader(null);
-    setDemoModeHeader(false);
-    setIsDemoMode(false);
+    clearScopedClientSession();
     setUser(null);
-    try {
-      localStorage.removeItem('rf_user');
-    } catch {}
     setIsAuthenticated(false);
-    setWorkspaces([]);
-    setActiveWorkspaceState(null);
+    syncBrowserUrl('overview', null);
     addToast('Signed out successfully.', 'info');
   };
 
-  const enterDemoMode = () => {
-    setDemoModeHeader(true);
-    setIsDemoMode(true);
-    setIsAuthenticated(true);
-    refreshWorkspaces();
-    addToast('Demo Mode active: exploring sample sandbox.', 'info');
+  const enterDemoMode = async () => {
+    setIsLoading(true);
+    try {
+      clearScopedClientSession();
+      const res = await api.enterDemoSession();
+      applyAuthenticatedSession(res.user, res.token, res.workspaces, res.activeWorkspaceId, true);
+      addToast('Demo Mode active: exploring isolated sample sandbox.', 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to enter demo sandbox.', 'error');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const exitDemoMode = () => {

@@ -96,12 +96,12 @@ const setStorageItem = (key: string, value: string | null) => {
   }
 };
 
-let currentWorkspaceId = getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
+let currentWorkspaceId = getStorageItem('rf_workspace_id') || '';
 let currentAuthToken: string | null = getStorageItem('rf_auth_token');
 let currentDemoMode = getStorageItem('rf_demo_mode') === 'true';
 
 export function setActiveWorkspaceHeader(workspaceId: string | null) {
-  currentWorkspaceId = workspaceId || 'ws_demo_sandbox';
+  currentWorkspaceId = workspaceId || '';
   setStorageItem('rf_workspace_id', workspaceId);
 }
 
@@ -122,11 +122,11 @@ export function setDemoModeHeader(isDemo: boolean) {
 function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = currentAuthToken || getStorageItem('rf_auth_token');
   const demoMode = currentDemoMode || getStorageItem('rf_demo_mode') === 'true';
-  const wsId = currentWorkspaceId || getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
+  const wsId = currentWorkspaceId || getStorageItem('rf_workspace_id') || (demoMode && !token ? 'ws_demo_sandbox' : '');
   return {
     'Content-Type': 'application/json',
-    'x-workspace-id': wsId,
-    ...(demoMode ? { 'x-demo-mode': 'true' } : {}),
+    ...(wsId ? { 'x-workspace-id': wsId } : {}),
+    ...(demoMode && !token ? { 'x-demo-mode': 'true' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(extra || {}),
   };
@@ -189,10 +189,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  googleLogin: (data: { email: string; name?: string; avatarUrl?: string }) =>
+  googleLogin: (data: { email?: string; name?: string; avatarUrl?: string; idToken?: string; credential?: string }) =>
     request<{ user: any; token: string; workspaces: Workspace[]; activeWorkspaceId: string }>('/api/auth/google', {
       method: 'POST',
       body: JSON.stringify(data),
+    }),
+  enterDemoSession: () =>
+    request<{ user: any; token: string; workspaces: Workspace[]; activeWorkspaceId: string; isDemo: boolean }>('/api/auth/demo', {
+      method: 'POST',
     }),
   logout: () => request<{ success: boolean; message: string }>('/api/auth/logout', { method: 'POST' }),
   forgotPassword: (email: string) =>
@@ -1079,5 +1083,62 @@ export const api = {
       body: JSON.stringify({ objective, jobId }),
       timeoutMs: 120000,
     }),
+
+  // Platform Founder / Admin Control Center
+  getAdminOverview: () =>
+    request<{
+      success: boolean;
+      actorRole: string;
+      isFounder: boolean;
+      platform: {
+        totalUsers: number;
+        activeUsers: number;
+        totalWorkspaces: number;
+        planDistribution: Record<string, number>;
+        jobStats: {
+          total: number;
+          running: number;
+          completed: number;
+          partial: number;
+          failed: number;
+          cancelled: number;
+        };
+        aiHealth: {
+          overallStatus: string;
+          freeModelCount: number;
+          healthyFreeModelCount: number;
+          quarantinedModelCount: number;
+          routingMode: string;
+        };
+        securityEventsCount: number;
+      };
+    }>('/api/admin/overview'),
+
+  getAdminUsers: (query?: string) =>
+    request<{ success: boolean; users: any[] }>(
+      `/api/admin/users${query ? `?q=${encodeURIComponent(query)}` : ''}`
+    ),
+
+  updateAdminUser: (userId: string, updates: { role?: string; status?: string }) =>
+    request<{ success: boolean; user: any }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    }),
+
+  getAdminJobs: () =>
+    request<{ success: boolean; jobs: any[] }>('/api/admin/jobs'),
+
+  cancelAdminJob: (jobId: string) =>
+    request<{ success: boolean; job: any }>(`/api/admin/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST',
+    }),
+
+  retryAdminJob: (jobId: string) =>
+    request<{ success: boolean; job: any }>(`/api/admin/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: 'POST',
+    }),
+
+  getAdminSecurityEvents: () =>
+    request<{ success: boolean; events: any[] }>('/api/admin/security-events'),
 };
 

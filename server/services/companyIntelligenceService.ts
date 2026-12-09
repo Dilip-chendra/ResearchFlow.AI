@@ -28,28 +28,77 @@ export class CompanyIntelligenceService {
   }
 
   /**
-   * Calculates profile completeness score (0-100) based on verified input fields
+   * Calculates profile completeness score (0-100) strictly from actual user-supplied fields
+   * and returns the exact list of missing fields (zero fabricated defaults).
    */
-  public calculateCompleteness(profile: Partial<CompanyProfile>): number {
+  public calculateCompletenessDetails(profile: Partial<CompanyProfile>): {
+    score: number;
+    missingFields: string[];
+  } {
     let score = 0;
+    const missingFields: string[] = [];
+
     if (profile.companyName && profile.companyName.trim().length > 1) score += 10;
-    if (profile.website && profile.website.trim().length > 3) score += 10;
+    else missingFields.push('Company Name');
+
+    if (profile.website && profile.website.trim().length > 3) score += 15;
+    else missingFields.push('Official Website URL');
+
     if (profile.description && profile.description.trim().length > 20) score += 15;
+    else missingFields.push('Company Description');
+
     if (profile.industry && profile.industry.trim().length > 2) score += 10;
+    else missingFields.push('Industry Category');
+
     if (profile.businessModel) score += 10;
+    else missingFields.push('Business Model (B2B/B2C/SaaS)');
+
     if (profile.stage) score += 10;
+    else missingFields.push('Company Stage');
+
     if (profile.marketsServed && profile.marketsServed.length > 0) score += 10;
-    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 15;
+    else missingFields.push('Target Markets');
+
+    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 10;
+    else missingFields.push('Primary Strategic Objective');
+
     if (profile.customerSegments && profile.customerSegments.length > 0) score += 10;
-    return Math.min(100, Math.max(0, score));
+    else missingFields.push('Target Customer Segments');
+
+    return {
+      score: Math.min(100, Math.max(0, score)),
+      missingFields,
+    };
+  }
+
+  public calculateCompleteness(profile: Partial<CompanyProfile>): number {
+    return this.calculateCompletenessDetails(profile).score;
   }
 
   /**
-   * Retrieves existing CompanyProfile or creates initial baseline from Workspace metadata
+   * Computes empirical verification coverage (0-100) separately from profile completeness.
+   */
+  public calculateVerificationCoverage(workspaceId: string): number {
+    const props = db.getDigitalProperties(workspaceId);
+    const bi = db.getBusinessIntelligenceProfile(workspaceId);
+    const verifiedFacts =
+      (bi?.whatWeKnow?.filter(f => Boolean(f.sourceUrl) || f.isUserVerified).length || 0) +
+      (bi?.whatIndependentSourcesConfirm?.length || 0);
+    const activeSources = props.filter(p => p.status === 'CONNECTED').length;
+    if (verifiedFacts === 0 && activeSources === 0) return 0;
+    return Math.min(100, Math.round(activeSources * 15 + verifiedFacts * 10));
+  }
+
+  /**
+   * Retrieves existing CompanyProfile or initializes an honest minimal baseline from user-provided Workspace metadata
    */
   public async getOrInitProfile(workspaceId: string): Promise<CompanyProfile> {
     const existing = db.getCompanyProfile(workspaceId);
     if (existing) {
+      const details = this.calculateCompletenessDetails(existing);
+      existing.profileCompleteness = details.score;
+      existing.missingFields = details.missingFields;
+      existing.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
       return existing;
     }
 
@@ -58,25 +107,29 @@ export class CompanyIntelligenceService {
     const initial: CompanyProfile = {
       id: `cp_${workspaceId}`,
       workspaceId,
-      companyName: ws?.businessName || ws?.name || 'My Company',
+      companyName: ws?.businessName?.trim() || '',
       website: '',
-      description: ws?.description || '',
-      industry: ws?.industry || 'Technology / Software',
-      businessModel: 'B2B',
-      stage: 'LAUNCHED',
-      marketsServed: ['Global'],
-      primaryObjective: 'Scale market adoption and improve competitive win rate',
-      customerSegments: ws?.targetAudience ? [ws.targetAudience] : [],
-      profileCompleteness: 35,
+      description: ws?.description?.trim() || '',
+      industry: ws?.industry?.trim() || '',
+      businessModel: undefined,
+      stage: undefined,
+      marketsServed: [],
+      primaryObjective: '',
+      customerSegments: ws?.targetAudience?.trim() ? [ws.targetAudience.trim()] : [],
+      profileCompleteness: 0,
+      verificationCoverage: 0,
+      missingFields: [],
       createdAt: now,
       updatedAt: now,
     };
-    initial.profileCompleteness = this.calculateCompleteness(initial);
+    const details = this.calculateCompletenessDetails(initial);
+    initial.profileCompleteness = details.score;
+    initial.missingFields = details.missingFields;
     return db.saveCompanyProfile(initial);
   }
 
   /**
-   * Updates CompanyProfile with partial fields, recalculating completeness
+   * Updates CompanyProfile with partial fields, recalculating completeness honestly
    */
   public async updateProfile(
     workspaceId: string,
@@ -89,7 +142,10 @@ export class CompanyIntelligenceService {
       workspaceId,
       updatedAt: new Date().toISOString(),
     };
-    updated.profileCompleteness = this.calculateCompleteness(updated);
+    const details = this.calculateCompletenessDetails(updated);
+    updated.profileCompleteness = details.score;
+    updated.missingFields = details.missingFields;
+    updated.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
     db.saveCompanyProfile(updated);
 
     // Sync with Workspace model if businessName or description changed
@@ -347,18 +403,20 @@ export class CompanyIntelligenceService {
       changeSummary.push('Baseline profile initialized from user documentation.');
     }
 
-    // Build What We Know (Hard verified facts from successful crawl pages)
+    // Build What We Know (Strictly only verified facts from successful crawl pages)
     const whatWeKnow: FactEntry[] = [];
-    whatWeKnow.push({
-      id: `fact_${workspaceId}_domain`,
-      claim: `Official domain ${company.website} is active, resolvable, and security-validated.`,
-      category: 'INFRASTRUCTURE',
-      epistemicStatus: 'WHAT_WE_KNOW',
-      sourceUrl: company.website,
-      confidenceScore: 100,
-      isUserVerified: true,
-      timestamp: now,
-    });
+    if (company.website && company.website.trim() && crawledPages.length > 0) {
+      whatWeKnow.push({
+        id: `fact_${workspaceId}_domain`,
+        claim: `Official domain ${company.website} is active, resolvable, and indexed (${crawledPages.length} page(s)).`,
+        category: 'INFRASTRUCTURE',
+        epistemicStatus: 'WHAT_WE_KNOW',
+        sourceUrl: company.website,
+        confidenceScore: 100,
+        isUserVerified: false,
+        timestamp: now,
+      });
+    }
 
     for (const page of crawledPages.slice(0, 5)) {
       if (page.headings && page.headings.length > 0) {
@@ -646,11 +704,11 @@ Return strict JSON:
 }`;
 
     const fallback = {
-      positioningSummary: `${company.companyName} operates in ${company.industry} (${company.businessModel}) targeting ${company.primaryObjective}.`,
-      targetSegments: ['B2B Decision Makers', 'Growth & Strategy Teams'],
+      positioningSummary: `${company.companyName || 'Company'} operates in ${company.industry || 'its target industry'} (${company.businessModel || 'unspecified model'})${company.primaryObjective ? ` targeting ${company.primaryObjective}` : ''}.`,
+      targetSegments: company.customerSegments?.length ? company.customerSegments : ['Target Buyers'],
       productsAndServices: [company.tagline || company.description].filter(Boolean).slice(0, 3),
       candidateCompetitors: db.getWarRoomCompetitors(workspaceId).map(c => c.name).slice(0, 5),
-      marketSegments: [company.industry || 'Software & AI'],
+      marketSegments: [company.industry || 'Software & Services'].filter(Boolean),
     };
 
     const res = await aiOrchestrator.orchestrateStructured<typeof fallback>(

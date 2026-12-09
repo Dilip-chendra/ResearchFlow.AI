@@ -72,6 +72,9 @@ import {
   OpenRouterControlConfig,
   OpenRouterUsageEntry,
   VectorIndexChunk,
+  UserRole,
+  AccountStatus,
+  AdminSecurityEvent,
 } from '../types';
 import { logger } from '../utils/logger';
 import { neonAdapter } from './neonAdapter';
@@ -103,6 +106,7 @@ export interface UserSession {
 // Default demo user & workspace for instant demo sandbox
 export const DEMO_USER_ID = 'usr_demo_founder';
 export const DEMO_WORKSPACE_ID = 'ws_demo_sandbox';
+export const FOUNDER_EMAIL = 'dilip.madagari@gmail.com';
 
 const DEFAULT_USER: User = {
   id: DEMO_USER_ID,
@@ -279,6 +283,7 @@ export class PersistentDatabaseStore {
   private openRouterControlConfigs: Map<string, OpenRouterControlConfig> = new Map();
   private openRouterUsageEntries: OpenRouterUsageEntry[] = [];
   private vectorIndexChunks: Map<string, VectorIndexChunk> = new Map();
+  private securityEvents: AdminSecurityEvent[] = [];
   private revokedTokens: Set<string> = new Set();
   public isHydrated = false;
   private hydrationPromise: Promise<void> | null = null;
@@ -654,9 +659,12 @@ export class PersistentDatabaseStore {
   }
 
   constructor() {
+    const customDbFile = (process.env.RF_DB_FILE || '').trim();
     const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
     const defaultDataDir = path.join(process.cwd(), 'data');
-    const writableDir = isServerless ? path.join('/tmp', 'data') : defaultDataDir;
+    const writableDir = customDbFile
+      ? path.dirname(path.resolve(customDbFile))
+      : (isServerless ? path.join('/tmp', 'data') : defaultDataDir);
 
     if (!fs.existsSync(writableDir)) {
       try {
@@ -665,7 +673,9 @@ export class PersistentDatabaseStore {
         logger.warn('Could not create data directory:', err);
       }
     }
-    this.dataFilePath = path.join(writableDir, 'researchflow_db.json');
+    this.dataFilePath = customDbFile
+      ? path.resolve(customDbFile)
+      : path.join(writableDir, 'researchflow_db.json');
 
     this.loadFromDisk();
 
@@ -833,7 +843,7 @@ export class PersistentDatabaseStore {
     ];
 
     let targetPath = this.dataFilePath;
-    if (!fs.existsSync(targetPath)) {
+    if (!process.env.RF_DB_FILE && !fs.existsSync(targetPath)) {
       const foundCandidate = candidatePaths.find(p => {
         try { return fs.existsSync(p); } catch { return false; }
       });
@@ -923,6 +933,7 @@ export class PersistentDatabaseStore {
       if (parsed.openRouterControlConfigs) this.openRouterControlConfigs = new Map(parsed.openRouterControlConfigs);
       if (parsed.openRouterUsageEntries) this.openRouterUsageEntries = parsed.openRouterUsageEntries;
       if (parsed.vectorIndexChunks) this.vectorIndexChunks = new Map(parsed.vectorIndexChunks);
+      if (parsed.securityEvents) this.securityEvents = parsed.securityEvents;
 
       // Auto-migrate legacy avatar URLs to individual distinct initials / custom avatars
       for (const [uid, user] of this.users.entries()) {
@@ -1032,6 +1043,7 @@ export class PersistentDatabaseStore {
         openRouterControlConfigs: Array.from(this.openRouterControlConfigs.entries()),
         openRouterUsageEntries: this.openRouterUsageEntries,
         vectorIndexChunks: Array.from(this.vectorIndexChunks.entries()),
+        securityEvents: this.securityEvents,
       };
 
       const dataDir = path.dirname(this.dataFilePath);
@@ -1148,6 +1160,7 @@ export class PersistentDatabaseStore {
       }
     }
 
+    const isVerifiedFounder = normalizedEmail === FOUNDER_EMAIL;
     const user: User = {
       id: userId,
       email: data.email.trim(),
@@ -1157,6 +1170,10 @@ export class PersistentDatabaseStore {
       avatarType,
       avatarValue,
       avatarUrl: profileImageUrl || '',
+      role: isVerifiedFounder ? 'SUPER_ADMIN' : 'USER',
+      isFounder: isVerifiedFounder,
+      status: 'ACTIVE',
+      authProvider: 'PASSWORD',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -1400,7 +1417,39 @@ export class PersistentDatabaseStore {
     return user;
   }
 
+  /**
+   * Binds immutable founder SUPER_ADMIN role only after verified authentication of dilip.madagari@gmail.com.
+   */
+  public bindFounderRoleIfVerified(user: User, verifiedAuth = false): User {
+    if (!verifiedAuth || !user?.email) return user;
+    if (user.email.trim().toLowerCase() !== FOUNDER_EMAIL) return user;
+    if (user.id === DEMO_USER_ID || user.id === 'usr_default_founder') return user;
+
+    if (user.role !== 'SUPER_ADMIN' || !user.isFounder) {
+      user.role = 'SUPER_ADMIN';
+      user.isFounder = true;
+      user.status = user.status || 'ACTIVE';
+      user.updatedAt = new Date().toISOString();
+      this.users.set(user.id, user);
+      this.recordSecurityEvent({
+        type: 'FOUNDER_PRIVILEGE_BOUND',
+        actorUserId: user.id,
+        actorEmailMasked: this.maskEmail(user.email),
+        targetUserId: user.id,
+        summary: `Bound immutable founder SUPER_ADMIN role to verified user ID ${user.id}`,
+      });
+      if (neonAdapter.isAvailable()) {
+        this.trackNeonWrite(neonAdapter.saveUser(user), 'bindFounderUser');
+      }
+      this.scheduleSave();
+    }
+    return user;
+  }
+
   authenticateUser(email: string, password?: string): { user: User; token: string } | null {
+    if (!password || !password.trim()) {
+      return null;
+    }
     const normalizedEmail = email.trim().toLowerCase();
     let account = this.userAccounts.get(normalizedEmail);
     if (!account) {
@@ -1413,11 +1462,9 @@ export class PersistentDatabaseStore {
     }
     if (!account) return null;
 
-    if (password) {
-      const candidateHash = this.hashPassword(password, account.salt);
-      if (candidateHash !== account.passwordHash) {
-        return null;
-      }
+    const candidateHash = this.hashPassword(password, account.salt);
+    if (candidateHash !== account.passwordHash) {
+      return null;
     }
 
     let user = this.getUser(account.id);
@@ -1431,11 +1478,19 @@ export class PersistentDatabaseStore {
         avatarValue: account.avatarValue || this.computeInitials(account.name),
         avatarUrl: account.avatarUrl || '',
         profileImageUrl: account.profileImageUrl || '',
+        role: 'USER',
+        status: 'ACTIVE',
+        authProvider: 'PASSWORD',
         createdAt: account.createdAt,
         updatedAt: account.updatedAt,
       };
       this.users.set(user.id, user);
     }
+
+    if (user.status === 'SUSPENDED') {
+      return null;
+    }
+    user = this.bindFounderRoleIfVerified(user, true);
 
     const token = this.createSession(user.id);
     this.saveToDiskSync();
@@ -1443,6 +1498,9 @@ export class PersistentDatabaseStore {
   }
 
   async authenticateUserAsync(email: string, password?: string): Promise<{ user: User; token: string } | null> {
+    if (!password || !password.trim()) {
+      return null;
+    }
     const normalizedEmail = email.trim().toLowerCase();
     let account = this.userAccounts.get(normalizedEmail);
     if (!account) {
@@ -1479,11 +1537,9 @@ export class PersistentDatabaseStore {
 
     if (!account) return null;
 
-    if (password) {
-      const candidateHash = this.hashPassword(password, account.salt);
-      if (candidateHash !== account.passwordHash) {
-        return null;
-      }
+    const candidateHash = this.hashPassword(password, account.salt);
+    if (candidateHash !== account.passwordHash) {
+      return null;
     }
 
     let user = this.getUser(account.id);
@@ -1497,15 +1553,58 @@ export class PersistentDatabaseStore {
         avatarValue: account.avatarValue !== undefined ? account.avatarValue : this.computeInitials(account.name),
         avatarUrl: account.avatarUrl || '',
         profileImageUrl: account.profileImageUrl || '',
+        role: 'USER',
+        status: 'ACTIVE',
+        authProvider: 'PASSWORD',
         createdAt: account.createdAt,
         updatedAt: account.updatedAt,
       };
       this.users.set(user.id, user);
     }
 
+    if (user.status === 'SUSPENDED') {
+      return null;
+    }
+    user = this.bindFounderRoleIfVerified(user, true);
+
     const token = this.createSession(user.id);
     this.saveToDiskSync();
     return { user, token };
+  }
+
+  /**
+   * Issues a session ONLY after external cryptographic identity verification (e.g. verified Google OAuth id_token).
+   */
+  issueSessionForVerifiedOAuth(params: {
+    email: string;
+    name?: string;
+    avatarUrl?: string;
+  }): { user: User; token: string; isNewUser: boolean } {
+    const normalizedEmail = params.email.trim().toLowerCase();
+    let user = this.getUserByEmail(normalizedEmail);
+    let isNewUser = false;
+
+    if (!user) {
+      isNewUser = true;
+      const randomPassword = crypto.randomBytes(24).toString('hex');
+      const reg = this.registerUser({
+        email: normalizedEmail,
+        password: randomPassword,
+        name: params.name?.trim() || normalizedEmail.split('@')[0],
+        avatarUrl: params.avatarUrl,
+      });
+      user = reg.user;
+      user.authProvider = 'GOOGLE_OAUTH';
+      user = this.bindFounderRoleIfVerified(user, true);
+      return { user, token: reg.token, isNewUser };
+    }
+
+    if (user.status === 'SUSPENDED') {
+      throw new Error('Account is suspended. Contact administrator.');
+    }
+    user = this.bindFounderRoleIfVerified(user, true);
+    const token = this.createSession(user.id);
+    return { user, token, isNewUser };
   }
 
   createSession(userId: string): string {
@@ -1591,9 +1690,9 @@ export class PersistentDatabaseStore {
         if (!user) {
           const displayName = payload.displayName || payload.name || (payload.email ? payload.email.split('@')[0] : 'User');
           const avatarType = payload.avatarType || 'INITIALS';
-          const avatarValue = payload.avatarValue !== undefined
-            ? payload.avatarValue
-            : (avatarType === 'INITIALS' ? this.computeInitials(payload.name || displayName) : '');
+          const avatarValue = avatarType === 'EMOJI'
+            ? (payload.avatarValue || '🎯')
+            : (avatarType === 'INITIALS' ? (payload.avatarValue || this.computeInitials(payload.name || displayName)) : '');
           user = {
             id: payload.uid,
             email: payload.email,
@@ -1603,35 +1702,18 @@ export class PersistentDatabaseStore {
             avatarValue,
             avatarUrl: payload.avatarUrl || '',
             profileImageUrl: payload.profileImageUrl || '',
+            role: 'USER',
+            status: 'ACTIVE',
             createdAt: new Date(payload.iat || Date.now()).toISOString(),
             updatedAt: new Date(payload.iat || Date.now()).toISOString(),
           };
           this.users.set(user.id, user);
-
-          const userWorkspaces = this.getWorkspacesForUser(user.id);
-          if (userWorkspaces.length === 0) {
-            const ws = this.createWorkspace({
-              id: `ws_${user.id.replace('usr_', '')}`,
-              name: `${user.name}'s Workspace`,
-              businessName: `${user.name}'s Product`,
-              description: `Autonomous market intelligence and campaign workspace for ${user.name}.`,
-              industry: 'Technology & Digital Services',
-              targetAudience: 'Founders, marketers, and decision makers',
-              ownerId: user.id,
-              createdAt: user.createdAt,
-              updatedAt: user.updatedAt,
-            });
-            this.addMember({
-              id: `mem_${user.id.replace('usr_', '')}`,
-              workspaceId: ws.id,
-              name: user.name,
-              email: user.email,
-              role: 'OWNER',
-              title: 'Founder & CEO',
-              department: 'Leadership',
-              joinedAt: user.createdAt,
-            });
-          }
+        }
+        if (user.status === 'SUSPENDED') {
+          return null;
+        }
+        if (user.email?.toLowerCase() === FOUNDER_EMAIL && this.userAccounts.has(FOUNDER_EMAIL)) {
+          user = this.bindFounderRoleIfVerified(user, true);
         }
 
         this.sessions.set(token, {
@@ -1772,11 +1854,18 @@ export class PersistentDatabaseStore {
             avatarValue: account.avatarValue || this.computeInitials(account.name),
             avatarUrl: account.avatarUrl || '',
             profileImageUrl: account.profileImageUrl || '',
+            role: 'USER',
+            status: 'ACTIVE',
             createdAt: account.createdAt,
             updatedAt: account.updatedAt,
           };
           this.users.set(user.id, user);
         }
+
+        if (user.status === 'SUSPENDED') {
+          return null;
+        }
+        user = this.bindFounderRoleIfVerified(user, true);
 
         const sessionToken = this.createSession(user.id);
         this.saveToDiskSync();
@@ -1919,7 +2008,7 @@ export class PersistentDatabaseStore {
   }
 
   isUserAuthorizedForWorkspace(userId: string, workspaceId: string): boolean {
-    if ((userId === 'usr_demo_founder' || userId === 'usr_default_founder') && (workspaceId === 'ws_demo_sandbox' || workspaceId === 'ws_default_prod')) {
+    if ((userId === DEMO_USER_ID || userId === 'usr_default_founder') && workspaceId === DEMO_WORKSPACE_ID) {
       return true;
     }
 
@@ -1928,9 +2017,12 @@ export class PersistentDatabaseStore {
     if (ws.ownerId === userId) return true;
 
     const user = this.getUser(userId);
-    const userEmail = user?.email?.toLowerCase();
+    if (!user) return false;
+    const userEmail = user.email?.trim().toLowerCase();
     const members = this.listMembers(workspaceId);
-    return members.some(m => m.id === userId || (userEmail && m.email.toLowerCase() === userEmail));
+    return members.some(
+      m => m.id === userId || (userEmail && m.email && m.email.trim().toLowerCase() === userEmail)
+    );
   }
 
   createWorkspace(workspace: Workspace): Workspace {
@@ -4646,6 +4738,133 @@ export class PersistentDatabaseStore {
     }
     if (removed > 0) this.scheduleSave();
     return removed;
+  }
+
+  // ----------------------------------------------------
+  // Security Audit & Admin Control Center Helpers
+  // ----------------------------------------------------
+  recordSecurityEvent(evt: Omit<AdminSecurityEvent, 'id' | 'timestamp'>): AdminSecurityEvent {
+    const entry: AdminSecurityEvent = {
+      ...evt,
+      id: `sec_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      timestamp: new Date().toISOString(),
+    };
+    this.securityEvents.unshift(entry);
+    if (this.securityEvents.length > 2000) {
+      this.securityEvents = this.securityEvents.slice(0, 2000);
+    }
+    this.scheduleSave();
+    this.persistEntity('security_events', entry.id, entry.targetWorkspaceId || null, entry);
+    return entry;
+  }
+
+  listSecurityEvents(limit = 100): AdminSecurityEvent[] {
+    return this.securityEvents.slice(0, limit);
+  }
+
+  listAllUsersSanitized(): Array<{
+    id: string;
+    email: string;
+    name: string;
+    displayName?: string;
+    role: UserRole;
+    isFounder: boolean;
+    status: AccountStatus;
+    workspaceCount: number;
+    planId: string;
+    runsUsed: number;
+    createdAt: string;
+  }> {
+    return Array.from(this.users.values())
+      .filter(u => u.id !== 'usr_default_founder')
+      .map(u => {
+        const wsList = this.getWorkspacesForUser(u.id);
+        const primaryWsId = wsList[0]?.id || '';
+        const sub = primaryWsId ? this.getSubscription(primaryWsId) : undefined;
+        const usage = primaryWsId ? this.getQuotaUsage(primaryWsId) : undefined;
+        const isFounder = u.email?.trim().toLowerCase() === FOUNDER_EMAIL && Boolean(u.isFounder);
+        return {
+          id: u.id,
+          email: isFounder ? u.email : this.maskEmail(u.email),
+          name: u.name,
+          displayName: u.displayName || u.name,
+          role: isFounder ? 'SUPER_ADMIN' : (u.role || 'USER'),
+          isFounder,
+          status: u.status || 'ACTIVE',
+          workspaceCount: wsList.length,
+          planId: isFounder ? 'founder_super_admin' : (sub?.planId || 'free'),
+          runsUsed: usage?.researchRunsUsed || 0,
+          createdAt: u.createdAt,
+        };
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  updateUserAdminControls(
+    actorUser: User,
+    targetUserId: string,
+    updates: { role?: UserRole; status?: AccountStatus }
+  ): User {
+    const target = this.getUser(targetUserId);
+    if (!target) throw new Error('Target user not found');
+
+    const targetIsFounder = target.email?.trim().toLowerCase() === FOUNDER_EMAIL && Boolean(target.isFounder);
+    if (targetIsFounder && (updates.status === 'SUSPENDED' || (updates.role && updates.role !== 'SUPER_ADMIN'))) {
+      throw new Error('Cannot downgrade or suspend the verified Founder SUPER_ADMIN account.');
+    }
+    if (updates.role === 'SUPER_ADMIN' && target.email?.trim().toLowerCase() !== FOUNDER_EMAIL) {
+      throw new Error('SUPER_ADMIN role is strictly reserved for the verified Founder identity.');
+    }
+
+    if (updates.role) target.role = updates.role;
+    if (updates.status) target.status = updates.status;
+    target.updatedAt = new Date().toISOString();
+    this.users.set(target.id, target);
+    if (neonAdapter.isAvailable()) {
+      this.trackNeonWrite(neonAdapter.saveUser(target), 'adminUpdateUser');
+    }
+    this.scheduleSave();
+
+    this.recordSecurityEvent({
+      type: 'ADMIN_ACTION',
+      actorUserId: actorUser.id,
+      actorEmailMasked: this.maskEmail(actorUser.email),
+      targetUserId: target.id,
+      summary: `Admin updated user ${this.maskEmail(target.email)}: role=${target.role}, status=${target.status}`,
+    });
+
+    return target;
+  }
+
+  listAllResearchJobsAdmin(limit = 100): Array<{
+    id: string;
+    workspaceId: string;
+    businessName: string;
+    status: JobStatus;
+    progressPercent: number;
+    currentStage?: string;
+    errorMessage?: string;
+    createdAt: string;
+    startedAt?: string;
+    completedAt?: string;
+    durationMs?: number;
+  }> {
+    return Array.from(this.researchJobs.values())
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit)
+      .map(j => ({
+        id: j.id,
+        workspaceId: j.workspaceId,
+        businessName: j.businessName,
+        status: j.status,
+        progressPercent: j.progressPercent,
+        currentStage: j.currentStage,
+        errorMessage: j.errorMessage,
+        createdAt: j.createdAt,
+        startedAt: j.startedAt,
+        completedAt: j.completedAt,
+        durationMs: j.durationMs,
+      }));
   }
 }
 

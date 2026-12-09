@@ -47,10 +47,9 @@ app.use(async (_req, _res, next) => {
   next();
 });
 
-// Seed demo data on initial cold boot safely
+// Seed demo data on initial cold boot strictly for isolated demo sandbox
 try {
   demoService.seedDemoJob('ws_demo_sandbox');
-  demoService.seedDemoJob('ws_default_prod');
 } catch (err) {
   logger.warn('Seed demo sandbox on serverless boot:', err);
 }

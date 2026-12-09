@@ -32,7 +32,8 @@ export class NeonDatabaseAdapter {
   private lastSchemaErrorAt = 0;
 
   constructor() {
-    const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    const disableNeon = process.env.RF_DISABLE_NEON === 'true';
+    const dbUrl = disableNeon ? '' : (process.env.DATABASE_URL || process.env.POSTGRES_URL);
     if (dbUrl) {
       try {
         this.sql = neon(dbUrl);
@@ -281,6 +282,10 @@ export class NeonDatabaseAdapter {
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'USER'`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_founder BOOLEAN DEFAULT FALSE`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'ACTIVE'`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_provider TEXT`;
 
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS display_name TEXT`;
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
@@ -398,6 +403,10 @@ export class NeonDatabaseAdapter {
         avatarValue: r.avatar_value || '',
         avatarUrl: r.avatar_url || '',
         profileImageUrl: r.profile_image_url || '',
+        role: r.role || 'USER',
+        isFounder: Boolean(r.is_founder),
+        status: r.status || 'ACTIVE',
+        authProvider: r.auth_provider || 'PASSWORD',
         createdAt: new Date(r.created_at).toISOString(),
         updatedAt: new Date(r.updated_at).toISOString(),
       }));
@@ -459,8 +468,8 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -469,6 +478,10 @@ export class NeonDatabaseAdapter {
           avatar_value = EXCLUDED.avatar_value,
           avatar_url = EXCLUDED.avatar_url,
           profile_image_url = EXCLUDED.profile_image_url,
+          role = EXCLUDED.role,
+          is_founder = EXCLUDED.is_founder,
+          status = EXCLUDED.status,
+          auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
           updated_at = NOW()
       `;
 
@@ -502,8 +515,8 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -512,6 +525,10 @@ export class NeonDatabaseAdapter {
           avatar_value = EXCLUDED.avatar_value,
           avatar_url = EXCLUDED.avatar_url,
           profile_image_url = EXCLUDED.profile_image_url,
+          role = EXCLUDED.role,
+          is_founder = EXCLUDED.is_founder,
+          status = EXCLUDED.status,
+          auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
           updated_at = NOW()
       `;
 
@@ -660,6 +677,10 @@ export class NeonDatabaseAdapter {
           avatarValue: uRow.avatar_value || account.avatarValue || '',
           avatarUrl: uRow.avatar_url || account.avatarUrl || '',
           profileImageUrl: uRow.profile_image_url || account.profileImageUrl || '',
+          role: uRow.role || 'USER',
+          isFounder: Boolean(uRow.is_founder),
+          status: uRow.status || 'ACTIVE',
+          authProvider: uRow.auth_provider || 'PASSWORD',
           createdAt: new Date(uRow.created_at).toISOString(),
           updatedAt: new Date(uRow.updated_at).toISOString(),
         };
@@ -715,6 +736,10 @@ export class NeonDatabaseAdapter {
           avatarValue: uRow.avatar_value || account.avatarValue || '',
           avatarUrl: uRow.avatar_url || account.avatarUrl || '',
           profileImageUrl: uRow.profile_image_url || account.profileImageUrl || '',
+          role: uRow.role || 'USER',
+          isFounder: Boolean(uRow.is_founder),
+          status: uRow.status || 'ACTIVE',
+          authProvider: uRow.auth_provider || 'PASSWORD',
           createdAt: new Date(uRow.created_at).toISOString(),
           updatedAt: new Date(uRow.updated_at).toISOString(),
         };

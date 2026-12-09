@@ -41,7 +41,7 @@ import { AddPropertyModal } from './AddPropertyModal';
 import { CompanyIntelligenceWizard } from './CompanyIntelligenceWizard';
 
 export const CompanyIntelligenceDashboard: React.FC = () => {
-  const { activeWorkspace, addToast } = useWorkspace();
+  const { activeWorkspace, addToast, setIsNewResearchModalOpen } = useWorkspace();
   const [isWizardMode, setIsWizardMode] = useState(false);
   const [activeTab, setActiveTab] = useState<'8d' | 'footprint' | 'product' | 'customer' | 'telemetry' | 'corrections'>('8d');
   const [isLoading, setIsLoading] = useState(true);
@@ -164,8 +164,23 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
     );
   }
 
-  const completeness = profile?.profileCompleteness || 0;
-  const verifiedFactsCount = (businessIntel?.whatWeKnow.length || 0) + (businessIntel?.whatIndependentSourcesConfirm.length || 0);
+  const completeness = profile?.profileCompleteness ?? 0;
+  const verificationCoverage = profile?.verificationCoverage ?? 0;
+  const verifiedFactsCount =
+    (businessIntel?.whatWeKnow?.filter(f => Boolean(f.sourceUrl) || f.isUserVerified).length || 0) +
+    (businessIntel?.whatIndependentSourcesConfirm?.length || 0);
+  const connectedPropsCount = digitalProps.filter((p) => p.status === 'CONNECTED').length;
+  const latestCrawl = crawlJobs[0];
+  const indexedPagesCount = latestCrawl
+    ? (latestCrawl.pagesAnalyzed || 0)
+    : digitalProps.reduce((acc, p) => acc + (p.pageCount || 0), 0);
+  const crawlStatusLabel = !latestCrawl
+    ? 'Not started'
+    : latestCrawl.status === 'FAILED'
+    ? 'Crawl failed'
+    : indexedPagesCount === 0 && latestCrawl.status === 'COMPLETED'
+    ? 'No usable pages found'
+    : latestCrawl.status;
 
   return (
     <div className="space-y-6">
@@ -174,19 +189,26 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-              Verified Company Intelligence
+              Company Intelligence
             </span>
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-600 border border-zinc-200">
-              {profile?.stage || 'LAUNCHED'}
-            </span>
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-600 border border-zinc-200">
-              {profile?.businessModel || 'B2B'}
+            {profile?.stage && (
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-600 border border-zinc-200">
+                {profile.stage}
+              </span>
+            )}
+            {profile?.businessModel && (
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-600 border border-zinc-200">
+                {profile.businessModel}
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
+              {verificationCoverage}% Verification Coverage
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             <HeadlineEntrance as="h1" className="text-2xl font-bold text-zinc-900 tracking-tight">
-              {profile?.companyName || 'NextGen Resume AI'}
+              {profile?.companyName || activeWorkspace?.businessName || activeWorkspace?.name || 'Complete Company Setup'}
             </HeadlineEntrance>
             {profile?.website && (
               <a
@@ -195,14 +217,14 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                 rel="noreferrer"
                 className="text-xs text-zinc-400 hover:text-indigo-600 flex items-center gap-1 font-mono"
               >
-                <span>{profile.website.replace('https://', '')}</span>
+                <span>{profile.website.replace(/^https?:\/\//, '')}</span>
                 <ExternalLink className="w-3 h-3 shrink-0" />
               </a>
             )}
           </div>
 
           <p className="text-xs text-zinc-500 max-w-2xl leading-relaxed">
-            {profile?.description || 'AI-powered ATS resume builder & interview coaching platform.'}
+            {profile?.description || activeWorkspace?.description || 'Add your company website, business model, and target segments to unlock tailored competitor intelligence.'}
           </p>
         </div>
 
@@ -212,7 +234,7 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             className="px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Property</span>
+            <span>Connect Website / Property</span>
           </button>
 
           <button
@@ -229,14 +251,14 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
           >
             {isCrawling ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{isCrawling ? 'Crawling...' : 'Deep Re-Crawl'}</span>
+            <span>{isCrawling ? 'Crawling...' : (latestCrawl ? 'Deep Re-Crawl' : 'Run Website Crawl')}</span>
           </button>
         </div>
       </div>
 
-      {/* Top 4 KPI Metric Cards */}
+      {/* Top 4 Honest KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Completeness */}
+        {/* KPI 1: Profile Completeness (User-filled fields only) */}
         <div className="bg-white p-5 rounded-2xl border border-zinc-200/80 shadow-xs space-y-2">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-[11px] font-semibold uppercase tracking-wider">Profile Completeness</span>
@@ -244,11 +266,20 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold text-zinc-900">{completeness}%</span>
-            <span className="text-[11px] text-zinc-400">verified attributes</span>
+            <span className="text-[11px] text-zinc-400">profile inputs filled</span>
           </div>
           <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
             <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${completeness}%` }} />
           </div>
+          {profile?.missingFields && profile.missingFields.length > 0 && (
+            <button
+              onClick={() => setIsWizardMode(true)}
+              className="text-[11px] text-indigo-600 hover:underline font-medium text-left truncate block w-full"
+              title={`Missing: ${profile.missingFields.join(', ')}`}
+            >
+              Missing: {profile.missingFields.slice(0, 2).join(', ')}
+            </button>
+          )}
         </div>
 
         {/* KPI 2: Digital Properties */}
@@ -257,44 +288,73 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             <span className="text-[11px] font-semibold uppercase tracking-wider">Digital Properties</span>
             <Globe className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">{digitalProps.length}</span>
-            <span className="text-[11px] text-emerald-600 font-medium">active sources</span>
-          </div>
-          <p className="text-[11px] text-zinc-400 truncate">
-            {digitalProps.filter((p) => p.status === 'CONNECTED').length} connected & analyzed
-          </p>
+          {digitalProps.length === 0 ? (
+            <>
+              <p className="text-xs font-semibold text-zinc-800">No sources connected yet</p>
+              <p className="text-[11px] text-zinc-500">Connect your website to begin collecting company intelligence.</p>
+              <button
+                onClick={() => setIsAddPropOpen(true)}
+                className="text-[11px] font-bold text-indigo-600 hover:underline"
+              >
+                + Connect website
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-zinc-900">{digitalProps.length}</span>
+                <span className="text-[11px] text-emerald-600 font-medium">connected sources</span>
+              </div>
+              <p className="text-[11px] text-zinc-400 truncate">
+                {connectedPropsCount} analyzed • {digitalProps.filter(p => p.status === 'AWAITING_ANALYSIS').length} pending
+              </p>
+            </>
+          )}
         </div>
 
-        {/* KPI 3: Ground-Truth Facts */}
+        {/* KPI 3: Ground-Truth Verified Facts */}
         <div className="bg-white p-5 rounded-2xl border border-zinc-200/80 shadow-xs space-y-2">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-[11px] font-semibold uppercase tracking-wider">Verified Facts</span>
             <ShieldCheck className="w-4 h-4 text-purple-600" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">{verifiedFactsCount}</span>
-            <span className="text-[11px] text-purple-600 font-medium">hard evidence</span>
-          </div>
-          <p className="text-[11px] text-zinc-400 truncate">
-            {corrections.length} user-verified ground-truth edits
-          </p>
+          {verifiedFactsCount === 0 ? (
+            <>
+              <p className="text-xs font-semibold text-zinc-800">No verified insights yet</p>
+              <p className="text-[11px] text-zinc-500">Run your first research analysis or crawl to verify source facts.</p>
+              <button
+                onClick={() => setIsNewResearchModalOpen(true)}
+                className="text-[11px] font-bold text-purple-700 hover:underline"
+              >
+                + Start research
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-zinc-900">{verifiedFactsCount}</span>
+                <span className="text-[11px] text-purple-600 font-medium">source-backed facts</span>
+              </div>
+              <p className="text-[11px] text-zinc-400 truncate">
+                {corrections.length} user-confirmed edits ({verificationCoverage}% coverage)
+              </p>
+            </>
+          )}
         </div>
 
-        {/* KPI 4: Crawl Telemetry */}
+        {/* KPI 4: Honest Crawl Telemetry */}
         <div className="bg-white p-5 rounded-2xl border border-zinc-200/80 shadow-xs space-y-2">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-[11px] font-semibold uppercase tracking-wider">Crawl Freshness</span>
             <Radar className="w-4 h-4 text-amber-600" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">
-              {crawlJobs[0]?.pagesAnalyzed || digitalProps.reduce((acc, p) => acc + (p.pageCount || 0), 0)}
-            </span>
+            <span className="text-2xl font-bold text-zinc-900">{indexedPagesCount}</span>
             <span className="text-[11px] text-zinc-400">pages indexed</span>
           </div>
-          <p className="text-[11px] text-zinc-400 truncate">
-            Status: {crawlJobs[0]?.status || 'COMPLETED'}
+          <p className="text-[11px] text-zinc-500 truncate">
+            Status: <span className="font-semibold text-zinc-700">{crawlStatusLabel}</span>
+            {latestCrawl?.completedAt ? ` (${new Date(latestCrawl.completedAt).toLocaleDateString()})` : ''}
           </p>
         </div>
       </div>

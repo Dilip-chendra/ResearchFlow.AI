@@ -1,5 +1,6 @@
+import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
-import { db } from '../db/store';
+import { db, DEMO_WORKSPACE_ID, FOUNDER_EMAIL } from '../db/store';
 import { researchService } from '../services/researchService';
 import { conflictService } from '../services/conflictService';
 import { evaluationService } from '../services/evaluationService';
@@ -42,7 +43,7 @@ import { extractAndParseJson } from '../utils/jsonParser';
 
 export const apiRouter = Router();
 
-// Ensure Neon hydration/incremental sync on API requests and flush Neon writes before responding to mutations
+// Ensure Neon hydration/incremental sync + FAIL-CLOSED authentication & tenant isolation middleware
 apiRouter.use(async (req, res, next) => {
   try {
     await db.ensureHydrated();
@@ -51,6 +52,43 @@ apiRouter.use(async (req, res, next) => {
     }
   } catch (err: any) {
     logger.warn('[API] Middleware sync warning:', err?.message || err);
+  }
+
+  if (req.method !== 'OPTIONS') {
+    const reqPath = (req.path || '').toLowerCase();
+    const isPublicRoute =
+      reqPath === '/health' ||
+      reqPath === '/auth/login' ||
+      reqPath === '/auth/signup' ||
+      reqPath === '/auth/register' ||
+      reqPath === '/auth/forgot-password' ||
+      reqPath === '/auth/reset-password' ||
+      reqPath === '/auth/logout' ||
+      reqPath === '/auth/google' ||
+      reqPath === '/auth/demo' ||
+      reqPath === '/billing/plans' ||
+      reqPath === '/billing/webhook' ||
+      reqPath.startsWith('/share/research/');
+
+    if (!isPublicRoute) {
+      const user = getAuthUser(req);
+      const isDemoSandbox = req.headers['x-demo-mode'] === 'true' && !req.headers['authorization'];
+      if (!user && !isDemoSandbox) {
+        const attemptedWs = (req.headers['x-workspace-id'] as string) || '';
+        if (attemptedWs && attemptedWs !== DEMO_WORKSPACE_ID) {
+          db.recordSecurityEvent({
+            type: 'AUTH_FAILURE',
+            targetWorkspaceId: attemptedWs,
+            endpoint: req.originalUrl,
+            summary: `Blocked unauthenticated request targeting workspace ${attemptedWs}`,
+          });
+        }
+        return res.status(401).json({ error: 'Authentication required. Please log in or enter Demo Mode.' });
+      }
+      if (user && user.status === 'SUSPENDED') {
+        return res.status(403).json({ error: 'Account suspended. Contact administrator.' });
+      }
+    }
   }
 
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
@@ -69,67 +107,81 @@ apiRouter.use(async (req, res, next) => {
   next();
 });
 
-// Helper to extract authenticated user from Request
+// Helper to extract ONLY cryptographically verified authenticated user from Request (never trusts x-user-id headers!)
 export function getAuthUser(req: Request): User | null {
   const authHeader = req.headers['authorization'] || '';
-  const tokenFromHeader = authHeader.startsWith('Bearer ') ? authHeader.substring(7) : (req.headers['x-session-token'] as string);
-  
+  const tokenFromHeader = authHeader.startsWith('Bearer ')
+    ? authHeader.substring(7)
+    : (req.headers['x-session-token'] as string);
+
   if (tokenFromHeader) {
     const user = db.getSessionUser(tokenFromHeader);
-    if (user) return user;
-    return null;
+    if (!user || user.status === 'SUSPENDED') return null;
+    return user;
   }
 
-  // Explicit user ID header if present
-  const explicitUserId = req.headers['x-user-id'] as string;
-  if (explicitUserId) {
-    const user = db.getUser(explicitUserId);
-    if (user) return user;
-  }
-
-  // Explicit demo mode session
-  const isDemo = req.headers['x-demo-mode'] === 'true' || req.query?.demo === 'true';
+  // Only allow explicit read/sandbox demo identity when NO auth token was supplied
+  const isDemo = req.headers['x-demo-mode'] === 'true' && !req.headers['authorization'];
   if (isDemo) {
-    return db.getUser('usr_demo_founder') || db.getUser('usr_default_founder') || null;
+    return db.getUser('usr_demo_founder') || null;
   }
 
   return null;
 }
 
-// Middleware to extract and authorize workspace context
+// Fail-closed middleware helper to extract and strictly authorize workspace context
 export function getWorkspaceId(req: Request, res?: Response): string {
   const user = getAuthUser(req);
-  const requestedWsId = req.headers['x-workspace-id'] as string;
+  const requestedWsId = ((req.headers['x-workspace-id'] as string) || '').trim();
+  const isDemoHeader = req.headers['x-demo-mode'] === 'true';
 
   if (!user) {
-    return requestedWsId || 'ws_demo_sandbox';
+    if (isDemoHeader && !req.headers['authorization']) {
+      return DEMO_WORKSPACE_ID;
+    }
+    throw new Error('UNAUTHENTICATED');
   }
 
-  const isDemo = req.headers['x-demo-mode'] === 'true' || user.id === 'usr_demo_founder' || user.id === 'usr_default_founder';
+  if (user.status === 'SUSPENDED') {
+    throw new Error('ACCOUNT_SUSPENDED');
+  }
 
-  if (isDemo) {
-    return requestedWsId || 'ws_demo_sandbox';
+  if (user.id === 'usr_demo_founder') {
+    if (requestedWsId && requestedWsId !== DEMO_WORKSPACE_ID) {
+      db.recordSecurityEvent({
+        type: 'CROSS_TENANT_BLOCKED',
+        actorUserId: user.id,
+        targetWorkspaceId: requestedWsId,
+        endpoint: req.originalUrl,
+        summary: `Blocked demo session from accessing workspace ${requestedWsId}`,
+      });
+      throw new Error('UNAUTHORIZED_WORKSPACE');
+    }
+    return DEMO_WORKSPACE_ID;
   }
 
   const userWorkspaces = db.getWorkspacesForUser(user.id);
-  let targetWsId = requestedWsId || userWorkspaces[0]?.id;
 
-  if (!targetWsId) {
-    if (userWorkspaces.length > 0) {
-      targetWsId = userWorkspaces[0].id;
-    } else {
-      targetWsId = 'ws_demo_sandbox';
+  if (requestedWsId) {
+    if (requestedWsId === DEMO_WORKSPACE_ID && isDemoHeader) {
+      return DEMO_WORKSPACE_ID;
     }
+    const isAuthorized = db.isUserAuthorizedForWorkspace(user.id, requestedWsId);
+    if (!isAuthorized) {
+      db.recordSecurityEvent({
+        type: 'CROSS_TENANT_BLOCKED',
+        actorUserId: user.id,
+        actorEmailMasked: db.maskEmail(user.email),
+        targetWorkspaceId: requestedWsId,
+        endpoint: req.originalUrl,
+        summary: `Blocked unauthorized workspace access to ${requestedWsId}`,
+      });
+      throw new Error('UNAUTHORIZED_WORKSPACE');
+    }
+    return requestedWsId;
   }
 
-  const isAuthorized = db.isUserAuthorizedForWorkspace(user.id, targetWsId);
-  if (!isAuthorized && targetWsId !== 'ws_demo_sandbox') {
-    if (userWorkspaces.length > 0) {
-      return userWorkspaces[0].id;
-    }
-  }
-
-  return targetWsId;
+  return userWorkspaces[0]?.id || '';
 }
 
 // ----------------------------------------------------
@@ -316,13 +368,38 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
     if (existingAccount) {
       const authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
       if (authResult) {
-        // Matched! Seamlessly log them in and take them to their workspace
-        const workspaces = db.getWorkspacesForUser(authResult.user.id);
+        // Ensure user has a personal workspace if none exist yet; never default to ws_demo_sandbox
+        let workspaces = db.getWorkspacesForUser(authResult.user.id);
+        if (workspaces.length === 0) {
+          const fallbackWs = db.createWorkspace({
+            id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: workspaceName || `${authResult.user.name}'s Workspace`,
+            businessName: businessName || `${authResult.user.name}'s Product`,
+            description: req.body.description || `Autonomous market intelligence and campaign workspace for ${businessName || authResult.user.name}.`,
+            industry: industry || 'Technology & Digital Services',
+            targetAudience: targetAudience || 'Founders, marketers, and decision makers',
+            ownerId: authResult.user.id,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+          db.addMember({
+            id: `mem_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+            workspaceId: fallbackWs.id,
+            name: authResult.user.name,
+            email: authResult.user.email,
+            role: 'OWNER',
+            title: 'Founder & CEO',
+            department: 'Leadership',
+            avatarUrl: authResult.user.avatarUrl,
+            joinedAt: new Date().toISOString(),
+          });
+          workspaces = db.getWorkspacesForUser(authResult.user.id);
+        }
         return res.json({
           user: authResult.user,
           token: authResult.token,
           workspaces,
-          activeWorkspaceId: workspaces[0]?.id || 'ws_demo_sandbox',
+          activeWorkspaceId: workspaces[0]?.id || '',
           message: 'Welcome back! Signed in to your existing account.',
         });
       }
@@ -359,9 +436,9 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
         updatedAt: new Date().toISOString(),
       });
 
-      // Add user as owner member
+      // Add user as owner member with collision-safe ID
       db.addMember({
-        id: `mem_${Date.now()}`,
+        id: `mem_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
         workspaceId: initialWorkspace.id,
         name: user.name,
         email: user.email,
@@ -438,21 +515,14 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   }
 
   if (!authResult) {
-    // If not found, check if it's default founder demo
-    if (email.toLowerCase() === 'founder@researchflow.ai' || email.toLowerCase() === 'alex@growthlabs.io') {
-      const defaultUser = db.getUser('usr_demo_founder') || db.getUser('usr_default_founder')!;
-      const token = db.createSession(defaultUser.id);
-      const workspaces = [db.getWorkspace('ws_demo_sandbox') || db.getWorkspace('ws_default_prod')!].filter(Boolean);
-      return res.json({
-        user: defaultUser,
-        token,
-        workspaces,
-        activeWorkspaceId: workspaces[0]?.id || 'ws_demo_sandbox',
-      });
-    }
-
     const existingAccount = await db.getUserAccountAsync(normalizedEmail);
     if (existingAccount) {
+      db.recordSecurityEvent({
+        type: 'AUTH_FAILURE',
+        actorEmailMasked: db.maskEmail(normalizedEmail),
+        endpoint: '/api/auth/login',
+        summary: `Invalid password attempt for ${db.maskEmail(normalizedEmail)}`,
+      });
       return res.status(401).json({
         error: 'Incorrect password for this account. Please verify your password or use "Forgot password?".',
         code: 'INVALID_PASSWORD',
@@ -478,59 +548,98 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   });
 });
 
-apiRouter.post('/auth/google', (req: Request, res: Response) => {
-  const { email, name, avatarUrl } = req.body;
-  if (!email) {
-    return res.status(400).json({ error: 'Google email is required.' });
+// Explicit Demo Sandbox session endpoint (isolated to ws_demo_sandbox ONLY)
+apiRouter.post('/auth/demo', (_req: Request, res: Response) => {
+  const demoUser = db.getUser('usr_demo_founder');
+  const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
+  if (!demoUser || !demoWs) {
+    return res.status(503).json({ error: 'Demo sandbox unavailable.' });
+  }
+  const token = db.createSession(demoUser.id);
+  res.json({
+    user: demoUser,
+    token,
+    workspaces: [demoWs],
+    activeWorkspaceId: DEMO_WORKSPACE_ID,
+    isDemo: true,
+  });
+});
+
+apiRouter.post('/auth/google', async (req: Request, res: Response) => {
+  const { idToken, credential } = req.body;
+  const tokenStr = (idToken || credential || '').toString().trim();
+  if (!tokenStr) {
+    db.recordSecurityEvent({
+      type: 'UNVERIFIED_OAUTH_BLOCKED',
+      endpoint: '/api/auth/google',
+      summary: 'Rejected unverified /auth/google login attempt missing OAuth ID token.',
+    });
+    return res.status(401).json({
+      error: 'Verified Google OAuth ID token is required. Bare email authentication is disabled for security.',
+      code: 'OAUTH_TOKEN_REQUIRED',
+    });
   }
 
-  let authResult = db.authenticateUser(email);
-  if (!authResult) {
-    try {
-      authResult = db.registerUser({
-        email,
-        name: name || email.split('@')[0],
-        avatarUrl: avatarUrl || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100`,
-      });
+  try {
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenStr)}`);
+    if (!verifyRes.ok) {
+      return res.status(401).json({ error: 'Google ID token verification failed.' });
+    }
+    const payload: any = await verifyRes.json();
+    const expectedClientId = process.env.GOOGLE_CLIENT_ID;
+    if (expectedClientId && payload.aud !== expectedClientId) {
+      return res.status(401).json({ error: 'Google token audience mismatch.' });
+    }
+    if (payload.email_verified !== 'true' && payload.email_verified !== true) {
+      return res.status(401).json({ error: 'Google account email is not verified.' });
+    }
+    const verifiedEmail = String(payload.email || '').trim().toLowerCase();
+    if (!verifiedEmail) {
+      return res.status(400).json({ error: 'Google token missing email claim.' });
+    }
 
-      // Auto-create personal workspace
+    const session = db.issueSessionForVerifiedOAuth({
+      email: verifiedEmail,
+      name: payload.name,
+      avatarUrl: payload.picture,
+    });
+
+    if (session.isNewUser) {
       const newWs = db.createWorkspace({
         id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: `${authResult.user.name}'s Workspace`,
-        businessName: `${authResult.user.name}'s Growth Hub`,
-        description: 'Autonomous research and GTM campaign intelligence workspace.',
-        industry: 'B2B SaaS / Growth',
-        targetAudience: 'Early adopters, founders, and growth leads',
-        ownerId: authResult.user.id,
+        name: `${session.user.name}'s Workspace`,
+        businessName: `${session.user.name}'s Company`,
+        description: '',
+        industry: '',
+        targetAudience: '',
+        ownerId: session.user.id,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-
       db.addMember({
-        id: `mem_${Date.now()}`,
+        id: `mem_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
         workspaceId: newWs.id,
-        name: authResult.user.name,
-        email: authResult.user.email,
+        name: session.user.name,
+        email: session.user.email,
         role: 'OWNER',
-        title: 'Founder & Team Lead',
+        title: 'Founder',
         department: 'Executive',
-        avatarUrl: authResult.user.avatarUrl,
+        avatarUrl: session.user.avatarUrl,
         joinedAt: new Date().toISOString(),
       });
-    } catch {
-      authResult = db.authenticateUser(email)!;
     }
+
+    const workspaces = db.getWorkspacesForUser(session.user.id);
+    res.json({
+      user: session.user,
+      token: session.token,
+      workspaces,
+      activeWorkspaceId: workspaces[0]?.id || '',
+    });
+  } catch (err: any) {
+    logger.warn('[AUTH] Google OAuth token verification error:', err?.message || err);
+    res.status(401).json({ error: 'Unable to verify Google identity token.' });
   }
-
-  const { user, token } = authResult;
-  const workspaces = db.getWorkspacesForUser(user.id);
-
-  res.json({
-    user,
-    token,
-    workspaces,
-    activeWorkspaceId: workspaces[0]?.id || '',
-  });
 });
 
 apiRouter.post('/auth/logout', (req: Request, res: Response) => {
@@ -569,12 +678,18 @@ apiRouter.post('/auth/forgot-password', async (req: Request, res: Response) => {
     }
   }
 
+  const allowTokenPreview =
+    !process.env.VERCEL &&
+    !emailSent &&
+    normalizedEmail !== FOUNDER_EMAIL &&
+    normalizedEmail.endsWith('.local');
+
   res.json({
     success: true,
     message: resetToken
-      ? (emailSent ? 'Password reset instructions have been emailed to you.' : 'Password reset instructions generated.')
+      ? (emailSent ? 'Password reset instructions have been emailed to you.' : 'If that email is registered, instructions have been sent.')
       : 'If that email is registered, instructions have been sent.',
-    resetToken: resetToken || undefined,
+    resetToken: allowTokenPreview ? resetToken : undefined,
     emailSent,
     emailError,
   });
@@ -609,13 +724,22 @@ apiRouter.post('/auth/reset-password', async (req: Request, res: Response) => {
 // Workspaces
 // ----------------------------------------------------
 apiRouter.get('/workspaces', (req: Request, res: Response) => {
-  const user = getAuthUser(req) || db.getUser('usr_default_founder')!;
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Unauthenticated' });
+  if (user.id === 'usr_demo_founder') {
+    const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
+    return res.json(demoWs ? [demoWs] : []);
+  }
   const workspaces = db.getWorkspacesForUser(user.id);
   res.json(workspaces);
 });
 
 apiRouter.post('/workspaces', (req: Request, res: Response) => {
-  const user = getAuthUser(req) || db.getUser('usr_default_founder')!;
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Unauthenticated' });
+  if (user.id === 'usr_demo_founder') {
+    return res.status(403).json({ error: 'Demo sandbox cannot create persistent workspaces. Please sign up.' });
+  }
   const { name, businessName, description, industry, targetAudience } = req.body;
   if (!name || !businessName) {
     return res.status(400).json({ error: 'Workspace name and business name are required' });
@@ -625,15 +749,15 @@ apiRouter.post('/workspaces', (req: Request, res: Response) => {
     name,
     businessName,
     description: description || '',
-    industry: industry || 'Technology & Digital Services',
-    targetAudience: targetAudience || 'Target customers and decision makers',
+    industry: industry || '',
+    targetAudience: targetAudience || '',
     ownerId: user.id,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   });
 
   db.addMember({
-    id: `mem_${Date.now()}`,
+    id: `mem_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     workspaceId: ws.id,
     name: user.name,
     email: user.email,
@@ -648,17 +772,39 @@ apiRouter.post('/workspaces', (req: Request, res: Response) => {
 });
 
 apiRouter.get('/workspaces/:id', (req: Request, res: Response) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Unauthenticated' });
   const ws = db.getWorkspace(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!db.isUserAuthorizedForWorkspace(user.id, ws.id)) {
+    db.recordSecurityEvent({
+      type: 'CROSS_TENANT_BLOCKED',
+      actorUserId: user.id,
+      actorEmailMasked: db.maskEmail(user.email),
+      targetWorkspaceId: ws.id,
+      endpoint: req.originalUrl,
+      summary: `Blocked unauthorized GET /workspaces/${ws.id}`,
+    });
+    return res.status(403).json({ error: 'Forbidden: You do not belong to this workspace.' });
+  }
   res.json(ws);
 });
 
 apiRouter.put('/workspaces/:id', (req: Request, res: Response) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Unauthenticated' });
   const ws = db.getWorkspace(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (!db.isUserAuthorizedForWorkspace(user.id, ws.id) || user.id === 'usr_demo_founder') {
+    return res.status(403).json({ error: 'Forbidden: Cannot modify this workspace.' });
+  }
   const updated = db.updateWorkspace({
     ...ws,
-    ...req.body,
+    name: req.body.name ?? ws.name,
+    businessName: req.body.businessName ?? ws.businessName,
+    description: req.body.description ?? ws.description,
+    industry: req.body.industry ?? ws.industry,
+    targetAudience: req.body.targetAudience ?? ws.targetAudience,
     updatedAt: new Date().toISOString(),
   });
   res.json(updated);
@@ -4783,7 +4929,148 @@ apiRouter.post('/warroom/analyze-gaps-with-ai', async (req: Request, res: Respon
 // ---------------------------------------------------------------------------
 // Automated End-to-End Test Suite Execution Endpoint
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Protected Founder SUPER_ADMIN & Admin Control Center APIs
+// ---------------------------------------------------------------------------
+function requirePlatformAdmin(req: Request, superAdminOnly = false): User {
+  const user = getAuthUser(req);
+  if (!user) throw new Error('UNAUTHENTICATED');
+  if (user.id === 'usr_demo_founder' || user.id === 'usr_default_founder') {
+    throw new Error('ADMIN_REQUIRED');
+  }
+  const verifiedFounder =
+    user.role === 'SUPER_ADMIN' &&
+    user.isFounder === true &&
+    user.email?.trim().toLowerCase() === FOUNDER_EMAIL;
+  const isAdmin = verifiedFounder || user.role === 'ADMIN';
+
+  if (superAdminOnly ? !verifiedFounder : !isAdmin) {
+    db.recordSecurityEvent({
+      type: 'AUTHZ_DENIED',
+      actorUserId: user.id,
+      actorEmailMasked: db.maskEmail(user.email),
+      endpoint: req.originalUrl,
+      summary: `Denied ${superAdminOnly ? 'SUPER_ADMIN' : 'ADMIN'} access to ${req.originalUrl}`,
+    });
+    throw new Error('ADMIN_REQUIRED');
+  }
+  return user;
+}
+
+apiRouter.get('/admin/overview', (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, false);
+  const users = db.listAllUsersSanitized();
+  const jobs = db.listAllResearchJobsAdmin(500);
+  const aiHealth = aiOrchestrator.getHealthStatus();
+
+  const planDistribution: Record<string, number> = {};
+  for (const u of users) {
+    planDistribution[u.planId] = (planDistribution[u.planId] || 0) + 1;
+  }
+
+  const jobStats = {
+    total: jobs.length,
+    running: jobs.filter(j => ['queued', 'validating', 'researching', 'extracting', 'normalizing', 'analyzing', 'generating', 'generating_tasks', 'quality_check'].includes(j.status)).length,
+    completed: jobs.filter(j => ['awaiting_review', 'approved', 'completed'].includes(j.status)).length,
+    partial: jobs.filter(j => j.status === 'partial').length,
+    failed: jobs.filter(j => j.status === 'failed').length,
+    cancelled: jobs.filter(j => j.status === 'cancelled').length,
+  };
+
+  res.json({
+    success: true,
+    actorRole: adminUser.role,
+    isFounder: Boolean(adminUser.isFounder),
+    platform: {
+      totalUsers: users.length,
+      activeUsers: users.filter(u => u.status === 'ACTIVE').length,
+      totalWorkspaces: users.reduce((s, u) => s + u.workspaceCount, 0),
+      planDistribution,
+      jobStats,
+      aiHealth: {
+        overallStatus: aiHealth.overallStatus,
+        freeModelCount: aiHealth.freeModelCount,
+        healthyFreeModelCount: aiHealth.healthyFreeModelCount,
+        quarantinedModelCount: aiHealth.quarantinedModelCount,
+        routingMode: aiHealth.routingMode,
+      },
+      securityEventsCount: db.listSecurityEvents(200).length,
+    },
+  });
+});
+
+apiRouter.get('/admin/users', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const users = db.listAllUsersSanitized().filter(u =>
+    !q || u.email.toLowerCase().includes(q) || u.name.toLowerCase().includes(q)
+  );
+  res.json({ success: true, users });
+});
+
+apiRouter.patch('/admin/users/:id', (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  try {
+    const { role, status } = req.body;
+    const updated = db.updateUserAdminControls(adminUser, req.params.id, { role, status });
+    res.json({
+      success: true,
+      user: {
+        id: updated.id,
+        email: updated.email,
+        name: updated.name,
+        role: updated.role,
+        isFounder: updated.isFounder,
+        status: updated.status,
+      },
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+apiRouter.get('/admin/jobs', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
+  res.json({ success: true, jobs: db.listAllResearchJobsAdmin(100) });
+});
+
+apiRouter.post('/admin/jobs/:id/cancel', async (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  const raw = await db.ensureResearchJobLoaded(req.params.id);
+  if (!raw) return res.status(404).json({ error: 'Job not found' });
+  const updated = researchService.cancelJob(raw.id, raw.workspaceId);
+  db.recordSecurityEvent({
+    type: 'ADMIN_ACTION',
+    actorUserId: adminUser.id,
+    actorEmailMasked: db.maskEmail(adminUser.email),
+    targetWorkspaceId: raw.workspaceId,
+    summary: `Admin cancelled job ${raw.id}`,
+  });
+  res.json({ success: true, job: updated });
+});
+
+apiRouter.post('/admin/jobs/:id/retry', async (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  const raw = await db.ensureResearchJobLoaded(req.params.id);
+  if (!raw) return res.status(404).json({ error: 'Job not found' });
+  const updated = await researchService.resumeJob(raw.id, raw.workspaceId, { initialStepOnly: true });
+  db.recordSecurityEvent({
+    type: 'ADMIN_ACTION',
+    actorUserId: adminUser.id,
+    actorEmailMasked: db.maskEmail(adminUser.email),
+    targetWorkspaceId: raw.workspaceId,
+    summary: `Admin initiated retry on job ${raw.id}`,
+  });
+  res.json({ success: true, job: updated });
+});
+
+apiRouter.get('/admin/security-events', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
+  res.json({ success: true, events: db.listSecurityEvents(150) });
+});
+
 apiRouter.post('/admin/run-test-suite', async (req: Request, res: Response) => {
+  requirePlatformAdmin(req, true);
   try {
     const { runAllTests } = await import('../tests/e2e.test');
     const results = await runAllTests();
@@ -4803,11 +5090,11 @@ apiRouter.use((err: any, req: Request, res: Response, next: any) => {
   if (err.message === 'UNAUTHENTICATED') {
     return res.status(401).json({ error: 'Authentication required. Please log in or enter demo mode.' });
   }
-  if (err.message === 'UNAUTHORIZED_WORKSPACE') {
+  if (err.message === 'UNAUTHORIZED_WORKSPACE' || err.message === 'ACCOUNT_SUSPENDED') {
     return res.status(403).json({ error: 'Access denied: You are not authorized for this workspace.' });
   }
   if (err.message === 'ADMIN_REQUIRED') {
-    return res.status(403).json({ error: 'Administrator privileges required to modify global model settings.' });
+    return res.status(403).json({ error: 'Administrator privileges required to access this control endpoint.' });
   }
   logger.error('API Router unhandled error:', err);
   res.status(500).json({ error: err.message || 'Internal server error' });

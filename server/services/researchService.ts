@@ -10,6 +10,7 @@ import {
   CampaignAsset,
   ExecutionTask,
 } from '../types';
+import pLimit from 'p-limit';
 import { db } from '../db/store';
 import { researchTool } from '../research/fetcher';
 import { aiService } from '../ai/gemini';
@@ -191,19 +192,8 @@ async function mapWithConcurrency<T, R>(
   concurrency: number,
   fn: (item: T, index: number) => Promise<R>
 ): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
-
-  async function worker() {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await fn(items[idx], idx);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(concurrency, Math.max(items.length, 1)) }, () => worker());
-  await Promise.all(workers);
-  return results;
+  const limit = pLimit(Math.max(1, concurrency));
+  return Promise.all(items.map((item, idx) => limit(() => fn(item, idx))));
 }
 
 function normalizeUrlKey(url: string): string {
@@ -706,7 +696,7 @@ export const researchService = {
             src.status = 'fetching';
             db.saveSource(src);
 
-            const result = await researchTool.fetchUrl(src.url, `${job.businessName} ${job.campaignObjective}`);
+            const result = await researchTool.fetchUrl(src.url, `${job.businessName} ${job.campaignObjective}`, resolvedWsId);
             src.httpStatus = result.httpStatus;
             src.title = result.title || src.url;
             src.canonicalUrl = result.canonicalUrl;

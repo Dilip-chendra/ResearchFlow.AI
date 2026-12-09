@@ -188,7 +188,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
       if (backup) {
         saveClientAccountBackup({
           ...backup,
-          password: newPassword.trim(),
           updatedAt: new Date().toISOString(),
         });
       }

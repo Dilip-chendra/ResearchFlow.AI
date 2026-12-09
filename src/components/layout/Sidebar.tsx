@@ -20,6 +20,7 @@ import {
   Building2,
   CreditCard,
   Network,
+  ShieldCheck,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { BrandLogo } from '../brand/BrandLogo';
@@ -41,8 +42,12 @@ export const Sidebar: React.FC = () => {
     setIsNewResearchModalOpen,
     setIsPricingModalOpen,
     addToast,
-    refreshWorkspaces
+    refreshWorkspaces,
+    user,
   } = useWorkspace();
+
+  const isPlatformAdmin =
+    user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || Boolean(user?.isFounder);
 
   const navItems: NavItem[] = [
     { id: 'overview', label: 'Market Dashboard', icon: LayoutDashboard },
@@ -58,6 +63,9 @@ export const Sidebar: React.FC = () => {
     { id: 'audit', label: 'Audit Log', icon: History },
     { id: 'pricing', label: 'Pricing & Plans', icon: CreditCard },
     { id: 'settings', label: 'Settings', icon: Settings },
+    ...(isPlatformAdmin
+      ? [{ id: 'admin', label: 'Admin Control', icon: ShieldCheck, badge: user?.isFounder ? 'Founder' : 'Admin' }]
+      : []),
   ];
 
   const handleNavigate = (id: string) => {

@@ -22,8 +22,7 @@ async function startServer() {
   // Seed demo data on boot strictly for isolated demo sandbox
   try {
     demoService.seedDemoJob('ws_demo_sandbox');
-    demoService.seedDemoJob('ws_default_prod');
-    logger.info('ResearchFlow AI demo sandbox seeded with NextGen Resume AI scenario.');
+    logger.info('ResearchFlow AI demo sandbox seeded cleanly.');
   } catch (err) {
     logger.warn('Could not seed default demo job on boot:', err);
   }

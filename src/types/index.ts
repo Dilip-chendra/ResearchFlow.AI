@@ -99,6 +99,9 @@ export type ResearchCategory =
 
 export type AvatarType = 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
 
+export type UserRole = 'USER' | 'ADMIN' | 'SUPER_ADMIN';
+export type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+
 export interface User {
   id: string;
   email: string;
@@ -108,8 +111,32 @@ export interface User {
   avatarType?: AvatarType;
   avatarValue?: string;
   avatarUrl?: string; // Backwards compatible alias
+  role?: UserRole;
+  isFounder?: boolean;
+  status?: AccountStatus;
+  authProvider?: 'PASSWORD' | 'GOOGLE_OAUTH';
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface AdminSecurityEvent {
+  id: string;
+  type:
+    | 'AUTH_FAILURE'
+    | 'AUTHZ_DENIED'
+    | 'CROSS_TENANT_BLOCKED'
+    | 'FOUNDER_PRIVILEGE_BOUND'
+    | 'ADMIN_ACTION'
+    | 'UNVERIFIED_OAUTH_BLOCKED'
+    | 'SESSION_CREATED'
+    | 'SESSION_REVOKED';
+  actorUserId?: string;
+  actorEmailMasked?: string;
+  targetWorkspaceId?: string;
+  targetUserId?: string;
+  endpoint?: string;
+  summary: string;
+  timestamp: string;
 }
 
 export interface Workspace {
@@ -1475,14 +1502,16 @@ export interface CompanyProfile {
   description: string;
   industry: string;
   subcategory?: string;
-  businessModel: BusinessModelType;
-  stage: CompanyStage;
+  businessModel?: BusinessModelType;
+  stage?: CompanyStage;
   marketsServed: string[];
   companySize?: string;
   primaryObjective: string;
   customerSegments: string[];
   lastAnalyzedAt?: string;
-  profileCompleteness: number; // 0-100
+  profileCompleteness: number; // 0-100 computed strictly from user-supplied fields
+  verificationCoverage?: number; // 0-100 computed strictly from external/verified facts
+  missingFields?: string[];
   createdAt: string;
   updatedAt: string;
 }

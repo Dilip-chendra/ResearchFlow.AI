@@ -75,7 +75,8 @@ var init_neonAdapter = __esm({
         this.isInitialized = false;
         this.schemaPromise = null;
         this.lastSchemaErrorAt = 0;
-        const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+        const disableNeon = process.env.RF_DISABLE_NEON === "true";
+        const dbUrl = disableNeon ? "" : process.env.DATABASE_URL || process.env.POSTGRES_URL;
         if (dbUrl) {
           try {
             this.sql = neon(dbUrl);
@@ -302,6 +303,10 @@ var init_neonAdapter = __esm({
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'USER'`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_founder BOOLEAN DEFAULT FALSE`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'ACTIVE'`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_provider TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS display_name TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
@@ -400,6 +405,10 @@ var init_neonAdapter = __esm({
             avatarValue: r.avatar_value || "",
             avatarUrl: r.avatar_url || "",
             profileImageUrl: r.profile_image_url || "",
+            role: r.role || "USER",
+            isFounder: Boolean(r.is_founder),
+            status: r.status || "ACTIVE",
+            authProvider: r.auth_provider || "PASSWORD",
             createdAt: new Date(r.created_at).toISOString(),
             updatedAt: new Date(r.updated_at).toISOString()
           }));
@@ -455,8 +464,8 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.role || "USER"}, ${Boolean(user.isFounder)}, ${user.status || "ACTIVE"}, ${user.authProvider || "PASSWORD"}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -465,6 +474,10 @@ var init_neonAdapter = __esm({
           avatar_value = EXCLUDED.avatar_value,
           avatar_url = EXCLUDED.avatar_url,
           profile_image_url = EXCLUDED.profile_image_url,
+          role = EXCLUDED.role,
+          is_founder = EXCLUDED.is_founder,
+          status = EXCLUDED.status,
+          auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
           updated_at = NOW()
       `;
           await this.sql`
@@ -495,8 +508,8 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.role || "USER"}, ${Boolean(user.isFounder)}, ${user.status || "ACTIVE"}, ${user.authProvider || "PASSWORD"}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -505,6 +518,10 @@ var init_neonAdapter = __esm({
           avatar_value = EXCLUDED.avatar_value,
           avatar_url = EXCLUDED.avatar_url,
           profile_image_url = EXCLUDED.profile_image_url,
+          role = EXCLUDED.role,
+          is_founder = EXCLUDED.is_founder,
+          status = EXCLUDED.status,
+          auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
           updated_at = NOW()
       `;
           await this.sql`
@@ -642,6 +659,10 @@ var init_neonAdapter = __esm({
               avatarValue: uRow.avatar_value || account.avatarValue || "",
               avatarUrl: uRow.avatar_url || account.avatarUrl || "",
               profileImageUrl: uRow.profile_image_url || account.profileImageUrl || "",
+              role: uRow.role || "USER",
+              isFounder: Boolean(uRow.is_founder),
+              status: uRow.status || "ACTIVE",
+              authProvider: uRow.auth_provider || "PASSWORD",
               createdAt: new Date(uRow.created_at).toISOString(),
               updatedAt: new Date(uRow.updated_at).toISOString()
             };
@@ -695,6 +716,10 @@ var init_neonAdapter = __esm({
               avatarValue: uRow.avatar_value || account.avatarValue || "",
               avatarUrl: uRow.avatar_url || account.avatarUrl || "",
               profileImageUrl: uRow.profile_image_url || account.profileImageUrl || "",
+              role: uRow.role || "USER",
+              isFounder: Boolean(uRow.is_founder),
+              status: uRow.status || "ACTIVE",
+              authProvider: uRow.auth_provider || "PASSWORD",
               createdAt: new Date(uRow.created_at).toISOString(),
               updatedAt: new Date(uRow.updated_at).toISOString()
             };
@@ -1381,13 +1406,14 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
-var DEMO_USER_ID, DEMO_WORKSPACE_ID, DEFAULT_USER, DEFAULT_WORKSPACE, DEFAULT_MEMBERS, DEFAULT_BASELINE, PersistentDatabaseStore, db;
+var DEMO_USER_ID, DEMO_WORKSPACE_ID, FOUNDER_EMAIL, DEFAULT_USER, DEFAULT_WORKSPACE, DEFAULT_MEMBERS, DEFAULT_BASELINE, PersistentDatabaseStore, db;
 var init_store = __esm({
   "server/db/store.ts"() {
     init_logger();
     init_neonAdapter();
     DEMO_USER_ID = "usr_demo_founder";
     DEMO_WORKSPACE_ID = "ws_demo_sandbox";
+    FOUNDER_EMAIL = "dilip.madagari@gmail.com";
     DEFAULT_USER = {
       id: DEMO_USER_ID,
       email: "founder@researchflow.ai",
@@ -1563,6 +1589,7 @@ var init_store = __esm({
         this.openRouterControlConfigs = /* @__PURE__ */ new Map();
         this.openRouterUsageEntries = [];
         this.vectorIndexChunks = /* @__PURE__ */ new Map();
+        this.securityEvents = [];
         this.revokedTokens = /* @__PURE__ */ new Set();
         this.isHydrated = false;
         this.hydrationPromise = null;
@@ -1570,9 +1597,10 @@ var init_store = __esm({
         this.lastNeonSyncAt = 0;
         this.lastEntityCursorIso = "1970-01-01T00:00:00.000Z";
         this.activeSyncPromise = null;
+        const customDbFile = (process.env.RF_DB_FILE || "").trim();
         const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
         const defaultDataDir = path.join(process.cwd(), "data");
-        const writableDir = isServerless ? path.join("/tmp", "data") : defaultDataDir;
+        const writableDir = customDbFile ? path.dirname(path.resolve(customDbFile)) : isServerless ? path.join("/tmp", "data") : defaultDataDir;
         if (!fs.existsSync(writableDir)) {
           try {
             fs.mkdirSync(writableDir, { recursive: true });
@@ -1580,7 +1608,7 @@ var init_store = __esm({
             logger.warn("Could not create data directory:", err);
           }
         }
-        this.dataFilePath = path.join(writableDir, "researchflow_db.json");
+        this.dataFilePath = customDbFile ? path.resolve(customDbFile) : path.join(writableDir, "researchflow_db.json");
         this.loadFromDisk();
         if (!this.users.has(DEFAULT_USER.id)) {
           this.users.set(DEFAULT_USER.id, DEFAULT_USER);
@@ -2082,7 +2110,7 @@ var init_store = __esm({
           path.join(currentDir, "data", "researchflow_db.json")
         ];
         let targetPath = this.dataFilePath;
-        if (!fs.existsSync(targetPath)) {
+        if (!process.env.RF_DB_FILE && !fs.existsSync(targetPath)) {
           const foundCandidate = candidatePaths.find((p) => {
             try {
               return fs.existsSync(p);
@@ -2174,6 +2202,7 @@ var init_store = __esm({
           if (parsed.openRouterControlConfigs) this.openRouterControlConfigs = new Map(parsed.openRouterControlConfigs);
           if (parsed.openRouterUsageEntries) this.openRouterUsageEntries = parsed.openRouterUsageEntries;
           if (parsed.vectorIndexChunks) this.vectorIndexChunks = new Map(parsed.vectorIndexChunks);
+          if (parsed.securityEvents) this.securityEvents = parsed.securityEvents;
           for (const [uid, user] of this.users.entries()) {
             if (user.avatarUrl?.includes("images.unsplash.com/photo-1534528741775-53994a69daeb")) {
               user.avatarUrl = "";
@@ -2277,7 +2306,8 @@ var init_store = __esm({
             bansosUsageEntries: this.bansosUsageEntries,
             openRouterControlConfigs: Array.from(this.openRouterControlConfigs.entries()),
             openRouterUsageEntries: this.openRouterUsageEntries,
-            vectorIndexChunks: Array.from(this.vectorIndexChunks.entries())
+            vectorIndexChunks: Array.from(this.vectorIndexChunks.entries()),
+            securityEvents: this.securityEvents
           };
           const dataDir = path.dirname(this.dataFilePath);
           if (!fs.existsSync(dataDir)) {
@@ -2372,6 +2402,7 @@ var init_store = __esm({
             avatarValue = this.computeInitials(data.name);
           }
         }
+        const isVerifiedFounder = normalizedEmail === FOUNDER_EMAIL;
         const user = {
           id: userId,
           email: data.email.trim(),
@@ -2381,6 +2412,10 @@ var init_store = __esm({
           avatarType,
           avatarValue,
           avatarUrl: profileImageUrl || "",
+          role: isVerifiedFounder ? "SUPER_ADMIN" : "USER",
+          isFounder: isVerifiedFounder,
+          status: "ACTIVE",
+          authProvider: "PASSWORD",
           createdAt: (/* @__PURE__ */ new Date()).toISOString(),
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
@@ -2571,7 +2606,37 @@ var init_store = __esm({
         }
         return user;
       }
+      /**
+       * Binds immutable founder SUPER_ADMIN role only after verified authentication of dilip.madagari@gmail.com.
+       */
+      bindFounderRoleIfVerified(user, verifiedAuth = false) {
+        if (!verifiedAuth || !user?.email) return user;
+        if (user.email.trim().toLowerCase() !== FOUNDER_EMAIL) return user;
+        if (user.id === DEMO_USER_ID || user.id === "usr_default_founder") return user;
+        if (user.role !== "SUPER_ADMIN" || !user.isFounder) {
+          user.role = "SUPER_ADMIN";
+          user.isFounder = true;
+          user.status = user.status || "ACTIVE";
+          user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          this.users.set(user.id, user);
+          this.recordSecurityEvent({
+            type: "FOUNDER_PRIVILEGE_BOUND",
+            actorUserId: user.id,
+            actorEmailMasked: this.maskEmail(user.email),
+            targetUserId: user.id,
+            summary: `Bound immutable founder SUPER_ADMIN role to verified user ID ${user.id}`
+          });
+          if (neonAdapter.isAvailable()) {
+            this.trackNeonWrite(neonAdapter.saveUser(user), "bindFounderUser");
+          }
+          this.scheduleSave();
+        }
+        return user;
+      }
       authenticateUser(email, password) {
+        if (!password || !password.trim()) {
+          return null;
+        }
         const normalizedEmail = email.trim().toLowerCase();
         let account = this.userAccounts.get(normalizedEmail);
         if (!account) {
@@ -2583,11 +2648,9 @@ var init_store = __esm({
           }
         }
         if (!account) return null;
-        if (password) {
-          const candidateHash = this.hashPassword(password, account.salt);
-          if (candidateHash !== account.passwordHash) {
-            return null;
-          }
+        const candidateHash = this.hashPassword(password, account.salt);
+        if (candidateHash !== account.passwordHash) {
+          return null;
         }
         let user = this.getUser(account.id);
         if (!user) {
@@ -2600,16 +2663,26 @@ var init_store = __esm({
             avatarValue: account.avatarValue || this.computeInitials(account.name),
             avatarUrl: account.avatarUrl || "",
             profileImageUrl: account.profileImageUrl || "",
+            role: "USER",
+            status: "ACTIVE",
+            authProvider: "PASSWORD",
             createdAt: account.createdAt,
             updatedAt: account.updatedAt
           };
           this.users.set(user.id, user);
         }
+        if (user.status === "SUSPENDED") {
+          return null;
+        }
+        user = this.bindFounderRoleIfVerified(user, true);
         const token = this.createSession(user.id);
         this.saveToDiskSync();
         return { user, token };
       }
       async authenticateUserAsync(email, password) {
+        if (!password || !password.trim()) {
+          return null;
+        }
         const normalizedEmail = email.trim().toLowerCase();
         let account = this.userAccounts.get(normalizedEmail);
         if (!account) {
@@ -2642,11 +2715,9 @@ var init_store = __esm({
           }
         }
         if (!account) return null;
-        if (password) {
-          const candidateHash = this.hashPassword(password, account.salt);
-          if (candidateHash !== account.passwordHash) {
-            return null;
-          }
+        const candidateHash = this.hashPassword(password, account.salt);
+        if (candidateHash !== account.passwordHash) {
+          return null;
         }
         let user = this.getUser(account.id);
         if (!user) {
@@ -2659,14 +2730,49 @@ var init_store = __esm({
             avatarValue: account.avatarValue !== void 0 ? account.avatarValue : this.computeInitials(account.name),
             avatarUrl: account.avatarUrl || "",
             profileImageUrl: account.profileImageUrl || "",
+            role: "USER",
+            status: "ACTIVE",
+            authProvider: "PASSWORD",
             createdAt: account.createdAt,
             updatedAt: account.updatedAt
           };
           this.users.set(user.id, user);
         }
+        if (user.status === "SUSPENDED") {
+          return null;
+        }
+        user = this.bindFounderRoleIfVerified(user, true);
         const token = this.createSession(user.id);
         this.saveToDiskSync();
         return { user, token };
+      }
+      /**
+       * Issues a session ONLY after external cryptographic identity verification (e.g. verified Google OAuth id_token).
+       */
+      issueSessionForVerifiedOAuth(params) {
+        const normalizedEmail = params.email.trim().toLowerCase();
+        let user = this.getUserByEmail(normalizedEmail);
+        let isNewUser = false;
+        if (!user) {
+          isNewUser = true;
+          const randomPassword = crypto.randomBytes(24).toString("hex");
+          const reg = this.registerUser({
+            email: normalizedEmail,
+            password: randomPassword,
+            name: params.name?.trim() || normalizedEmail.split("@")[0],
+            avatarUrl: params.avatarUrl
+          });
+          user = reg.user;
+          user.authProvider = "GOOGLE_OAUTH";
+          user = this.bindFounderRoleIfVerified(user, true);
+          return { user, token: reg.token, isNewUser };
+        }
+        if (user.status === "SUSPENDED") {
+          throw new Error("Account is suspended. Contact administrator.");
+        }
+        user = this.bindFounderRoleIfVerified(user, true);
+        const token = this.createSession(user.id);
+        return { user, token, isNewUser };
       }
       createSession(userId) {
         const user = this.getUser(userId);
@@ -2740,7 +2846,7 @@ var init_store = __esm({
             if (!user) {
               const displayName = payload.displayName || payload.name || (payload.email ? payload.email.split("@")[0] : "User");
               const avatarType = payload.avatarType || "INITIALS";
-              const avatarValue = payload.avatarValue !== void 0 ? payload.avatarValue : avatarType === "INITIALS" ? this.computeInitials(payload.name || displayName) : "";
+              const avatarValue = avatarType === "EMOJI" ? payload.avatarValue || "\u{1F3AF}" : avatarType === "INITIALS" ? payload.avatarValue || this.computeInitials(payload.name || displayName) : "";
               user = {
                 id: payload.uid,
                 email: payload.email,
@@ -2750,34 +2856,18 @@ var init_store = __esm({
                 avatarValue,
                 avatarUrl: payload.avatarUrl || "",
                 profileImageUrl: payload.profileImageUrl || "",
+                role: "USER",
+                status: "ACTIVE",
                 createdAt: new Date(payload.iat || Date.now()).toISOString(),
                 updatedAt: new Date(payload.iat || Date.now()).toISOString()
               };
               this.users.set(user.id, user);
-              const userWorkspaces = this.getWorkspacesForUser(user.id);
-              if (userWorkspaces.length === 0) {
-                const ws = this.createWorkspace({
-                  id: `ws_${user.id.replace("usr_", "")}`,
-                  name: `${user.name}'s Workspace`,
-                  businessName: `${user.name}'s Product`,
-                  description: `Autonomous market intelligence and campaign workspace for ${user.name}.`,
-                  industry: "Technology & Digital Services",
-                  targetAudience: "Founders, marketers, and decision makers",
-                  ownerId: user.id,
-                  createdAt: user.createdAt,
-                  updatedAt: user.updatedAt
-                });
-                this.addMember({
-                  id: `mem_${user.id.replace("usr_", "")}`,
-                  workspaceId: ws.id,
-                  name: user.name,
-                  email: user.email,
-                  role: "OWNER",
-                  title: "Founder & CEO",
-                  department: "Leadership",
-                  joinedAt: user.createdAt
-                });
-              }
+            }
+            if (user.status === "SUSPENDED") {
+              return null;
+            }
+            if (user.email?.toLowerCase() === FOUNDER_EMAIL && this.userAccounts.has(FOUNDER_EMAIL)) {
+              user = this.bindFounderRoleIfVerified(user, true);
             }
             this.sessions.set(token, {
               token,
@@ -2903,11 +2993,17 @@ var init_store = __esm({
                 avatarValue: account.avatarValue || this.computeInitials(account.name),
                 avatarUrl: account.avatarUrl || "",
                 profileImageUrl: account.profileImageUrl || "",
+                role: "USER",
+                status: "ACTIVE",
                 createdAt: account.createdAt,
                 updatedAt: account.updatedAt
               };
               this.users.set(user.id, user);
             }
+            if (user.status === "SUSPENDED") {
+              return null;
+            }
+            user = this.bindFounderRoleIfVerified(user, true);
             const sessionToken = this.createSession(user.id);
             this.saveToDiskSync();
             if (neonAdapter.isAvailable()) {
@@ -3029,16 +3125,19 @@ var init_store = __esm({
         return Array.from(map.values()).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       }
       isUserAuthorizedForWorkspace(userId, workspaceId) {
-        if ((userId === "usr_demo_founder" || userId === "usr_default_founder") && (workspaceId === "ws_demo_sandbox" || workspaceId === "ws_default_prod")) {
+        if ((userId === DEMO_USER_ID || userId === "usr_default_founder") && workspaceId === DEMO_WORKSPACE_ID) {
           return true;
         }
         const ws = this.workspaces.get(workspaceId);
         if (!ws) return false;
         if (ws.ownerId === userId) return true;
         const user = this.getUser(userId);
-        const userEmail = user?.email?.toLowerCase();
+        if (!user) return false;
+        const userEmail = user.email?.trim().toLowerCase();
         const members = this.listMembers(workspaceId);
-        return members.some((m) => m.id === userId || userEmail && m.email.toLowerCase() === userEmail);
+        return members.some(
+          (m) => m.id === userId || userEmail && m.email && m.email.trim().toLowerCase() === userEmail
+        );
       }
       createWorkspace(workspace) {
         this.workspaces.set(workspace.id, workspace);
@@ -5374,6 +5473,90 @@ var init_store = __esm({
         }
         if (removed > 0) this.scheduleSave();
         return removed;
+      }
+      // ----------------------------------------------------
+      // Security Audit & Admin Control Center Helpers
+      // ----------------------------------------------------
+      recordSecurityEvent(evt) {
+        const entry = {
+          ...evt,
+          id: `sec_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        this.securityEvents.unshift(entry);
+        if (this.securityEvents.length > 2e3) {
+          this.securityEvents = this.securityEvents.slice(0, 2e3);
+        }
+        this.scheduleSave();
+        this.persistEntity("security_events", entry.id, entry.targetWorkspaceId || null, entry);
+        return entry;
+      }
+      listSecurityEvents(limit = 100) {
+        return this.securityEvents.slice(0, limit);
+      }
+      listAllUsersSanitized() {
+        return Array.from(this.users.values()).filter((u) => u.id !== "usr_default_founder").map((u) => {
+          const wsList = this.getWorkspacesForUser(u.id);
+          const primaryWsId = wsList[0]?.id || "";
+          const sub = primaryWsId ? this.getSubscription(primaryWsId) : void 0;
+          const usage = primaryWsId ? this.getQuotaUsage(primaryWsId) : void 0;
+          const isFounder = u.email?.trim().toLowerCase() === FOUNDER_EMAIL && Boolean(u.isFounder);
+          return {
+            id: u.id,
+            email: isFounder ? u.email : this.maskEmail(u.email),
+            name: u.name,
+            displayName: u.displayName || u.name,
+            role: isFounder ? "SUPER_ADMIN" : u.role || "USER",
+            isFounder,
+            status: u.status || "ACTIVE",
+            workspaceCount: wsList.length,
+            planId: isFounder ? "founder_super_admin" : sub?.planId || "free",
+            runsUsed: usage?.researchRunsUsed || 0,
+            createdAt: u.createdAt
+          };
+        }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
+      updateUserAdminControls(actorUser, targetUserId, updates) {
+        const target = this.getUser(targetUserId);
+        if (!target) throw new Error("Target user not found");
+        const targetIsFounder = target.email?.trim().toLowerCase() === FOUNDER_EMAIL && Boolean(target.isFounder);
+        if (targetIsFounder && (updates.status === "SUSPENDED" || updates.role && updates.role !== "SUPER_ADMIN")) {
+          throw new Error("Cannot downgrade or suspend the verified Founder SUPER_ADMIN account.");
+        }
+        if (updates.role === "SUPER_ADMIN" && target.email?.trim().toLowerCase() !== FOUNDER_EMAIL) {
+          throw new Error("SUPER_ADMIN role is strictly reserved for the verified Founder identity.");
+        }
+        if (updates.role) target.role = updates.role;
+        if (updates.status) target.status = updates.status;
+        target.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.users.set(target.id, target);
+        if (neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.saveUser(target), "adminUpdateUser");
+        }
+        this.scheduleSave();
+        this.recordSecurityEvent({
+          type: "ADMIN_ACTION",
+          actorUserId: actorUser.id,
+          actorEmailMasked: this.maskEmail(actorUser.email),
+          targetUserId: target.id,
+          summary: `Admin updated user ${this.maskEmail(target.email)}: role=${target.role}, status=${target.status}`
+        });
+        return target;
+      }
+      listAllResearchJobsAdmin(limit = 100) {
+        return Array.from(this.researchJobs.values()).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, limit).map((j) => ({
+          id: j.id,
+          workspaceId: j.workspaceId,
+          businessName: j.businessName,
+          status: j.status,
+          progressPercent: j.progressPercent,
+          currentStage: j.currentStage,
+          errorMessage: j.errorMessage,
+          createdAt: j.createdAt,
+          startedAt: j.startedAt,
+          completedAt: j.completedAt,
+          durationMs: j.durationMs
+        }));
       }
     };
     db = new PersistentDatabaseStore();
@@ -9623,6 +9806,7 @@ __export(orchestrator_exports, {
   AIOrchestrator: () => AIOrchestrator,
   aiOrchestrator: () => aiOrchestrator
 });
+import { z } from "zod";
 var AIOrchestrator, aiOrchestrator;
 var init_orchestrator = __esm({
   "server/ai/orchestrator.ts"() {
@@ -10051,27 +10235,82 @@ var init_orchestrator = __esm({
         if (!data || typeof data !== "object") {
           return { isValid: false, data, missingFields: ["root_object"] };
         }
+        const nonEmptyStr = z.string().trim().min(1);
+        const evidenceItemSchema = z.object({
+          claim: nonEmptyStr
+        }).passthrough();
+        const intelligenceSchema = z.object({
+          positioningGaps: z.array(z.any()).optional(),
+          findings: z.array(z.any()).optional(),
+          marketOpportunities: z.array(z.any()).optional()
+        }).passthrough().refine(
+          (v) => Boolean(v.positioningGaps || v.findings) && Boolean(v.marketOpportunities),
+          { message: "positioningGaps/findings & marketOpportunities required" }
+        );
+        const campaignStrategySchema = z.object({
+          campaignAngle: nonEmptyStr.optional(),
+          positioning: z.any().optional(),
+          primaryMessage: nonEmptyStr.optional(),
+          strategicAngles: z.array(z.any()).optional()
+        }).passthrough().refine(
+          (v) => Boolean(v.campaignAngle || v.positioning || v.primaryMessage || v.strategicAngles && v.strategicAngles.length > 0),
+          { message: "campaignAngle/positioning/primaryMessage required" }
+        );
+        const contentGenerationSchema = z.object({
+          linkedin: z.any().optional(),
+          email: z.any().optional(),
+          seo: z.any().optional()
+        }).passthrough().refine(
+          (v) => Boolean(v.linkedin || v.email || v.seo),
+          { message: "At least one channel output (linkedin/email/seo) required" }
+        );
+        const taskListSchema = z.union([
+          z.array(z.object({ title: nonEmptyStr }).passthrough()),
+          z.object({ tasks: z.array(z.object({ title: nonEmptyStr }).passthrough()) }).passthrough()
+        ]);
         const missing = [];
         switch (taskType) {
           case "RESEARCH_EXTRACTION": {
             const extracted = Array.isArray(data) ? data : Array.isArray(data.evidence) ? data.evidence : Array.isArray(data.items) ? data.items : Array.isArray(data.claims) ? data.claims : Array.isArray(data.facts) ? data.facts : Array.isArray(data.competitors) ? data.competitors : Array.isArray(data.data) ? data.data : data.claim && data.category ? [data] : null;
             if (!extracted) {
               missing.push("evidence_array");
+            } else {
+              const validCount = extracted.filter((item) => evidenceItemSchema.safeParse(item).success).length;
+              if (extracted.length > 0 && validCount === 0) {
+                missing.push("evidence_items.claim");
+              }
             }
             break;
           }
-          case "INTELLIGENCE_SYNTHESIS":
-            if (!data.positioningGaps && !data.findings) missing.push("positioningGaps/findings");
-            if (!data.marketOpportunities) missing.push("marketOpportunities");
+          case "INTELLIGENCE_SYNTHESIS": {
+            const res = intelligenceSchema.safeParse(data);
+            if (!res.success) {
+              if (!data.positioningGaps && !data.findings) missing.push("positioningGaps/findings");
+              if (!data.marketOpportunities) missing.push("marketOpportunities");
+            }
             break;
-          case "CAMPAIGN_STRATEGY":
-            if (!data.campaignAngle && !data.positioning && !data.primaryMessage && !data.strategicAngles) {
+          }
+          case "CAMPAIGN_STRATEGY": {
+            const res = campaignStrategySchema.safeParse(data);
+            if (!res.success) {
               missing.push("campaignAngle/positioning");
             }
             break;
-          case "CONTENT_GENERATION":
-            if (!data.linkedin && !data.email && !data.seo) missing.push("channel_content");
+          }
+          case "CONTENT_GENERATION": {
+            const res = contentGenerationSchema.safeParse(data);
+            if (!res.success) {
+              missing.push("channel_content");
+            }
             break;
+          }
+          case "TASK_IDENTIFICATION": {
+            const res = taskListSchema.safeParse(data);
+            if (!res.success) {
+              missing.push("tasks_with_title");
+            }
+            break;
+          }
           default:
             break;
         }
@@ -12232,17 +12471,45 @@ Generate JSON with:
 });
 
 // server/research/fetcher.ts
-var HttpResearchTool, researchTool;
+import crypto3 from "crypto";
+import * as cheerio from "cheerio";
+function isUnsafePrivateHost(hostname) {
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (h === "localhost" || h === "127.0.0.1" || h === "0.0.0.0" || h === "::1" || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localhost")) {
+    return true;
+  }
+  if (/^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    return true;
+  }
+  const m172 = h.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  const m100 = h.match(/^100\.(\d+)\./);
+  if (m100) {
+    const second = Number(m100[1]);
+    if (second >= 64 && second <= 127) return true;
+  }
+  if (/^(fc00:|fd00:|fe80:)/i.test(h)) {
+    return true;
+  }
+  return false;
+}
+var FETCH_CACHE_TTL_MS, HttpResearchTool, researchTool;
 var init_fetcher = __esm({
   "server/research/fetcher.ts"() {
     init_logger();
     init_gemini();
+    FETCH_CACHE_TTL_MS = 10 * 60 * 1e3;
     HttpResearchTool = class {
       constructor(timeoutMs = 12e3, maxContentLength = 15e3) {
+        this.cache = /* @__PURE__ */ new Map();
         this.timeoutMs = timeoutMs;
         this.maxContentLength = maxContentLength;
       }
-      async fetchUrl(url, businessContext) {
+      async fetchUrl(url, businessContext, workspaceId) {
         logger.info(`Fetching research source URL: ${url}`);
         let validUrl;
         try {
@@ -12258,6 +12525,17 @@ var init_fetcher = __esm({
               errorMessage: "Only HTTP and HTTPS URLs are allowed."
             };
           }
+          if (isUnsafePrivateHost(validUrl.hostname)) {
+            return {
+              title: "Blocked Private Network URL",
+              rawTextSnippet: "",
+              wordCount: 0,
+              httpStatus: 403,
+              success: false,
+              failureReason: "BLOCKED",
+              errorMessage: "Requests to localhost or private internal network addresses are blocked for SSRF protection."
+            };
+          }
         } catch {
           return {
             title: "Malformed URL",
@@ -12268,6 +12546,14 @@ var init_fetcher = __esm({
             failureReason: "INVALID_URL",
             errorMessage: "Invalid URL syntax."
           };
+        }
+        const normalizedUrl = validUrl.toString();
+        const cacheKey = `${workspaceId || "shared"}:${normalizedUrl}`;
+        if (workspaceId) {
+          const hit = this.cache.get(cacheKey);
+          if (hit && hit.expiresAt > Date.now()) {
+            return { ...hit.data, cached: true };
+          }
         }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -12296,6 +12582,9 @@ var init_fetcher = __esm({
             const html = await activeResponse.text();
             const parsed = this.parseHtml(html, validUrl.toString(), activeResponse.status);
             if (parsed.success && parsed.wordCount > 40) {
+              if (workspaceId) {
+                this.cache.set(cacheKey, { data: parsed, expiresAt: Date.now() + FETCH_CACHE_TTL_MS });
+              }
               return parsed;
             }
           }
@@ -12429,22 +12718,62 @@ Retrieve exact factual descriptions, pricing tiers, core claims, features, targe
         };
       }
       parseHtml(html, url, status) {
-        const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-        let title = titleMatch ? titleMatch[1].trim() : "";
+        const $ = cheerio.load(html);
+        let title = ($("title").first().text() || "").trim();
         if (!title) {
-          const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']/i);
-          title = ogTitle ? ogTitle[1].trim() : new URL(url).hostname;
+          title = ($('meta[property="og:title"]').attr("content") || "").trim() || new URL(url).hostname;
         }
-        const metaDescMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i);
-        const metaDesc = metaDescMatch ? metaDescMatch[1].trim() : "";
-        const canonicalMatch = html.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i);
-        const canonicalUrl = canonicalMatch ? canonicalMatch[1].trim() : void 0;
-        let cleaned = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-        if (metaDesc && !cleaned.includes(metaDesc)) {
-          cleaned = `${metaDesc}
-
-${cleaned}`;
+        const metaDesc = ($('meta[name="description"]').attr("content") || $('meta[property="og:description"]').attr("content") || "").trim();
+        const canonicalRaw = ($('link[rel="canonical"]').attr("href") || "").trim();
+        const canonicalUrl = canonicalRaw || void 0;
+        const structuredSignals = [];
+        $('script[type="application/ld+json"]').each((_idx, el) => {
+          try {
+            const rawJson = $(el).contents().text().trim();
+            if (!rawJson) return;
+            const parsed = JSON.parse(rawJson);
+            const nodes = Array.isArray(parsed) ? parsed : [parsed];
+            for (const node of nodes.slice(0, 4)) {
+              if (!node || typeof node !== "object") continue;
+              const schemaType = node["@type"];
+              const schemaName = node.name || node.headline;
+              const schemaDesc = typeof node.description === "string" ? node.description.slice(0, 260) : "";
+              const offers = node.offers;
+              const priceNote = offers && !Array.isArray(offers) && offers.price !== void 0 ? ` | Offer: ${offers.priceCurrency || ""} ${offers.price}`.trim() : "";
+              if (schemaType || schemaName) {
+                structuredSignals.push(
+                  `[JSON-LD ${String(schemaType || "Entity")}] ${schemaName || ""}${priceNote}${schemaDesc ? ` \u2014 ${schemaDesc}` : ""}`.trim()
+                );
+              }
+            }
+          } catch {
+          }
+        });
+        const headings = [];
+        $("h1, h2, h3").each((_idx, el) => {
+          if (headings.length >= 12) return;
+          const text = $(el).text().replace(/\s+/g, " ").trim();
+          if (text.length >= 3 && text.length <= 160 && !headings.includes(text)) {
+            headings.push(text);
+          }
+        });
+        $("script, style, noscript, nav, footer, header, aside, svg, iframe, template").remove();
+        $('[id*="cookie" i], [class*="cookie" i], [aria-label*="cookie" i], [role="banner"], [role="navigation"]').remove();
+        const bodyText = ($('main, article, [role="main"]').first().text() || $("body").text() || $.root().text() || "").replace(/\s+/g, " ").trim();
+        const sections = [];
+        if (metaDesc && !bodyText.includes(metaDesc)) {
+          sections.push(metaDesc);
         }
+        if (structuredSignals.length > 0) {
+          sections.push(`Structured Signals: ${structuredSignals.join(" ; ")}`);
+        }
+        if (headings.length > 0) {
+          sections.push(`Key Sections: ${headings.join(" | ")}`);
+        }
+        if (bodyText) {
+          sections.push(bodyText);
+        }
+        const cleaned = sections.join("\n\n").trim();
         if (!cleaned || cleaned.length < 50) {
           return {
             title,
@@ -12459,13 +12788,15 @@ ${cleaned}`;
         }
         const rawTextSnippet = cleaned.slice(0, this.maxContentLength);
         const wordCount = cleaned.split(/\s+/).length;
+        const contentHash = crypto3.createHash("sha256").update(cleaned).digest("hex").slice(0, 16);
         return {
           title,
           canonicalUrl,
           rawTextSnippet,
           wordCount,
           httpStatus: status,
-          success: true
+          success: true,
+          contentHash
         };
       }
     };
@@ -12474,7 +12805,7 @@ ${cleaned}`;
 });
 
 // server/services/evidenceIntelligenceEngine.ts
-import crypto3 from "crypto";
+import crypto4 from "crypto";
 function normalizeClaimText(text) {
   return (text || "").toLowerCase().replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -12495,7 +12826,7 @@ function computeTokenJaccard(a, b) {
 }
 function computeCanonicalHash(category, claim) {
   const tokens = Array.from(new Set(tokenizeNormalized(claim))).sort().join("|");
-  return crypto3.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
+  return crypto4.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
 }
 function extractDomain(url) {
   if (!url) return "internal-inference";
@@ -13169,7 +13500,7 @@ var init_validationService = __esm({
 });
 
 // server/services/intelligenceGraphService.ts
-import crypto4 from "crypto";
+import crypto5 from "crypto";
 function toConfidenceBand(score) {
   if (score >= 75) return "HIGH";
   if (score >= 45) return "MEDIUM";
@@ -13185,10 +13516,10 @@ function normalizeCanonicalKey(entityType, rawLabel) {
   } else {
     clean = clean.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
   }
-  return clean || crypto4.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
+  return clean || crypto5.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
 }
 function stableId(prefix, workspaceId, parts) {
-  const hash = crypto4.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
+  const hash = crypto5.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
   return `${prefix}_${hash}`;
 }
 function statesDiffer(a, b) {
@@ -14021,7 +14352,7 @@ __export(vectorRagService_exports, {
   VectorRagService: () => VectorRagService,
   vectorRagService: () => vectorRagService
 });
-import crypto5 from "crypto";
+import crypto6 from "crypto";
 function cosineSimilarity(a, b) {
   if (!a || !b || a.length === 0 || a.length !== b.length) return 0;
   let dot = 0;
@@ -14164,7 +14495,7 @@ ${i.content}`.slice(0, 6e3));
             const item = sliceItems[j];
             const vec = embedRes.embeddings[j];
             if (!vec || vec.length !== dimension) continue;
-            const chunkHash = crypto5.createHash("sha1").update(`${workspaceId}:${item.id}:${usedModel}`).digest("hex").slice(0, 14);
+            const chunkHash = crypto6.createHash("sha1").update(`${workspaceId}:${item.id}:${usedModel}`).digest("hex").slice(0, 14);
             db.upsertVectorChunk({
               id: `vec_${chunkHash}`,
               workspaceId,
@@ -14437,6 +14768,7 @@ Return strict JSON: {"themes": ["Theme 1", ...]}`;
 });
 
 // server/services/researchService.ts
+import pLimit from "p-limit";
 function buildInitialStages(sourceCount = 0) {
   return STAGE_DEFINITIONS.map((def, idx) => ({
     key: def.key,
@@ -14457,17 +14789,8 @@ function buildInitialStages(sourceCount = 0) {
   }));
 }
 async function mapWithConcurrency(items, concurrency, fn) {
-  const results = new Array(items.length);
-  let cursor = 0;
-  async function worker() {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await fn(items[idx], idx);
-    }
-  }
-  const workers = Array.from({ length: Math.min(concurrency, Math.max(items.length, 1)) }, () => worker());
-  await Promise.all(workers);
-  return results;
+  const limit = pLimit(Math.max(1, concurrency));
+  return Promise.all(items.map((item, idx) => limit(() => fn(item, idx))));
 }
 function normalizeUrlKey(url) {
   return url.trim().toLowerCase().replace(/\/+$/, "");
@@ -15021,7 +15344,7 @@ var init_researchService = __esm({
                 if (job.cancelRequested) return;
                 src.status = "fetching";
                 db.saveSource(src);
-                const result = await researchTool.fetchUrl(src.url, `${job.businessName} ${job.campaignObjective}`);
+                const result = await researchTool.fetchUrl(src.url, `${job.businessName} ${job.campaignObjective}`, resolvedWsId);
                 src.httpStatus = result.httpStatus;
                 src.title = result.title || src.url;
                 src.canonicalUrl = result.canonicalUrl;
@@ -16475,13 +16798,14 @@ init_store();
 init_researchService();
 init_conflictService();
 init_evaluationService();
+import crypto11 from "crypto";
 import { Router } from "express";
 
 // server/services/demoService.ts
 init_store();
 var demoService = {
-  seedDemoJob(workspaceId = "ws_default_prod") {
-    const cleanWs = (workspaceId || "ws_default_prod").replace(/[^a-zA-Z0-9_]/g, "_");
+  seedDemoJob(workspaceId = "ws_demo_sandbox") {
+    const cleanWs = (workspaceId || "ws_demo_sandbox").replace(/[^a-zA-Z0-9_]/g, "_");
     const jobId = `job_demo_${cleanWs}`;
     const existingJob = db.getResearchJob(jobId, workspaceId);
     if (existingJob) {
@@ -16884,7 +17208,7 @@ init_searchService();
 
 // server/services/warRoomService.ts
 init_store();
-import crypto6 from "crypto";
+import crypto7 from "crypto";
 
 // server/billing/entitlementEngine.ts
 init_store();
@@ -17134,11 +17458,45 @@ function getPlanById(planId) {
 // server/billing/entitlementEngine.ts
 init_logger();
 var EntitlementEngine = class {
+  isVerifiedFounderWorkspace(workspaceId) {
+    const ws = db.getWorkspace(workspaceId);
+    if (!ws) return false;
+    const owner = db.getUser(ws.ownerId);
+    return Boolean(
+      owner && owner.role === "SUPER_ADMIN" && owner.isFounder === true && owner.email?.trim().toLowerCase() === FOUNDER_EMAIL && owner.status !== "SUSPENDED"
+    );
+  }
   /**
    * Retrieves effective plan for a workspace. Falls back to Free Community if plan not found.
    */
   getEffectivePlan(workspaceId) {
     const subscription = db.getSubscription(workspaceId);
+    if (this.isVerifiedFounderWorkspace(workspaceId)) {
+      const topPlan = DEFAULT_PLANS[DEFAULT_PLANS.length - 1] || DEFAULT_PLANS[0];
+      const founderPlan = {
+        ...topPlan,
+        id: "founder_super_admin",
+        name: "Founder SUPER_ADMIN (Unlimited)",
+        tier: "FOUNDER_SUPER_ADMIN",
+        quotas: {
+          ...topPlan.quotas,
+          monthlyResearchRuns: 999999,
+          monthlyCompetitorCrawls: 999999,
+          monthlyAITokens: 999999999,
+          maxConcurrentJobs: 50,
+          maxCompetitorUniverse: 999,
+          warRoomAccess: true,
+          exportReports: true,
+          byokAllowed: true,
+          priorityRouting: true,
+          customIntegrations: true
+        }
+      };
+      return {
+        subscription: { ...subscription, planId: "founder_super_admin", status: "ACTIVE" },
+        plan: founderPlan
+      };
+    }
     let plan = getPlanById(subscription.planId);
     if (!plan) {
       plan = DEFAULT_PLANS[0];
@@ -17151,6 +17509,18 @@ var EntitlementEngine = class {
   check(workspaceId, feature, count = 1) {
     const { subscription, plan } = this.getEffectivePlan(workspaceId);
     const usage = db.getQuotaUsage(workspaceId);
+    if (this.isVerifiedFounderWorkspace(workspaceId)) {
+      return {
+        allowed: true,
+        feature,
+        currentUsage: feature === "RESEARCH_RUN" ? usage.researchRunsUsed : feature === "CRAWL_PAGE" ? usage.competitorCrawlsUsed : usage.aiTokensUsed,
+        limit: 999999,
+        planId: "founder_super_admin",
+        planName: "Founder SUPER_ADMIN",
+        tier: "FOUNDER_SUPER_ADMIN",
+        aiMode: plan.aiMode
+      };
+    }
     if (subscription.status === "UNPAID" || subscription.status === "EXPIRED") {
       return {
         allowed: false,
@@ -17486,7 +17856,7 @@ var warRoomService = {
     const existingNames = new Set(existingCompetitors.map((c) => c.name.toLowerCase()));
     cleanCompetitors.forEach((compName, idx) => {
       if (!existingNames.has(compName.toLowerCase())) {
-        const compId = `comp_${workspaceId}_${crypto6.randomBytes(4).toString("hex")}`;
+        const compId = `comp_${workspaceId}_${crypto7.randomBytes(4).toString("hex")}`;
         const newComp = {
           id: compId,
           workspaceId,
@@ -17674,7 +18044,7 @@ var warRoomService = {
         if (cleanName.length > 2 && !["The", "Our", "This", "NextGen", "AI", "Resume", "ATS", "Google", "LinkedIn", "Indeed", "Workday", "Greenhouse", "Pricing", "Feature"].includes(cleanName) && !existingNames.has(cleanName.toLowerCase()) && !candidates.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
           existingNames.add(cleanName.toLowerCase());
           candidates.push({
-            id: `comp_disc_${workspaceId}_${crypto6.randomBytes(4).toString("hex")}`,
+            id: `comp_disc_${workspaceId}_${crypto7.randomBytes(4).toString("hex")}`,
             workspaceId,
             name: cleanName,
             website: `https://www.${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -17699,7 +18069,7 @@ var warRoomService = {
       const qClean = sanitizeStrategicInput(query);
       if (!existingNames.has(qClean.toLowerCase())) {
         candidates.unshift({
-          id: `comp_disc_${workspaceId}_${crypto6.randomBytes(4).toString("hex")}`,
+          id: `comp_disc_${workspaceId}_${crypto7.randomBytes(4).toString("hex")}`,
           workspaceId,
           name: qClean,
           website: `https://www.${qClean.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -20017,7 +20387,7 @@ async function validateSafeUrl(rawUrl) {
 
 // server/crawler/deepCrawler.ts
 init_logger();
-import crypto7 from "crypto";
+import crypto8 from "crypto";
 
 // server/crawler/sitemapParser.ts
 init_logger();
@@ -20395,7 +20765,7 @@ var DeepCompanyCrawler = class {
     }
     const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
     const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
-    const sha256Hash = crypto7.createHash("sha256").update(cleanText).digest("hex");
+    const sha256Hash = crypto8.createHash("sha256").update(cleanText).digest("hex");
     return {
       url,
       title: title.slice(0, 120),
@@ -20569,27 +20939,59 @@ var CompanyIntelligenceService = class {
     this.crawler = new DeepCompanyCrawler();
   }
   /**
-   * Calculates profile completeness score (0-100) based on verified input fields
+   * Calculates profile completeness score (0-100) strictly from actual user-supplied fields
+   * and returns the exact list of missing fields (zero fabricated defaults).
    */
-  calculateCompleteness(profile) {
+  calculateCompletenessDetails(profile) {
     let score = 0;
+    const missingFields = [];
     if (profile.companyName && profile.companyName.trim().length > 1) score += 10;
-    if (profile.website && profile.website.trim().length > 3) score += 10;
+    else missingFields.push("Company Name");
+    if (profile.website && profile.website.trim().length > 3) score += 15;
+    else missingFields.push("Official Website URL");
     if (profile.description && profile.description.trim().length > 20) score += 15;
+    else missingFields.push("Company Description");
     if (profile.industry && profile.industry.trim().length > 2) score += 10;
+    else missingFields.push("Industry Category");
     if (profile.businessModel) score += 10;
+    else missingFields.push("Business Model (B2B/B2C/SaaS)");
     if (profile.stage) score += 10;
+    else missingFields.push("Company Stage");
     if (profile.marketsServed && profile.marketsServed.length > 0) score += 10;
-    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 15;
+    else missingFields.push("Target Markets");
+    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 10;
+    else missingFields.push("Primary Strategic Objective");
     if (profile.customerSegments && profile.customerSegments.length > 0) score += 10;
-    return Math.min(100, Math.max(0, score));
+    else missingFields.push("Target Customer Segments");
+    return {
+      score: Math.min(100, Math.max(0, score)),
+      missingFields
+    };
+  }
+  calculateCompleteness(profile) {
+    return this.calculateCompletenessDetails(profile).score;
   }
   /**
-   * Retrieves existing CompanyProfile or creates initial baseline from Workspace metadata
+   * Computes empirical verification coverage (0-100) separately from profile completeness.
+   */
+  calculateVerificationCoverage(workspaceId) {
+    const props = db.getDigitalProperties(workspaceId);
+    const bi = db.getBusinessIntelligenceProfile(workspaceId);
+    const verifiedFacts = (bi?.whatWeKnow?.filter((f) => Boolean(f.sourceUrl) || f.isUserVerified).length || 0) + (bi?.whatIndependentSourcesConfirm?.length || 0);
+    const activeSources = props.filter((p) => p.status === "CONNECTED").length;
+    if (verifiedFacts === 0 && activeSources === 0) return 0;
+    return Math.min(100, Math.round(activeSources * 15 + verifiedFacts * 10));
+  }
+  /**
+   * Retrieves existing CompanyProfile or initializes an honest minimal baseline from user-provided Workspace metadata
    */
   async getOrInitProfile(workspaceId) {
     const existing = db.getCompanyProfile(workspaceId);
     if (existing) {
+      const details2 = this.calculateCompletenessDetails(existing);
+      existing.profileCompleteness = details2.score;
+      existing.missingFields = details2.missingFields;
+      existing.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
       return existing;
     }
     const ws = db.getWorkspace(workspaceId);
@@ -20597,24 +20999,28 @@ var CompanyIntelligenceService = class {
     const initial = {
       id: `cp_${workspaceId}`,
       workspaceId,
-      companyName: ws?.businessName || ws?.name || "My Company",
+      companyName: ws?.businessName?.trim() || "",
       website: "",
-      description: ws?.description || "",
-      industry: ws?.industry || "Technology / Software",
-      businessModel: "B2B",
-      stage: "LAUNCHED",
-      marketsServed: ["Global"],
-      primaryObjective: "Scale market adoption and improve competitive win rate",
-      customerSegments: ws?.targetAudience ? [ws.targetAudience] : [],
-      profileCompleteness: 35,
+      description: ws?.description?.trim() || "",
+      industry: ws?.industry?.trim() || "",
+      businessModel: void 0,
+      stage: void 0,
+      marketsServed: [],
+      primaryObjective: "",
+      customerSegments: ws?.targetAudience?.trim() ? [ws.targetAudience.trim()] : [],
+      profileCompleteness: 0,
+      verificationCoverage: 0,
+      missingFields: [],
       createdAt: now,
       updatedAt: now
     };
-    initial.profileCompleteness = this.calculateCompleteness(initial);
+    const details = this.calculateCompletenessDetails(initial);
+    initial.profileCompleteness = details.score;
+    initial.missingFields = details.missingFields;
     return db.saveCompanyProfile(initial);
   }
   /**
-   * Updates CompanyProfile with partial fields, recalculating completeness
+   * Updates CompanyProfile with partial fields, recalculating completeness honestly
    */
   async updateProfile(workspaceId, updates) {
     const current = await this.getOrInitProfile(workspaceId);
@@ -20624,7 +21030,10 @@ var CompanyIntelligenceService = class {
       workspaceId,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    updated.profileCompleteness = this.calculateCompleteness(updated);
+    const details = this.calculateCompletenessDetails(updated);
+    updated.profileCompleteness = details.score;
+    updated.missingFields = details.missingFields;
+    updated.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
     db.saveCompanyProfile(updated);
     const ws = db.getWorkspace(workspaceId);
     if (ws) {
@@ -20820,16 +21229,18 @@ var CompanyIntelligenceService = class {
       changeSummary.push("Baseline profile initialized from user documentation.");
     }
     const whatWeKnow = [];
-    whatWeKnow.push({
-      id: `fact_${workspaceId}_domain`,
-      claim: `Official domain ${company.website} is active, resolvable, and security-validated.`,
-      category: "INFRASTRUCTURE",
-      epistemicStatus: "WHAT_WE_KNOW",
-      sourceUrl: company.website,
-      confidenceScore: 100,
-      isUserVerified: true,
-      timestamp: now
-    });
+    if (company.website && company.website.trim() && crawledPages.length > 0) {
+      whatWeKnow.push({
+        id: `fact_${workspaceId}_domain`,
+        claim: `Official domain ${company.website} is active, resolvable, and indexed (${crawledPages.length} page(s)).`,
+        category: "INFRASTRUCTURE",
+        epistemicStatus: "WHAT_WE_KNOW",
+        sourceUrl: company.website,
+        confidenceScore: 100,
+        isUserVerified: false,
+        timestamp: now
+      });
+    }
     for (const page of crawledPages.slice(0, 5)) {
       if (page.headings && page.headings.length > 0) {
         whatWeKnow.push({
@@ -21064,11 +21475,11 @@ Return strict JSON:
   "marketSegments": ["Market category 1"]
 }`;
     const fallback = {
-      positioningSummary: `${company.companyName} operates in ${company.industry} (${company.businessModel}) targeting ${company.primaryObjective}.`,
-      targetSegments: ["B2B Decision Makers", "Growth & Strategy Teams"],
+      positioningSummary: `${company.companyName || "Company"} operates in ${company.industry || "its target industry"} (${company.businessModel || "unspecified model"})${company.primaryObjective ? ` targeting ${company.primaryObjective}` : ""}.`,
+      targetSegments: company.customerSegments?.length ? company.customerSegments : ["Target Buyers"],
       productsAndServices: [company.tagline || company.description].filter(Boolean).slice(0, 3),
       candidateCompetitors: db.getWarRoomCompetitors(workspaceId).map((c) => c.name).slice(0, 5),
-      marketSegments: [company.industry || "Software & AI"]
+      marketSegments: [company.industry || "Software & Services"].filter(Boolean)
     };
     const res = await aiOrchestrator.orchestrateStructured(
       {
@@ -21105,7 +21516,7 @@ init_store();
 
 // server/billing/razorpayClient.ts
 init_logger();
-import crypto8 from "crypto";
+import crypto9 from "crypto";
 var RazorpayClient = class {
   constructor() {
     this.apiBaseUrl = "https://api.razorpay.com/v1";
@@ -21193,8 +21604,8 @@ var RazorpayClient = class {
       return false;
     }
     const payload = `${params.orderId}|${params.paymentId}`;
-    const expectedSignature = crypto8.createHmac("sha256", this.keySecret).update(payload).digest("hex");
-    const isValid = crypto8.timingSafeEqual(
+    const expectedSignature = crypto9.createHmac("sha256", this.keySecret).update(payload).digest("hex");
+    const isValid = crypto9.timingSafeEqual(
       Buffer.from(expectedSignature, "utf8"),
       Buffer.from(params.signature, "utf8")
     );
@@ -21213,8 +21624,8 @@ var RazorpayClient = class {
       return false;
     }
     try {
-      const expectedSignature = crypto8.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
-      return crypto8.timingSafeEqual(
+      const expectedSignature = crypto9.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+      return crypto9.timingSafeEqual(
         Buffer.from(expectedSignature, "utf8"),
         Buffer.from(signature, "utf8")
       );
@@ -21514,7 +21925,7 @@ init_researchService();
 init_intelligenceGraphService();
 init_evidenceIntelligenceEngine();
 init_logger();
-import crypto9 from "crypto";
+import crypto10 from "crypto";
 var SignalMonitoringService = class {
   /**
    * Evaluates text delta between two crawls or research runs for a target source.
@@ -21539,7 +21950,7 @@ var SignalMonitoringService = class {
       return { hasMeaningfulChange: false, reason: "Change evaluated as low-impact noise" };
     }
     const changeItem = {
-      id: `chg_${Date.now()}_${crypto9.randomBytes(4).toString("hex")}`,
+      id: `chg_${Date.now()}_${crypto10.randomBytes(4).toString("hex")}`,
       workspaceId,
       sourceUrl,
       sourceTitle,
@@ -22819,6 +23230,29 @@ apiRouter.use(async (req, res, next) => {
   } catch (err) {
     logger.warn("[API] Middleware sync warning:", err?.message || err);
   }
+  if (req.method !== "OPTIONS") {
+    const reqPath = (req.path || "").toLowerCase();
+    const isPublicRoute = reqPath === "/health" || reqPath === "/auth/login" || reqPath === "/auth/signup" || reqPath === "/auth/register" || reqPath === "/auth/forgot-password" || reqPath === "/auth/reset-password" || reqPath === "/auth/logout" || reqPath === "/auth/google" || reqPath === "/auth/demo" || reqPath === "/billing/plans" || reqPath === "/billing/webhook" || reqPath.startsWith("/share/research/");
+    if (!isPublicRoute) {
+      const user = getAuthUser(req);
+      const isDemoSandbox = req.headers["x-demo-mode"] === "true" && !req.headers["authorization"];
+      if (!user && !isDemoSandbox) {
+        const attemptedWs = req.headers["x-workspace-id"] || "";
+        if (attemptedWs && attemptedWs !== DEMO_WORKSPACE_ID) {
+          db.recordSecurityEvent({
+            type: "AUTH_FAILURE",
+            targetWorkspaceId: attemptedWs,
+            endpoint: req.originalUrl,
+            summary: `Blocked unauthenticated request targeting workspace ${attemptedWs}`
+          });
+        }
+        return res.status(401).json({ error: "Authentication required. Please log in or enter Demo Mode." });
+      }
+      if (user && user.status === "SUSPENDED") {
+        return res.status(403).json({ error: "Account suspended. Contact administrator." });
+      }
+    }
+  }
   if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
     const origJson = res.json.bind(res);
     let flushed = false;
@@ -22837,46 +23271,61 @@ function getAuthUser(req) {
   const tokenFromHeader = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : req.headers["x-session-token"];
   if (tokenFromHeader) {
     const user = db.getSessionUser(tokenFromHeader);
-    if (user) return user;
-    return null;
+    if (!user || user.status === "SUSPENDED") return null;
+    return user;
   }
-  const explicitUserId = req.headers["x-user-id"];
-  if (explicitUserId) {
-    const user = db.getUser(explicitUserId);
-    if (user) return user;
-  }
-  const isDemo = req.headers["x-demo-mode"] === "true" || req.query?.demo === "true";
+  const isDemo = req.headers["x-demo-mode"] === "true" && !req.headers["authorization"];
   if (isDemo) {
-    return db.getUser("usr_demo_founder") || db.getUser("usr_default_founder") || null;
+    return db.getUser("usr_demo_founder") || null;
   }
   return null;
 }
 function getWorkspaceId(req, res) {
   const user = getAuthUser(req);
-  const requestedWsId = req.headers["x-workspace-id"];
+  const requestedWsId = (req.headers["x-workspace-id"] || "").trim();
+  const isDemoHeader = req.headers["x-demo-mode"] === "true";
   if (!user) {
-    return requestedWsId || "ws_demo_sandbox";
+    if (isDemoHeader && !req.headers["authorization"]) {
+      return DEMO_WORKSPACE_ID;
+    }
+    throw new Error("UNAUTHENTICATED");
   }
-  const isDemo = req.headers["x-demo-mode"] === "true" || user.id === "usr_demo_founder" || user.id === "usr_default_founder";
-  if (isDemo) {
-    return requestedWsId || "ws_demo_sandbox";
+  if (user.status === "SUSPENDED") {
+    throw new Error("ACCOUNT_SUSPENDED");
+  }
+  if (user.id === "usr_demo_founder") {
+    if (requestedWsId && requestedWsId !== DEMO_WORKSPACE_ID) {
+      db.recordSecurityEvent({
+        type: "CROSS_TENANT_BLOCKED",
+        actorUserId: user.id,
+        targetWorkspaceId: requestedWsId,
+        endpoint: req.originalUrl,
+        summary: `Blocked demo session from accessing workspace ${requestedWsId}`
+      });
+      throw new Error("UNAUTHORIZED_WORKSPACE");
+    }
+    return DEMO_WORKSPACE_ID;
   }
   const userWorkspaces = db.getWorkspacesForUser(user.id);
-  let targetWsId = requestedWsId || userWorkspaces[0]?.id;
-  if (!targetWsId) {
-    if (userWorkspaces.length > 0) {
-      targetWsId = userWorkspaces[0].id;
-    } else {
-      targetWsId = "ws_demo_sandbox";
+  if (requestedWsId) {
+    if (requestedWsId === DEMO_WORKSPACE_ID && isDemoHeader) {
+      return DEMO_WORKSPACE_ID;
     }
-  }
-  const isAuthorized = db.isUserAuthorizedForWorkspace(user.id, targetWsId);
-  if (!isAuthorized && targetWsId !== "ws_demo_sandbox") {
-    if (userWorkspaces.length > 0) {
-      return userWorkspaces[0].id;
+    const isAuthorized = db.isUserAuthorizedForWorkspace(user.id, requestedWsId);
+    if (!isAuthorized) {
+      db.recordSecurityEvent({
+        type: "CROSS_TENANT_BLOCKED",
+        actorUserId: user.id,
+        actorEmailMasked: db.maskEmail(user.email),
+        targetWorkspaceId: requestedWsId,
+        endpoint: req.originalUrl,
+        summary: `Blocked unauthorized workspace access to ${requestedWsId}`
+      });
+      throw new Error("UNAUTHORIZED_WORKSPACE");
     }
+    return requestedWsId;
   }
-  return targetWsId;
+  return userWorkspaces[0]?.id || "";
 }
 var handleGetProfile = async (req, res) => {
   await db.ensureHydrated();
@@ -23021,12 +23470,37 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
     if (existingAccount) {
       const authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
       if (authResult) {
-        const workspaces2 = db.getWorkspacesForUser(authResult.user.id);
+        let workspaces2 = db.getWorkspacesForUser(authResult.user.id);
+        if (workspaces2.length === 0) {
+          const fallbackWs = db.createWorkspace({
+            id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: workspaceName || `${authResult.user.name}'s Workspace`,
+            businessName: businessName || `${authResult.user.name}'s Product`,
+            description: req.body.description || `Autonomous market intelligence and campaign workspace for ${businessName || authResult.user.name}.`,
+            industry: industry || "Technology & Digital Services",
+            targetAudience: targetAudience || "Founders, marketers, and decision makers",
+            ownerId: authResult.user.id,
+            createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          db.addMember({
+            id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
+            workspaceId: fallbackWs.id,
+            name: authResult.user.name,
+            email: authResult.user.email,
+            role: "OWNER",
+            title: "Founder & CEO",
+            department: "Leadership",
+            avatarUrl: authResult.user.avatarUrl,
+            joinedAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          workspaces2 = db.getWorkspacesForUser(authResult.user.id);
+        }
         return res.json({
           user: authResult.user,
           token: authResult.token,
           workspaces: workspaces2,
-          activeWorkspaceId: workspaces2[0]?.id || "ws_demo_sandbox",
+          activeWorkspaceId: workspaces2[0]?.id || "",
           message: "Welcome back! Signed in to your existing account."
         });
       }
@@ -23057,7 +23531,7 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.addMember({
-        id: `mem_${Date.now()}`,
+        id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
         workspaceId: initialWorkspace.id,
         name: user.name,
         email: user.email,
@@ -23126,19 +23600,14 @@ apiRouter.post("/auth/login", async (req, res) => {
     }
   }
   if (!authResult) {
-    if (email.toLowerCase() === "founder@researchflow.ai" || email.toLowerCase() === "alex@growthlabs.io") {
-      const defaultUser = db.getUser("usr_demo_founder") || db.getUser("usr_default_founder");
-      const token2 = db.createSession(defaultUser.id);
-      const workspaces2 = [db.getWorkspace("ws_demo_sandbox") || db.getWorkspace("ws_default_prod")].filter(Boolean);
-      return res.json({
-        user: defaultUser,
-        token: token2,
-        workspaces: workspaces2,
-        activeWorkspaceId: workspaces2[0]?.id || "ws_demo_sandbox"
-      });
-    }
     const existingAccount = await db.getUserAccountAsync(normalizedEmail);
     if (existingAccount) {
+      db.recordSecurityEvent({
+        type: "AUTH_FAILURE",
+        actorEmailMasked: db.maskEmail(normalizedEmail),
+        endpoint: "/api/auth/login",
+        summary: `Invalid password attempt for ${db.maskEmail(normalizedEmail)}`
+      });
       return res.status(401).json({
         error: 'Incorrect password for this account. Please verify your password or use "Forgot password?".',
         code: "INVALID_PASSWORD",
@@ -23160,53 +23629,92 @@ apiRouter.post("/auth/login", async (req, res) => {
     activeWorkspaceId: workspaces[0]?.id || ""
   });
 });
-apiRouter.post("/auth/google", (req, res) => {
-  const { email, name, avatarUrl } = req.body;
-  if (!email) {
-    return res.status(400).json({ error: "Google email is required." });
+apiRouter.post("/auth/demo", (_req, res) => {
+  const demoUser = db.getUser("usr_demo_founder");
+  const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
+  if (!demoUser || !demoWs) {
+    return res.status(503).json({ error: "Demo sandbox unavailable." });
   }
-  let authResult = db.authenticateUser(email);
-  if (!authResult) {
-    try {
-      authResult = db.registerUser({
-        email,
-        name: name || email.split("@")[0],
-        avatarUrl: avatarUrl || `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100`
-      });
+  const token = db.createSession(demoUser.id);
+  res.json({
+    user: demoUser,
+    token,
+    workspaces: [demoWs],
+    activeWorkspaceId: DEMO_WORKSPACE_ID,
+    isDemo: true
+  });
+});
+apiRouter.post("/auth/google", async (req, res) => {
+  const { idToken, credential } = req.body;
+  const tokenStr = (idToken || credential || "").toString().trim();
+  if (!tokenStr) {
+    db.recordSecurityEvent({
+      type: "UNVERIFIED_OAUTH_BLOCKED",
+      endpoint: "/api/auth/google",
+      summary: "Rejected unverified /auth/google login attempt missing OAuth ID token."
+    });
+    return res.status(401).json({
+      error: "Verified Google OAuth ID token is required. Bare email authentication is disabled for security.",
+      code: "OAUTH_TOKEN_REQUIRED"
+    });
+  }
+  try {
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenStr)}`);
+    if (!verifyRes.ok) {
+      return res.status(401).json({ error: "Google ID token verification failed." });
+    }
+    const payload = await verifyRes.json();
+    const expectedClientId = process.env.GOOGLE_CLIENT_ID;
+    if (expectedClientId && payload.aud !== expectedClientId) {
+      return res.status(401).json({ error: "Google token audience mismatch." });
+    }
+    if (payload.email_verified !== "true" && payload.email_verified !== true) {
+      return res.status(401).json({ error: "Google account email is not verified." });
+    }
+    const verifiedEmail = String(payload.email || "").trim().toLowerCase();
+    if (!verifiedEmail) {
+      return res.status(400).json({ error: "Google token missing email claim." });
+    }
+    const session = db.issueSessionForVerifiedOAuth({
+      email: verifiedEmail,
+      name: payload.name,
+      avatarUrl: payload.picture
+    });
+    if (session.isNewUser) {
       const newWs = db.createWorkspace({
         id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: `${authResult.user.name}'s Workspace`,
-        businessName: `${authResult.user.name}'s Growth Hub`,
-        description: "Autonomous research and GTM campaign intelligence workspace.",
-        industry: "B2B SaaS / Growth",
-        targetAudience: "Early adopters, founders, and growth leads",
-        ownerId: authResult.user.id,
+        name: `${session.user.name}'s Workspace`,
+        businessName: `${session.user.name}'s Company`,
+        description: "",
+        industry: "",
+        targetAudience: "",
+        ownerId: session.user.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.addMember({
-        id: `mem_${Date.now()}`,
+        id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
         workspaceId: newWs.id,
-        name: authResult.user.name,
-        email: authResult.user.email,
+        name: session.user.name,
+        email: session.user.email,
         role: "OWNER",
-        title: "Founder & Team Lead",
+        title: "Founder",
         department: "Executive",
-        avatarUrl: authResult.user.avatarUrl,
+        avatarUrl: session.user.avatarUrl,
         joinedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
-    } catch {
-      authResult = db.authenticateUser(email);
     }
+    const workspaces = db.getWorkspacesForUser(session.user.id);
+    res.json({
+      user: session.user,
+      token: session.token,
+      workspaces,
+      activeWorkspaceId: workspaces[0]?.id || ""
+    });
+  } catch (err) {
+    logger.warn("[AUTH] Google OAuth token verification error:", err?.message || err);
+    res.status(401).json({ error: "Unable to verify Google identity token." });
   }
-  const { user, token } = authResult;
-  const workspaces = db.getWorkspacesForUser(user.id);
-  res.json({
-    user,
-    token,
-    workspaces,
-    activeWorkspaceId: workspaces[0]?.id || ""
-  });
 });
 apiRouter.post("/auth/logout", (req, res) => {
   const authHeader = req.headers["authorization"] || "";
@@ -23239,10 +23747,11 @@ apiRouter.post("/auth/forgot-password", async (req, res) => {
       emailError = emailResult.error;
     }
   }
+  const allowTokenPreview = !process.env.VERCEL && !emailSent && normalizedEmail !== FOUNDER_EMAIL && normalizedEmail.endsWith(".local");
   res.json({
     success: true,
-    message: resetToken ? emailSent ? "Password reset instructions have been emailed to you." : "Password reset instructions generated." : "If that email is registered, instructions have been sent.",
-    resetToken: resetToken || void 0,
+    message: resetToken ? emailSent ? "Password reset instructions have been emailed to you." : "If that email is registered, instructions have been sent." : "If that email is registered, instructions have been sent.",
+    resetToken: allowTokenPreview ? resetToken : void 0,
     emailSent,
     emailError
   });
@@ -23270,12 +23779,21 @@ apiRouter.post("/auth/reset-password", async (req, res) => {
   });
 });
 apiRouter.get("/workspaces", (req, res) => {
-  const user = getAuthUser(req) || db.getUser("usr_default_founder");
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: "Unauthenticated" });
+  if (user.id === "usr_demo_founder") {
+    const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
+    return res.json(demoWs ? [demoWs] : []);
+  }
   const workspaces = db.getWorkspacesForUser(user.id);
   res.json(workspaces);
 });
 apiRouter.post("/workspaces", (req, res) => {
-  const user = getAuthUser(req) || db.getUser("usr_default_founder");
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: "Unauthenticated" });
+  if (user.id === "usr_demo_founder") {
+    return res.status(403).json({ error: "Demo sandbox cannot create persistent workspaces. Please sign up." });
+  }
   const { name, businessName, description, industry, targetAudience } = req.body;
   if (!name || !businessName) {
     return res.status(400).json({ error: "Workspace name and business name are required" });
@@ -23285,14 +23803,14 @@ apiRouter.post("/workspaces", (req, res) => {
     name,
     businessName,
     description: description || "",
-    industry: industry || "Technology & Digital Services",
-    targetAudience: targetAudience || "Target customers and decision makers",
+    industry: industry || "",
+    targetAudience: targetAudience || "",
     ownerId: user.id,
     createdAt: (/* @__PURE__ */ new Date()).toISOString(),
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   });
   db.addMember({
-    id: `mem_${Date.now()}`,
+    id: `mem_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`,
     workspaceId: ws.id,
     name: user.name,
     email: user.email,
@@ -23305,16 +23823,38 @@ apiRouter.post("/workspaces", (req, res) => {
   res.json(ws);
 });
 apiRouter.get("/workspaces/:id", (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: "Unauthenticated" });
   const ws = db.getWorkspace(req.params.id);
   if (!ws) return res.status(404).json({ error: "Workspace not found" });
+  if (!db.isUserAuthorizedForWorkspace(user.id, ws.id)) {
+    db.recordSecurityEvent({
+      type: "CROSS_TENANT_BLOCKED",
+      actorUserId: user.id,
+      actorEmailMasked: db.maskEmail(user.email),
+      targetWorkspaceId: ws.id,
+      endpoint: req.originalUrl,
+      summary: `Blocked unauthorized GET /workspaces/${ws.id}`
+    });
+    return res.status(403).json({ error: "Forbidden: You do not belong to this workspace." });
+  }
   res.json(ws);
 });
 apiRouter.put("/workspaces/:id", (req, res) => {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: "Unauthenticated" });
   const ws = db.getWorkspace(req.params.id);
   if (!ws) return res.status(404).json({ error: "Workspace not found" });
+  if (!db.isUserAuthorizedForWorkspace(user.id, ws.id) || user.id === "usr_demo_founder") {
+    return res.status(403).json({ error: "Forbidden: Cannot modify this workspace." });
+  }
   const updated = db.updateWorkspace({
     ...ws,
-    ...req.body,
+    name: req.body.name ?? ws.name,
+    businessName: req.body.businessName ?? ws.businessName,
+    description: req.body.description ?? ws.description,
+    industry: req.body.industry ?? ws.industry,
+    targetAudience: req.body.targetAudience ?? ws.targetAudience,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   });
   res.json(updated);
@@ -26855,7 +27395,130 @@ apiRouter.post("/warroom/analyze-gaps-with-ai", async (req, res) => {
   const result = await warRoomService.analyzeProductGapsWithRouter(workspaceId, user.id);
   res.json({ success: true, ...result });
 });
+function requirePlatformAdmin(req, superAdminOnly = false) {
+  const user = getAuthUser(req);
+  if (!user) throw new Error("UNAUTHENTICATED");
+  if (user.id === "usr_demo_founder" || user.id === "usr_default_founder") {
+    throw new Error("ADMIN_REQUIRED");
+  }
+  const verifiedFounder = user.role === "SUPER_ADMIN" && user.isFounder === true && user.email?.trim().toLowerCase() === FOUNDER_EMAIL;
+  const isAdmin = verifiedFounder || user.role === "ADMIN";
+  if (superAdminOnly ? !verifiedFounder : !isAdmin) {
+    db.recordSecurityEvent({
+      type: "AUTHZ_DENIED",
+      actorUserId: user.id,
+      actorEmailMasked: db.maskEmail(user.email),
+      endpoint: req.originalUrl,
+      summary: `Denied ${superAdminOnly ? "SUPER_ADMIN" : "ADMIN"} access to ${req.originalUrl}`
+    });
+    throw new Error("ADMIN_REQUIRED");
+  }
+  return user;
+}
+apiRouter.get("/admin/overview", (req, res) => {
+  const adminUser = requirePlatformAdmin(req, false);
+  const users = db.listAllUsersSanitized();
+  const jobs = db.listAllResearchJobsAdmin(500);
+  const aiHealth = aiOrchestrator.getHealthStatus();
+  const planDistribution = {};
+  for (const u of users) {
+    planDistribution[u.planId] = (planDistribution[u.planId] || 0) + 1;
+  }
+  const jobStats = {
+    total: jobs.length,
+    running: jobs.filter((j) => ["queued", "validating", "researching", "extracting", "normalizing", "analyzing", "generating", "generating_tasks", "quality_check"].includes(j.status)).length,
+    completed: jobs.filter((j) => ["awaiting_review", "approved", "completed"].includes(j.status)).length,
+    partial: jobs.filter((j) => j.status === "partial").length,
+    failed: jobs.filter((j) => j.status === "failed").length,
+    cancelled: jobs.filter((j) => j.status === "cancelled").length
+  };
+  res.json({
+    success: true,
+    actorRole: adminUser.role,
+    isFounder: Boolean(adminUser.isFounder),
+    platform: {
+      totalUsers: users.length,
+      activeUsers: users.filter((u) => u.status === "ACTIVE").length,
+      totalWorkspaces: users.reduce((s, u) => s + u.workspaceCount, 0),
+      planDistribution,
+      jobStats,
+      aiHealth: {
+        overallStatus: aiHealth.overallStatus,
+        freeModelCount: aiHealth.freeModelCount,
+        healthyFreeModelCount: aiHealth.healthyFreeModelCount,
+        quarantinedModelCount: aiHealth.quarantinedModelCount,
+        routingMode: aiHealth.routingMode
+      },
+      securityEventsCount: db.listSecurityEvents(200).length
+    }
+  });
+});
+apiRouter.get("/admin/users", (req, res) => {
+  requirePlatformAdmin(req, false);
+  const q = String(req.query.q || "").trim().toLowerCase();
+  const users = db.listAllUsersSanitized().filter(
+    (u) => !q || u.email.toLowerCase().includes(q) || u.name.toLowerCase().includes(q)
+  );
+  res.json({ success: true, users });
+});
+apiRouter.patch("/admin/users/:id", (req, res) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  try {
+    const { role, status } = req.body;
+    const updated = db.updateUserAdminControls(adminUser, req.params.id, { role, status });
+    res.json({
+      success: true,
+      user: {
+        id: updated.id,
+        email: updated.email,
+        name: updated.name,
+        role: updated.role,
+        isFounder: updated.isFounder,
+        status: updated.status
+      }
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+apiRouter.get("/admin/jobs", (req, res) => {
+  requirePlatformAdmin(req, false);
+  res.json({ success: true, jobs: db.listAllResearchJobsAdmin(100) });
+});
+apiRouter.post("/admin/jobs/:id/cancel", async (req, res) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  const raw = await db.ensureResearchJobLoaded(req.params.id);
+  if (!raw) return res.status(404).json({ error: "Job not found" });
+  const updated = researchService.cancelJob(raw.id, raw.workspaceId);
+  db.recordSecurityEvent({
+    type: "ADMIN_ACTION",
+    actorUserId: adminUser.id,
+    actorEmailMasked: db.maskEmail(adminUser.email),
+    targetWorkspaceId: raw.workspaceId,
+    summary: `Admin cancelled job ${raw.id}`
+  });
+  res.json({ success: true, job: updated });
+});
+apiRouter.post("/admin/jobs/:id/retry", async (req, res) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  const raw = await db.ensureResearchJobLoaded(req.params.id);
+  if (!raw) return res.status(404).json({ error: "Job not found" });
+  const updated = await researchService.resumeJob(raw.id, raw.workspaceId, { initialStepOnly: true });
+  db.recordSecurityEvent({
+    type: "ADMIN_ACTION",
+    actorUserId: adminUser.id,
+    actorEmailMasked: db.maskEmail(adminUser.email),
+    targetWorkspaceId: raw.workspaceId,
+    summary: `Admin initiated retry on job ${raw.id}`
+  });
+  res.json({ success: true, job: updated });
+});
+apiRouter.get("/admin/security-events", (req, res) => {
+  requirePlatformAdmin(req, false);
+  res.json({ success: true, events: db.listSecurityEvents(150) });
+});
 apiRouter.post("/admin/run-test-suite", async (req, res) => {
+  requirePlatformAdmin(req, true);
   try {
     const { runAllTests: runAllTests2 } = await Promise.resolve().then(() => (init_e2e_test(), e2e_test_exports));
     const results = await runAllTests2();
@@ -26873,11 +27536,11 @@ apiRouter.use((err, req, res, next) => {
   if (err.message === "UNAUTHENTICATED") {
     return res.status(401).json({ error: "Authentication required. Please log in or enter demo mode." });
   }
-  if (err.message === "UNAUTHORIZED_WORKSPACE") {
+  if (err.message === "UNAUTHORIZED_WORKSPACE" || err.message === "ACCOUNT_SUSPENDED") {
     return res.status(403).json({ error: "Access denied: You are not authorized for this workspace." });
   }
   if (err.message === "ADMIN_REQUIRED") {
-    return res.status(403).json({ error: "Administrator privileges required to modify global model settings." });
+    return res.status(403).json({ error: "Administrator privileges required to access this control endpoint." });
   }
   logger.error("API Router unhandled error:", err);
   res.status(500).json({ error: err.message || "Internal server error" });
@@ -26921,7 +27584,6 @@ app.use(async (_req, _res, next) => {
 });
 try {
   demoService.seedDemoJob("ws_demo_sandbox");
-  demoService.seedDemoJob("ws_default_prod");
 } catch (err) {
   logger.warn("Seed demo sandbox on serverless boot:", err);
 }

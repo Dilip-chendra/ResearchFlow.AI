@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   AIOrchestrationOptions,
   OrchestrationResult,
@@ -535,6 +536,45 @@ export class AIOrchestrator {
       return { isValid: false, data: data as T, missingFields: ['root_object'] };
     }
 
+    const nonEmptyStr = z.string().trim().min(1);
+
+    const evidenceItemSchema = z.object({
+      claim: nonEmptyStr,
+    }).passthrough();
+
+    const intelligenceSchema = z.object({
+      positioningGaps: z.array(z.any()).optional(),
+      findings: z.array(z.any()).optional(),
+      marketOpportunities: z.array(z.any()).optional(),
+    }).passthrough().refine(
+      (v) => Boolean(v.positioningGaps || v.findings) && Boolean(v.marketOpportunities),
+      { message: 'positioningGaps/findings & marketOpportunities required' }
+    );
+
+    const campaignStrategySchema = z.object({
+      campaignAngle: nonEmptyStr.optional(),
+      positioning: z.any().optional(),
+      primaryMessage: nonEmptyStr.optional(),
+      strategicAngles: z.array(z.any()).optional(),
+    }).passthrough().refine(
+      (v) => Boolean(v.campaignAngle || v.positioning || v.primaryMessage || (v.strategicAngles && v.strategicAngles.length > 0)),
+      { message: 'campaignAngle/positioning/primaryMessage required' }
+    );
+
+    const contentGenerationSchema = z.object({
+      linkedin: z.any().optional(),
+      email: z.any().optional(),
+      seo: z.any().optional(),
+    }).passthrough().refine(
+      (v) => Boolean(v.linkedin || v.email || v.seo),
+      { message: 'At least one channel output (linkedin/email/seo) required' }
+    );
+
+    const taskListSchema = z.union([
+      z.array(z.object({ title: nonEmptyStr }).passthrough()),
+      z.object({ tasks: z.array(z.object({ title: nonEmptyStr }).passthrough()) }).passthrough(),
+    ]);
+
     const missing: string[] = [];
 
     switch (taskType) {
@@ -556,24 +596,47 @@ export class AIOrchestrator {
                       : (data.claim && data.category ? [data] : null);
         if (!extracted) {
           missing.push('evidence_array');
+        } else {
+          const validCount = extracted.filter((item: any) => evidenceItemSchema.safeParse(item).success).length;
+          if (extracted.length > 0 && validCount === 0) {
+            missing.push('evidence_items.claim');
+          }
         }
         break;
       }
 
-      case 'INTELLIGENCE_SYNTHESIS':
-        if (!data.positioningGaps && !data.findings) missing.push('positioningGaps/findings');
-        if (!data.marketOpportunities) missing.push('marketOpportunities');
+      case 'INTELLIGENCE_SYNTHESIS': {
+        const res = intelligenceSchema.safeParse(data);
+        if (!res.success) {
+          if (!data.positioningGaps && !data.findings) missing.push('positioningGaps/findings');
+          if (!data.marketOpportunities) missing.push('marketOpportunities');
+        }
         break;
+      }
 
-      case 'CAMPAIGN_STRATEGY':
-        if (!data.campaignAngle && !data.positioning && !data.primaryMessage && !data.strategicAngles) {
+      case 'CAMPAIGN_STRATEGY': {
+        const res = campaignStrategySchema.safeParse(data);
+        if (!res.success) {
           missing.push('campaignAngle/positioning');
         }
         break;
+      }
 
-      case 'CONTENT_GENERATION':
-        if (!data.linkedin && !data.email && !data.seo) missing.push('channel_content');
+      case 'CONTENT_GENERATION': {
+        const res = contentGenerationSchema.safeParse(data);
+        if (!res.success) {
+          missing.push('channel_content');
+        }
         break;
+      }
+
+      case 'TASK_IDENTIFICATION': {
+        const res = taskListSchema.safeParse(data);
+        if (!res.success) {
+          missing.push('tasks_with_title');
+        }
+        break;
+      }
 
       default:
         break;

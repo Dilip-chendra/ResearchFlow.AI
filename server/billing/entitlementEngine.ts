@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { db } from '../db/store';
+import { db, FOUNDER_EMAIL } from '../db/store';
 import { getPlanById, DEFAULT_PLANS } from './planCatalog';
 import { SubscriptionPlan, UserSubscription, QuotaUsageRecord } from '../types';
 import { logger } from '../utils/logger';
@@ -25,11 +25,51 @@ export interface EntitlementCheckResult {
 }
 
 export class EntitlementEngine {
+  public isVerifiedFounderWorkspace(workspaceId: string): boolean {
+    const ws = db.getWorkspace(workspaceId);
+    if (!ws) return false;
+    const owner = db.getUser(ws.ownerId);
+    return Boolean(
+      owner &&
+      owner.role === 'SUPER_ADMIN' &&
+      owner.isFounder === true &&
+      owner.email?.trim().toLowerCase() === FOUNDER_EMAIL &&
+      owner.status !== 'SUSPENDED'
+    );
+  }
+
   /**
    * Retrieves effective plan for a workspace. Falls back to Free Community if plan not found.
    */
   public getEffectivePlan(workspaceId: string): { subscription: UserSubscription; plan: SubscriptionPlan } {
     const subscription = db.getSubscription(workspaceId);
+    if (this.isVerifiedFounderWorkspace(workspaceId)) {
+      const topPlan = DEFAULT_PLANS[DEFAULT_PLANS.length - 1] || DEFAULT_PLANS[0];
+      const founderPlan: SubscriptionPlan = {
+        ...topPlan,
+        id: 'founder_super_admin',
+        name: 'Founder SUPER_ADMIN (Unlimited)',
+        tier: 'FOUNDER_SUPER_ADMIN' as any,
+        quotas: {
+          ...topPlan.quotas,
+          monthlyResearchRuns: 999999,
+          monthlyCompetitorCrawls: 999999,
+          monthlyAITokens: 999999999,
+          maxConcurrentJobs: 50,
+          maxCompetitorUniverse: 999,
+          warRoomAccess: true,
+          exportReports: true,
+          byokAllowed: true,
+          priorityRouting: true,
+          customIntegrations: true,
+        },
+      };
+      return {
+        subscription: { ...subscription, planId: 'founder_super_admin', status: 'ACTIVE' },
+        plan: founderPlan,
+      };
+    }
+
     let plan = getPlanById(subscription.planId);
     if (!plan) {
       plan = DEFAULT_PLANS[0]; // Free tier
@@ -43,6 +83,19 @@ export class EntitlementEngine {
   public check(workspaceId: string, feature: EntitlementFeature, count: number = 1): EntitlementCheckResult {
     const { subscription, plan } = this.getEffectivePlan(workspaceId);
     const usage = db.getQuotaUsage(workspaceId);
+
+    if (this.isVerifiedFounderWorkspace(workspaceId)) {
+      return {
+        allowed: true,
+        feature,
+        currentUsage: feature === 'RESEARCH_RUN' ? usage.researchRunsUsed : feature === 'CRAWL_PAGE' ? usage.competitorCrawlsUsed : usage.aiTokensUsed,
+        limit: 999999,
+        planId: 'founder_super_admin',
+        planName: 'Founder SUPER_ADMIN',
+        tier: 'FOUNDER_SUPER_ADMIN',
+        aiMode: plan.aiMode,
+      };
+    }
 
     // If subscription is canceled, unpaid or past due, check if within grace or restrict
     if (subscription.status === 'UNPAID' || subscription.status === 'EXPIRED') {

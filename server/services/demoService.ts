@@ -11,8 +11,8 @@ import {
 import { db } from '../db/store';
 
 export const demoService = {
-  seedDemoJob(workspaceId = 'ws_default_prod'): ResearchJob {
-    const cleanWs = (workspaceId || 'ws_default_prod').replace(/[^a-zA-Z0-9_]/g, '_');
+  seedDemoJob(workspaceId = 'ws_demo_sandbox'): ResearchJob {
+    const cleanWs = (workspaceId || 'ws_demo_sandbox').replace(/[^a-zA-Z0-9_]/g, '_');
     const jobId = `job_demo_${cleanWs}`;
 
     const existingJob = db.getResearchJob(jobId, workspaceId);
