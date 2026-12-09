@@ -103,16 +103,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           io.disconnect();
         }
       },
-      { rootMargin: '700px 0px' }
+      { rootMargin: '1200px 0px' }
     );
     io.observe(el);
+    const eagerTimer = setTimeout(() => setMountStages(true), 250);
     const onHashOrScroll = () => {
-      if (window.scrollY > 120 || ['#signature-transform', '#product-in-action'].includes(window.location.hash)) {
+      if (window.scrollY > 40 || ['#signature-transform', '#product-in-action'].includes(window.location.hash)) {
         setMountStages(true);
       }
     };
     window.addEventListener('scroll', onHashOrScroll, { passive: true, once: true });
     return () => {
+      clearTimeout(eagerTimer);
       io.disconnect();
       window.removeEventListener('scroll', onHashOrScroll);
     };
