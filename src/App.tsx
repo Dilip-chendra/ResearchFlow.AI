@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
@@ -17,8 +19,9 @@ import { CompanyIntelligenceDashboard } from './components/company/CompanyIntell
 import { IntelligenceAdvantageCenterView } from './components/advantage/IntelligenceAdvantageCenterView';
 import { AdminControlCenterView } from './components/admin/AdminControlCenterView';
 import { NewResearchModal } from './components/research/NewResearchModal';
-import { AuthView } from './components/auth/AuthView';
+import { AuthView, AuthMode } from './components/auth/AuthView';
 import { LandingPage } from './components/landing/LandingPage';
+import { PublicSubPage, PublicPageRoute } from './components/landing/PublicPages';
 import { OnboardingModal } from './components/auth/OnboardingModal';
 import { PricingModal } from './components/pricing/PricingModal';
 import { BrandSymbol } from './components/brand/BrandLogo';
@@ -71,8 +74,16 @@ const ToastContainer: React.FC = () => {
 
 const MainApp: React.FC = () => {
   const { activeView, selectedJobId, isAuthenticated, isLoading, isPricingModalOpen, setIsPricingModalOpen } = useWorkspace();
-  const [publicView, setPublicView] = useState<'landing' | 'auth'>('landing');
-  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('login');
+  const [publicView, setPublicView] = useState<PublicPageRoute>('landing');
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
+
+  const navigatePublic = (route: PublicPageRoute) => {
+    setPublicView(route);
+    if (typeof window !== 'undefined') {
+      window.location.hash = route === 'landing' ? '' : `#${route}`;
+      window.scrollTo({ top: 0, behavior: 'instant' as any });
+    }
+  };
 
   // Synchronize browser tab title with active view & authentication state
   useEffect(() => {
@@ -90,9 +101,12 @@ const MainApp: React.FC = () => {
   // Handle URL hash or query routing on load
   useEffect(() => {
     const checkRoute = () => {
-      const hash = window.location.hash;
+      const hash = window.location.hash.toLowerCase();
       const search = window.location.search;
-      if (hash === '#login' || search.includes('mode=login')) {
+      if (hash.startsWith('#verify-email') || search.includes('mode=verify-email')) {
+        setAuthMode('verify-email');
+        setPublicView('auth');
+      } else if (hash === '#login' || search.includes('mode=login')) {
         setAuthMode('login');
         setPublicView('auth');
       } else if (hash === '#signup' || search.includes('mode=signup')) {
@@ -101,6 +115,28 @@ const MainApp: React.FC = () => {
       } else if (hash === '#forgot' || search.includes('mode=forgot') || search.includes('token=')) {
         setAuthMode('forgot');
         setPublicView('auth');
+      } else if (hash === '#pricing') {
+        setPublicView('pricing');
+      } else if (hash === '#features') {
+        setPublicView('features');
+      } else if (hash === '#about') {
+        setPublicView('about');
+      } else if (hash === '#contact') {
+        setPublicView('contact');
+      } else if (hash === '#docs') {
+        setPublicView('docs');
+      } else if (hash === '#help') {
+        setPublicView('help');
+      } else if (hash === '#privacy') {
+        setPublicView('privacy');
+      } else if (hash === '#terms') {
+        setPublicView('terms');
+      } else if (hash === '#security') {
+        setPublicView('security');
+      } else if (hash && hash !== '#' && !['#problem', '#pipeline', '#evidence', '#intelligence-flow', '#conflict-detection', '#security-architecture'].includes(hash)) {
+        setPublicView('not-found');
+      } else {
+        setPublicView('landing');
       }
     };
     checkRoute();
@@ -110,16 +146,16 @@ const MainApp: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#090A0F] flex flex-col items-center justify-center text-slate-300 gap-4">
+      <div className="min-h-screen bg-[#0A0B0F] flex flex-col items-center justify-center text-slate-300 gap-4">
         <BrandSymbol size="lg" animated={true} variant="gold" />
-        <p className="text-xs font-semibold tracking-wider text-zinc-400 uppercase font-mono">
-          Loading ResearchFlow Workspace...
+        <p className="text-xs font-semibold tracking-wider text-slate-400">
+          Initializing Evidence Workspace...
         </p>
       </div>
     );
   }
 
-  // If not logged in, render either the World-Class Landing Page or Auth View
+  // If not logged in, render Landing, Auth, or Public Information Routes
   if (!isAuthenticated) {
     if (publicView === 'landing') {
       return (
@@ -135,6 +171,25 @@ const MainApp: React.FC = () => {
               setPublicView('auth');
               window.scrollTo({ top: 0, behavior: 'instant' as any });
             }}
+            onNavigate={navigatePublic}
+          />
+          <PricingModal
+            isOpen={isPricingModalOpen}
+            onClose={() => setIsPricingModalOpen(false)}
+          />
+          <ToastContainer />
+        </>
+      );
+    }
+
+    if (publicView === 'auth') {
+      return (
+        <>
+          <AuthView
+            initialMode={authMode}
+            onBackToLanding={() => {
+              navigatePublic('landing');
+            }}
           />
           <PricingModal
             isOpen={isPricingModalOpen}
@@ -147,10 +202,17 @@ const MainApp: React.FC = () => {
 
     return (
       <>
-        <AuthView
-          initialMode={authMode}
-          onBackToLanding={() => {
-            setPublicView('landing');
+        <PublicSubPage
+          route={publicView}
+          onNavigate={navigatePublic}
+          onSignIn={() => {
+            setAuthMode('login');
+            setPublicView('auth');
+            window.scrollTo({ top: 0, behavior: 'instant' as any });
+          }}
+          onGetStarted={() => {
+            setAuthMode('signup');
+            setPublicView('auth');
             window.scrollTo({ top: 0, behavior: 'instant' as any });
           }}
         />
@@ -165,7 +227,7 @@ const MainApp: React.FC = () => {
 
   // Authenticated workspace dashboard
   return (
-    <div className="min-h-screen bg-zinc-100/60 flex flex-col text-zinc-900 font-sans antialiased">
+    <div className="min-h-screen bg-[#F7F8FA] flex flex-col text-[#0F172A] font-sans antialiased">
       <Navbar />
       <div className="flex-1 flex flex-col md:flex-row">
         <Sidebar />
@@ -200,8 +262,10 @@ const MainApp: React.FC = () => {
 
 export default function App() {
   return (
-    <WorkspaceProvider>
-      <MainApp />
-    </WorkspaceProvider>
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceProvider>
+        <MainApp />
+      </WorkspaceProvider>
+    </QueryClientProvider>
   );
 }

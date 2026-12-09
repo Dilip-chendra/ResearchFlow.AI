@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Workspace, User, UserSubscription, SubscriptionPlan, QuotaUsageRecord } from '../types';
 import { api, setActiveWorkspaceHeader, setAuthToken, setDemoModeHeader } from '../lib/api';
+import { clearWorkspaceQueryCache } from '../lib/queryClient';
 
 export interface ToastMessage {
   id: string;
@@ -243,6 +244,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const setActiveWorkspace = (ws: Workspace) => {
+    clearWorkspaceQueryCache();
     setActiveWorkspaceState(ws);
     setActiveWorkspaceHeader(ws.id);
     addToast(`Active workspace: ${ws.name}`, 'info');
@@ -327,6 +329,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [activeWorkspace, isDemoMode]);
 
   const clearScopedClientSession = useCallback(() => {
+    clearWorkspaceQueryCache();
     setAuthToken(null);
     setActiveWorkspaceHeader(null);
     setDemoModeHeader(false);

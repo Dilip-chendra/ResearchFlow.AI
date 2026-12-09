@@ -38,11 +38,11 @@
     />
     <meta name="twitter:image" content="/brand/researchflow-og.svg" />
 
-    <!-- Google Fonts: Instrument Serif, Plus Jakarta Sans, Outfit, Inter, Playfair Display, Cormorant Garamond, Poppins, Montserrat, Lora -->
+    <!-- Google Fonts: Consolidated intentional 3-family system (Plus Jakarta Sans, Inter, JetBrains Mono) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Inter:wght@300;400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&family=Montserrat:wght@500;600;700;800;900&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,500;1,600;1,700;1,800&family=Poppins:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
 
@@ -50,54 +50,19 @@
       body {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       }
-      /* Instrument Serif: Current top trending modern editorial luxury tech serif with stylish curves and slender elegance */
-      .font-stylish-heading, .font-trend-serif, .font-instrument {
-        font-family: 'Instrument Serif', Georgia, serif;
-      }
-      /* Plus Jakarta Sans & Outfit: Modern luxury tech titles */
-      .font-heading, .font-display-stylish {
-        font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif;
+      h1, h2, h3, h4, .font-heading, .font-display-stylish, .font-display, .font-title, .font-subheading, .font-stylish-heading, .font-trend-serif, .font-instrument, .font-luxury-serif, .font-playfair, .font-serif, .font-curved-serif, .font-montserrat, .font-poppins, .font-editorial, .font-lora {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         letter-spacing: -0.025em;
       }
-      /* Montserrat: Bold geometric titles */
-      .font-display, .font-title, .font-montserrat {
-        font-family: 'Montserrat', sans-serif;
-        letter-spacing: -0.02em;
-      }
-      /* Playfair Display & Cormorant Garamond: Luxurious, high-end headings with elegant curves */
-      .font-luxury-serif, .font-playfair, .font-serif, .font-curved-serif {
-        font-family: 'Playfair Display', 'Cormorant Garamond', Georgia, serif;
-      }
-      /* Poppins: Friendly and modern subheadings */
-      .font-subheading, .font-poppins {
-        font-family: 'Poppins', sans-serif;
-        letter-spacing: -0.01em;
-      }
-      /* Lora: Editorial and blog text */
-      .font-editorial, .font-lora {
-        font-family: 'Lora', Georgia, serif;
-      }
-      /* Inter: User interfaces and body copy */
       .font-sans, .font-body, .font-inter, .font-sans-editorial {
-        font-family: 'Inter', sans-serif;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
       code, pre, .font-mono {
-        font-family: 'Space Grotesk', 'JetBrains Mono', monospace;
-      }
-      .text-gold-gradient {
-        background: linear-gradient(135deg, #FFF3B0 0%, #F5D77F 40%, #D4AF37 75%, #B38728 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-      .gold-glow {
-        box-shadow: 0 0 25px rgba(212, 175, 55, 0.35);
-      }
-      .gold-glow-lg {
-        box-shadow: 0 0 45px rgba(245, 215, 127, 0.5);
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
       }
     </style>
   </head>
-  <body class="bg-black text-white selection:bg-amber-400/30 selection:text-amber-100 antialiased">
+  <body class="bg-[#F7F8FA] text-[#0F172A] selection:bg-[#1D4ED8]/15 selection:text-[#0F172A] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

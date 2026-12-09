@@ -28,12 +28,11 @@ const CATEGORY_TABS: { id: SearchCategoryType; label: string }[] = [
 
 const SUGGESTED_SEARCHES = [
   'pricing',
-  'resume',
-  'ATS scanner',
-  'university',
-  'campaign',
-  'credit card',
-  'feedback',
+  'competitors',
+  'campaigns',
+  'tasks',
+  'evidence',
+  'opportunities',
 ];
 
 export const GlobalSearchBar: React.FC = () => {
