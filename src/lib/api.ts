@@ -67,6 +67,10 @@ import {
   BansosModelBenchmarkReport,
   DlNewStatusResponse,
   DlNewRateLimitState,
+  ModelCapabilityProfile,
+  OpenRouterControlConfig,
+  OpenRouterUsageSummary,
+  CollaborationWorkflowResult,
 } from '../types';
 
 const getStorageItem = (key: string): string | null => {
@@ -981,5 +985,80 @@ export const api = {
       }
     }
   },
+
+  // OpenRouter Multi-Model Control Center, Health Checks, RAG & Collaboration
+  getOpenRouterRegistry: () =>
+    request<{
+      success: boolean;
+      configured: boolean;
+      suppliedCount: number;
+      totalCount: number;
+      models: ModelCapabilityProfile[];
+      globalConfig: OpenRouterControlConfig;
+      workspaceConfig: OpenRouterControlConfig | null;
+      usage: OpenRouterUsageSummary;
+      vectorStats: {
+        indexedCount: number;
+        activeEmbeddingModel: string;
+        embeddingDimension: number | null;
+      };
+      providerPriority: {
+        effectiveMode: 'MANAGED' | 'BYOK';
+        freeModelFirst: boolean;
+        activeProvider?: string;
+        hasOpenRouter: boolean;
+        hasDlNew: boolean;
+        hasBansos: boolean;
+        hasGemini: boolean;
+      };
+    }>('/api/ai/openrouter/registry'),
+
+  updateOpenRouterConfig: (scope: 'GLOBAL' | 'WORKSPACE', updates: Partial<OpenRouterControlConfig>) =>
+    request<{ success: boolean; scope: string; config: OpenRouterControlConfig }>('/api/ai/openrouter/config', {
+      method: 'PUT',
+      body: JSON.stringify({ scope, ...updates }),
+    }),
+
+  toggleOpenRouterModel: (modelId: string, enabled: boolean) =>
+    request<{ success: boolean; model: ModelCapabilityProfile; globalConfig: OpenRouterControlConfig }>(
+      '/api/ai/openrouter/models/toggle',
+      { method: 'POST', body: JSON.stringify({ modelId, enabled }) }
+    ),
+
+  probeOpenRouterHealth: (opts: { modelId?: string; all?: boolean; force?: boolean }) =>
+    request<{ success: boolean; cached?: boolean; report?: any; reports?: any[]; models: ModelCapabilityProfile[] }>(
+      '/api/ai/openrouter/health-check',
+      { method: 'POST', body: JSON.stringify(opts), timeoutMs: 120000 }
+    ),
+
+  syncRagVectors: (embeddingModelId?: string) =>
+    request<{ success: boolean; indexedCount: number; skippedCount: number; modelUsed: string; dimension: number; error?: string }>(
+      '/api/ai/rag/sync',
+      { method: 'POST', body: JSON.stringify({ embeddingModelId }) }
+    ),
+
+  migrateRagEmbeddingModel: (targetModelId: string) =>
+    request<{ success: boolean; migratedCount: number; clearedOldCount: number; modelUsed: string; dimension: number; error?: string }>(
+      '/api/ai/rag/migrate',
+      { method: 'POST', body: JSON.stringify({ targetModelId }), timeoutMs: 120000 }
+    ),
+
+  queryRagSemantic: (query: string, rerankTopN = 6) =>
+    request<{
+      success: boolean;
+      query: string;
+      modelUsed: string;
+      rerankedVia: string;
+      latencyMs: number;
+      semanticPassages: any[];
+      keywordMatches: any[];
+    }>('/api/ai/rag/query', { method: 'POST', body: JSON.stringify({ query, rerankTopN }) }),
+
+  runOpenRouterCollaboration: (objective: string, jobId?: string) =>
+    request<CollaborationWorkflowResult>('/api/ai/openrouter/collaborate', {
+      method: 'POST',
+      body: JSON.stringify({ objective, jobId }),
+      timeoutMs: 120000,
+    }),
 };
 

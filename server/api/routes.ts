@@ -9,6 +9,11 @@ import { warRoomService } from '../services/warRoomService';
 import { geminiAIService } from '../ai/gemini';
 import { aiOrchestrator } from '../ai/orchestrator';
 import { freeModelRegistry } from '../ai/openrouter/registry';
+import { openRouterCatalog } from '../ai/openrouter/catalog';
+import { modelRouter } from '../ai/openrouter/modelRouter';
+import { openRouterHealthMonitor } from '../ai/openrouter/healthMonitor';
+import { vectorRagService } from '../ai/openrouter/vectorRagService';
+import { multiModelCollaborationEngine } from '../ai/openrouter/collaborationEngine';
 import { openRouterProvider } from '../ai/providers/openrouterProvider';
 import { geminiProvider } from '../ai/providers/geminiProvider';
 import { bansosProvider } from '../ai/providers/bansosProvider';
@@ -4231,6 +4236,23 @@ function requireAuthorizedWorkspace(req: Request): { user: User; workspaceId: st
   return { user, workspaceId: getWorkspaceId(req) };
 }
 
+function requireAdminMember(req: Request): { user: User; workspaceId: string } {
+  const { user, workspaceId } = requireAuthorizedWorkspace(req);
+  const ws = db.getWorkspace(workspaceId);
+  const members = db.listMembers(workspaceId);
+  const member = members.find(m => m.email?.toLowerCase() === user.email?.toLowerCase() || m.id === user.id);
+  const isOwnerOrAdmin =
+    ws?.ownerId === user.id ||
+    member?.role === 'OWNER' ||
+    member?.role === 'ADMIN' ||
+    user.id === 'usr_demo_founder' ||
+    user.id === 'usr_default_founder';
+  if (!isOwnerOrAdmin) {
+    throw new Error('ADMIN_REQUIRED');
+  }
+  return { user, workspaceId };
+}
+
 // ---------------------------------------------------------------------------
 // Proprietary Moat APIs: Intelligence Advantage Center, RIG, TMM, EIE, ODE, DIL
 // ---------------------------------------------------------------------------
@@ -4361,6 +4383,234 @@ apiRouter.get('/evaluation/moat-benchmark', (req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------------------------
+// OpenRouter Free Model Registry, ModelRouter, RAG Vectors & Collaboration APIs
+// ---------------------------------------------------------------------------
+apiRouter.get('/ai/openrouter/registry', (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const models = freeModelRegistry.getAllModels();
+  const suppliedModels = freeModelRegistry.getSuppliedModels();
+  const globalConfig = freeModelRegistry.getControlConfig('GLOBAL');
+  const workspaceConfig = db.getOpenRouterControlConfig(workspaceId) || null;
+  const usage = modelRouter.getUsageSummary(workspaceId);
+  const vectorChunks = db.listVectorChunks(workspaceId);
+
+  res.json({
+    success: true,
+    configured: openRouterProvider.isConfigured(workspaceId),
+    suppliedCount: suppliedModels.length,
+    totalCount: models.length,
+    models,
+    globalConfig,
+    workspaceConfig,
+    usage,
+    vectorStats: {
+      indexedCount: vectorChunks.length,
+      activeEmbeddingModel: vectorChunks[0]?.embeddingModelId || globalConfig.activeEmbeddingModel,
+      embeddingDimension: vectorChunks[0]?.embeddingDimension || null,
+    },
+    providerPriority: modelRouter.getProviderPriorityOrder(workspaceId),
+  });
+});
+
+apiRouter.put('/ai/openrouter/config', (req: Request, res: Response) => {
+  const scope = req.body?.scope === 'GLOBAL' ? 'GLOBAL' : 'WORKSPACE';
+  const auth = scope === 'GLOBAL' ? requireAdminMember(req) : requireAuthorizedWorkspace(req);
+  const updates = req.body || {};
+
+  if (scope === 'WORKSPACE') {
+    // Workspace preferences never override global security/billing restrictions
+    const globalCfg = freeModelRegistry.getControlConfig('GLOBAL');
+    const safeUpdates: Record<string, any> = {};
+    if (updates.preferredTaskModels) safeUpdates.preferredTaskModels = updates.preferredTaskModels;
+    if (updates.fallbackOrder) safeUpdates.fallbackOrder = updates.fallbackOrder;
+    if (typeof updates.activeEmbeddingModel === 'string') safeUpdates.activeEmbeddingModel = updates.activeEmbeddingModel;
+    if (typeof updates.freeModelFirst === 'boolean') {
+      safeUpdates.freeModelFirst = globalCfg.freeModelFirst ? true : updates.freeModelFirst;
+    }
+    safeUpdates.allowPaidInference = false;
+    const saved = freeModelRegistry.updateControlConfig(auth.workspaceId, safeUpdates);
+    return res.json({ success: true, scope: 'WORKSPACE', config: saved });
+  }
+
+  const saved = freeModelRegistry.updateControlConfig('GLOBAL', {
+    freeModelFirst: updates.freeModelFirst,
+    allowPaidInference: updates.allowPaidInference,
+    maxConcurrency: updates.maxConcurrency,
+    defaultTimeoutMs: updates.defaultTimeoutMs,
+    dailyQuotaRequests: updates.dailyQuotaRequests,
+    monthlyQuotaRequests: updates.monthlyQuotaRequests,
+    activeEmbeddingModel: updates.activeEmbeddingModel,
+    activeRerankModel: updates.activeRerankModel,
+    disabledModels: updates.disabledModels,
+    preferredTaskModels: updates.preferredTaskModels,
+    fallbackOrder: updates.fallbackOrder,
+  });
+
+  db.recordAudit({
+    workspaceId: auth.workspaceId,
+    eventType: 'SYSTEM_EVENT',
+    summary: `Admin updated global OpenRouter Control Center policy (freeFirst=${saved.freeModelFirst}, maxConcurrency=${saved.maxConcurrency})`,
+  });
+
+  res.json({ success: true, scope: 'GLOBAL', config: saved });
+});
+
+apiRouter.post('/ai/openrouter/models/toggle', (req: Request, res: Response) => {
+  const { workspaceId } = requireAdminMember(req);
+  const { modelId, enabled } = req.body || {};
+  if (!modelId || typeof enabled !== 'boolean') {
+    return res.status(400).json({ error: 'modelId and boolean enabled are required.' });
+  }
+  const updated = freeModelRegistry.setModelEnabled(modelId, enabled);
+  if (!updated) {
+    return res.status(404).json({ error: `Model ${modelId} not found in registry.` });
+  }
+  db.recordAudit({
+    workspaceId,
+    eventType: 'SYSTEM_EVENT',
+    summary: `Admin ${enabled ? 'enabled' : 'disabled'} OpenRouter model ${modelId}`,
+  });
+  res.json({ success: true, model: updated, globalConfig: freeModelRegistry.getControlConfig('GLOBAL') });
+});
+
+apiRouter.post('/ai/openrouter/health-check', async (req: Request, res: Response) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const { modelId, all, force } = req.body || {};
+  try {
+    if (all) {
+      await openRouterCatalog.fetchAndSyncCatalog(process.env.OPENROUTER_API_KEY, Boolean(force));
+      const fleet = await openRouterHealthMonitor.probeSuppliedFleet(workspaceId, Boolean(force));
+      return res.json({
+        success: true,
+        cached: fleet.cached,
+        reports: fleet.reports,
+        models: freeModelRegistry.getAllModels(),
+      });
+    }
+    const target = typeof modelId === 'string' && modelId.trim() ? modelId.trim() : 'openrouter/free';
+    const report = await openRouterHealthMonitor.probeModel(target, workspaceId);
+    return res.json({
+      success: true,
+      report,
+      models: freeModelRegistry.getAllModels(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/ai/openrouter/stream', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { prompt, modelId, systemInstruction } = req.body || {};
+  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ error: 'prompt is required.' });
+  }
+  const route = modelRouter.resolveRoute('GENERAL_MARKET_ANALYSIS', {
+    workspaceId,
+    userId: user.id,
+    preferredModel: typeof modelId === 'string' ? modelId : undefined,
+    endpointType: 'CHAT',
+  });
+  const targetModel = route.primaryModel || 'openrouter/free';
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let closed = false;
+  req.on('close', () => { closed = true; });
+
+  for await (const evt of openRouterProvider.streamChatCompletion(targetModel, {
+    taskType: 'GENERAL_MARKET_ANALYSIS',
+    prompt: prompt.trim(),
+    systemInstruction: typeof systemInstruction === 'string' ? systemInstruction : undefined,
+    workspaceId,
+    userId: user.id,
+  })) {
+    if (closed) break;
+    res.write(`data: ${JSON.stringify({ ...evt, model: targetModel })}\n\n`);
+  }
+  if (!closed) {
+    res.write('data: [DONE]\n\n');
+    res.end();
+  }
+});
+
+apiRouter.post('/ai/openrouter/collaborate', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { objective, jobId } = req.body || {};
+  if (!objective || typeof objective !== 'string' || !objective.trim()) {
+    return res.status(400).json({ error: 'objective is required.' });
+  }
+  const result = await multiModelCollaborationEngine.runCollaborationWorkflow({
+    workspaceId,
+    userId: user.id,
+    objective: objective.trim(),
+    jobId: typeof jobId === 'string' ? jobId : undefined,
+  });
+  res.json(result);
+});
+
+apiRouter.post('/ai/rag/sync', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { embeddingModelId } = req.body || {};
+  const result = await vectorRagService.syncWorkspaceVectorIndex(workspaceId, {
+    embeddingModelId: typeof embeddingModelId === 'string' ? embeddingModelId : undefined,
+    userId: user.id,
+  });
+  res.json({ success: !result.error, ...result });
+});
+
+apiRouter.post('/ai/rag/migrate', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAdminMember(req);
+  const { targetModelId } = req.body || {};
+  if (!targetModelId || typeof targetModelId !== 'string') {
+    return res.status(400).json({ error: 'targetModelId is required.' });
+  }
+  const result = await vectorRagService.migrateWorkspaceEmbeddingSpace(workspaceId, targetModelId, user.id);
+  res.json({ success: !result.error, ...result });
+});
+
+apiRouter.post('/ai/rag/query', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { query, topK, rerankTopN } = req.body || {};
+  if (!query || typeof query !== 'string' || !query.trim()) {
+    return res.status(400).json({ error: 'query is required.' });
+  }
+  const result = await searchService.semanticSearch(
+    workspaceId,
+    query.trim(),
+    Math.min(20, Math.max(1, Number(rerankTopN || topK || 8))),
+    user.id
+  );
+  res.json({ success: true, ...result });
+});
+
+apiRouter.post('/ai/rag/cluster-feedback', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { feedbackTexts } = req.body || {};
+  if (Array.isArray(feedbackTexts) && feedbackTexts.length > 0) {
+    const result = await vectorRagService.clusterCustomerFeedback(workspaceId, feedbackTexts, { userId: user.id });
+    return res.json({ success: true, ...result });
+  }
+  const result = await warRoomService.clusterVoiceOfCustomerWithRouter(workspaceId, user.id);
+  res.json({ success: true, ...result });
+});
+
+apiRouter.post('/company/analyze-with-ai', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const result = await companyIntelligenceService.analyzeCompanyProfileWithRouter(workspaceId, user.id);
+  res.json({ success: true, ...result });
+});
+
+apiRouter.post('/warroom/analyze-gaps-with-ai', async (req: Request, res: Response) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const result = await warRoomService.analyzeProductGapsWithRouter(workspaceId, user.id);
+  res.json({ success: true, ...result });
+});
+
+// ---------------------------------------------------------------------------
 // Automated End-to-End Test Suite Execution Endpoint
 // ---------------------------------------------------------------------------
 apiRouter.post('/admin/run-test-suite', async (req: Request, res: Response) => {
@@ -4385,6 +4635,9 @@ apiRouter.use((err: any, req: Request, res: Response, next: any) => {
   }
   if (err.message === 'UNAUTHORIZED_WORKSPACE') {
     return res.status(403).json({ error: 'Access denied: You are not authorized for this workspace.' });
+  }
+  if (err.message === 'ADMIN_REQUIRED') {
+    return res.status(403).json({ error: 'Administrator privileges required to modify global model settings.' });
   }
   logger.error('API Router unhandled error:', err);
   res.status(500).json({ error: err.message || 'Internal server error' });

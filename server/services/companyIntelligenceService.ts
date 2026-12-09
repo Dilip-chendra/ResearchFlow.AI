@@ -3,6 +3,8 @@ import { logger } from '../utils/logger';
 import { validateSafeUrl } from '../crawler/ssrfGuard';
 import { DeepCompanyCrawler, CrawledPageData } from '../crawler/deepCrawler';
 import { connectorRegistry } from '../connectors/connectorRegistry';
+import { aiOrchestrator } from '../ai/orchestrator';
+import { vectorRagService } from '../ai/openrouter/vectorRagService';
 import {
   CompanyProfile,
   DigitalProperty,
@@ -602,6 +604,85 @@ export class CompanyIntelligenceService {
       marketModel.updatedAt = new Date().toISOString();
       db.saveMarketModel(marketModel);
     }
+  }
+
+  /**
+   * AI-powered Company Intelligence analysis routed through OpenRouter Multi-Model Orchestrator
+   * and indexed into workspace vector RAG memory.
+   */
+  public async analyzeCompanyProfileWithRouter(workspaceId: string, userId?: string): Promise<{
+    usedModel: string;
+    usedProvider: string;
+    analysis: {
+      positioningSummary: string;
+      targetSegments: string[];
+      productsAndServices: string[];
+      candidateCompetitors: string[];
+      marketSegments: string[];
+    };
+    vectorIndexed: number;
+  }> {
+    const company = await this.getOrInitProfile(workspaceId);
+    const properties = db.getDigitalProperties(workspaceId);
+    const bi = db.getBusinessIntelligenceProfile(workspaceId);
+
+    const prompt = `Analyze this company's intelligence footprint and extract structured strategic positioning:
+Company Name: ${company.companyName}
+Website: ${company.website}
+Tagline: ${company.tagline || 'N/A'}
+Description: ${company.description}
+Industry: ${company.industry} (${company.businessModel})
+Primary Objective: ${company.primaryObjective}
+Digital Properties: ${properties.map(p => `${p.name} (${p.category}): ${p.url}`).join('; ') || 'None'}
+Known Facts: ${bi?.whatWeKnow?.slice(0, 6).map(f => f.claim).join('; ') || 'Baseline initialized'}
+
+Return strict JSON:
+{
+  "positioningSummary": "Crisp 2-sentence factual positioning analysis",
+  "targetSegments": ["Segment 1", "Segment 2"],
+  "productsAndServices": ["Core offering 1", "..."],
+  "candidateCompetitors": ["Competitor 1", "Competitor 2"],
+  "marketSegments": ["Market category 1"]
+}`;
+
+    const fallback = {
+      positioningSummary: `${company.companyName} operates in ${company.industry} (${company.businessModel}) targeting ${company.primaryObjective}.`,
+      targetSegments: ['B2B Decision Makers', 'Growth & Strategy Teams'],
+      productsAndServices: [company.tagline || company.description].filter(Boolean).slice(0, 3),
+      candidateCompetitors: db.getWarRoomCompetitors(workspaceId).map(c => c.name).slice(0, 5),
+      marketSegments: [company.industry || 'Software & AI'],
+    };
+
+    const res = await aiOrchestrator.orchestrateStructured<typeof fallback>(
+      {
+        taskType: 'GENERAL_MARKET_ANALYSIS',
+        prompt,
+        workspaceId,
+        userId,
+        timeoutPerModelMs: 18000,
+      },
+      () => fallback
+    );
+
+    const indexRes = await vectorRagService
+      .indexItems(workspaceId, [
+        {
+          id: `company_${workspaceId}`,
+          sourceType: 'COMPANY_PROFILE',
+          entityId: workspaceId,
+          title: `Company Profile: ${company.companyName}`,
+          content: `${res.data.positioningSummary} | Segments: ${(res.data.targetSegments || []).join(', ')} | Products: ${(res.data.productsAndServices || []).join(', ')}`,
+          sourceUrl: company.website,
+        },
+      ], { userId })
+      .catch(() => ({ indexedCount: 0 }));
+
+    return {
+      usedModel: res.usedModel,
+      usedProvider: res.usedProvider,
+      analysis: res.data,
+      vectorIndexed: indexRes.indexedCount,
+    };
   }
 }
 

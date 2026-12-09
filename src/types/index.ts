@@ -722,7 +722,19 @@ export type AITaskType =
   | 'QUALITY_EVALUATION'
   | 'STRUCTURED_REPAIR'
   | 'EXTRACTION'
-  | 'SYNTHESIS';
+  | 'SYNTHESIS'
+  | 'GENERAL_MARKET_ANALYSIS'
+  | 'COMPETITOR_SYNTHESIS'
+  | 'COMPLEX_REASONING'
+  | 'FAST_CLASSIFICATION'
+  | 'AGENT_PLANNING'
+  | 'TOOL_ORCHESTRATION'
+  | 'RESEARCH_SUMMARIZATION'
+  | 'VISION_ANALYSIS'
+  | 'EMBEDDING_GENERATION'
+  | 'SEMANTIC_RERANKING'
+  | 'CUSTOMER_CLUSTERING'
+  | 'PRODUCT_GAP_ANALYSIS';
 
 export type FailureCategory =
   | 'RATE_LIMIT'
@@ -739,27 +751,68 @@ export type FailureCategory =
 export type ModelHealthStatus = 'HEALTHY' | 'DEGRADED' | 'QUARANTINED' | 'OFFLINE';
 export type AIRoutingMode = 'FREE_ONLY' | 'BALANCED' | 'CUSTOM';
 
+export type OpenRouterModelCategory =
+  | 'GENERAL_AGENT'
+  | 'EMBEDDING'
+  | 'RERANKING'
+  | 'VISION_MULTIMODAL'
+  | 'GEMMA'
+  | 'DECISIONS'
+  | 'TOOL_CALLING';
+
+export type OpenRouterEndpointType = 'CHAT' | 'EMBEDDINGS' | 'RERANK' | 'DECISIONS';
+
+export type OpenRouterAvailabilityStatus =
+  | 'VALIDATED'
+  | 'CATALOG_ONLY'
+  | 'RATE_LIMITED'
+  | 'UNSUPPORTED'
+  | 'DISABLED'
+  | 'UNVERIFIED';
+
 export interface ModelCapabilityProfile {
   id: string;
   name: string;
   provider: 'openrouter' | 'gemini' | 'openai' | 'anthropic' | 'bansos' | 'dl_new' | 'heuristic';
-  contextWindow: number;
+  canonicalId?: string;
+  isAlias?: boolean;
+  aliasTarget?: string;
+  category?: OpenRouterModelCategory;
+  endpointType?: OpenRouterEndpointType;
+  inputModalities?: string[];
+  outputModalities?: string[];
   supportsStructuredOutput: boolean;
+  structuredOutputVerified?: boolean;
   supportsJsonSchema: boolean;
+  supportsToolCalling?: boolean;
+  toolCallingVerified?: boolean;
+  supportsStreaming?: boolean;
+  embeddingDimension?: number;
+  maxOutputTokens?: number;
+  contextWindow: number;
   reasoningLevel: 'HIGH' | 'MEDIUM' | 'BASIC' | 'NONE';
   free: boolean;
   health: ModelHealthStatus;
+  availabilityStatus?: OpenRouterAvailabilityStatus;
+  productionEligible?: boolean;
+  enabled?: boolean;
   quarantinedUntil?: string;
   lastHealthCheck: string;
   consecutiveFailures: number;
   totalRequests: number;
   totalSuccesses: number;
+  totalFailures?: number;
+  reliabilityScore?: number | null;
   avgLatencyMs: number;
   pricing: {
     prompt: number;
     completion: number;
   };
   strengths: string[];
+  taskSuitability?: string[];
+  compatibilityNotes?: string;
+  lastError?: string;
+  recentErrors?: { timestamp: string; category: string; message: string }[];
 }
 
 export interface AIRun {
@@ -2165,6 +2218,145 @@ export interface DlNewStatusResponse {
   models: DlNewModelMetadata[];
   rateLimitStates: DlNewRateLimitState[];
   nextMondayResetUtc: string;
+}
+
+// ---------------------------------------------------------------------------
+// OpenRouter Multi-Model Infrastructure, RAG Embeddings & Control Center Types
+// ---------------------------------------------------------------------------
+export interface OpenRouterControlConfig {
+  scopeId: string; // 'GLOBAL' or workspaceId
+  freeModelFirst: boolean;
+  allowPaidInference: boolean;
+  maxConcurrency: number;
+  defaultTimeoutMs: number;
+  dailyQuotaRequests: number;
+  monthlyQuotaRequests: number;
+  activeEmbeddingModel: string;
+  activeRerankModel: string;
+  disabledModels: string[];
+  preferredTaskModels: Partial<Record<AITaskType, string[]>>;
+  fallbackOrder: string[];
+  updatedAt: string;
+}
+
+export interface OpenRouterUsageEntry {
+  id: string;
+  timestamp: string;
+  workspaceId: string;
+  userId: string;
+  modelId: string;
+  canonicalId?: string;
+  endpointType: OpenRouterEndpointType;
+  taskType: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  billingSource: 'PLATFORM_FREE' | 'PLATFORM_PAID' | 'BYOK';
+  success: boolean;
+  latencyMs: number;
+  errorCategory?: string;
+  errorMessage?: string;
+}
+
+export interface OpenRouterUsageSummary {
+  workspaceId: string;
+  dailyRequests: number;
+  dailyQuotaLimit: number;
+  monthlyRequests: number;
+  monthlyQuotaLimit: number;
+  totalTokens: number;
+  totalSuccesses: number;
+  totalFailures: number;
+  byokRequests: number;
+  platformFreeRequests: number;
+  platformPaidRequests: number;
+  estimatedSpendUsd: number;
+  perModelUsage: {
+    modelId: string;
+    requests: number;
+    successRate: number | null;
+    avgLatencyMs: number | null;
+    tokens: number;
+  }[];
+  perUserUsage: {
+    userId: string;
+    requests: number;
+    tokens: number;
+  }[];
+}
+
+export interface VectorIndexChunk {
+  id: string;
+  workspaceId: string;
+  sourceType: 'COMPANY_PROFILE' | 'COMPETITOR' | 'RESEARCH_SOURCE' | 'EVIDENCE' | 'FEEDBACK';
+  entityId: string;
+  title: string;
+  content: string;
+  sourceUrl?: string;
+  embeddingModelId: string;
+  embeddingDimension: number;
+  indexVersion: string;
+  vector: number[];
+  metadata?: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RerankPassagesResult {
+  modelUsed: string;
+  rerankedVia: 'OPENROUTER_RERANK_API' | 'VECTOR_COSINE_FALLBACK';
+  latencyMs: number;
+  results: {
+    chunkId: string;
+    entityId: string;
+    sourceType: VectorIndexChunk['sourceType'];
+    title: string;
+    content: string;
+    sourceUrl?: string;
+    vectorScore: number;
+    rerankScore: number;
+  }[];
+}
+
+export interface CollaborationWorkflowResult {
+  success: boolean;
+  workflowId: string;
+  workspaceId: string;
+  objective: string;
+  degradedMode: boolean;
+  stages: {
+    stage: string;
+    modelUsed: string;
+    endpointType: OpenRouterEndpointType;
+    status: 'COMPLETED' | 'SKIPPED' | 'FALLBACK' | 'FAILED';
+    latencyMs: number;
+    summary: string;
+  }[];
+  plan?: {
+    subQuestions: string[];
+    targetDimensions: string[];
+  };
+  extractedFacts: Array<{
+    claim: string;
+    category: string;
+    sourceUrl: string;
+    confidence: string;
+    verifiedSource: boolean;
+  }>;
+  contradictions: Array<{
+    topic: string;
+    description: string;
+    severity: 'HIGH' | 'MEDIUM' | 'LOW';
+  }>;
+  rerankedEvidenceCount: number;
+  synthesis?: {
+    executiveSummary: string;
+    strategicRecommendations: string[];
+    productGaps: string[];
+    citedSourceUrls: string[];
+  };
+  totalLatencyMs: number;
 }
 
 

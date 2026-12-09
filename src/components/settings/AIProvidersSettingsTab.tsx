@@ -72,14 +72,16 @@ const PROVIDER_METADATA: Record<
   },
   OPENROUTER: {
     name: 'OpenRouter',
-    description: 'Unified multi-model aggregator with unified balance and fallback failover.',
+    description: 'Unified multi-model free fleet, Nemotron embeddings/rerank, and Perplexity Decider orchestration.',
     docsUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-v1-...',
     models: [
-      { id: 'openrouter/free', label: 'OpenRouter Free Auto-Router', badge: 'Free' },
-      { id: 'google/gemini-2.0-flash-001', label: 'Gemini 2.0 Flash (OpenRouter)' },
-      { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet (OpenRouter)' },
-      { id: 'openai/gpt-4o-mini', label: 'GPT-4o mini (OpenRouter)' },
+      { id: 'openrouter/free', label: 'OpenRouter Free Auto-Router', badge: 'Free Auto' },
+      { id: 'meta/muse-ember-1.1:free', label: 'Meta Muse Ember 1.1 (Multimodal • 1M Ctx)', badge: 'Free' },
+      { id: 'recursive/flint-v1.1:free', label: 'Recursive Flint v1.1 (Agent & Reasoning)', badge: 'Free' },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'NVIDIA Nemotron 3 Ultra 550B', badge: 'Reasoning' },
+      { id: 'nvidia/nemotron-3.5-lightning:free', label: 'NVIDIA Nemotron 3.5 Lightning (Fast)', badge: 'Fast' },
+      { id: 'google/gemma-4-31b-it:free', label: 'Google Gemma 4 31B IT', badge: 'Free' },
     ],
   },
   BANSOS: {

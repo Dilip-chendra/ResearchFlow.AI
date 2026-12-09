@@ -22,7 +22,7 @@ import { db } from '../db/store';
 import { logger } from '../utils/logger';
 
 export class AIOrchestrator {
-  private routingMode: AIRoutingMode = 'BALANCED';
+  private routingMode: AIRoutingMode = 'FREE_ONLY';
   private geminiCooldowns: Map<string, number> = new Map();
   private testMode: {
     failureInjectionEnabled: boolean;
@@ -190,7 +190,7 @@ export class AIOrchestrator {
     const hasDlNewCandidate = candidateChain.some(id => dlNewProvider.isRegisteredModel(id));
     const maxLoopBudgetMs = hasBansosCandidate || hasDlNewCandidate
       ? Math.max((options.timeoutPerModelMs || 48_000) * 3, 120_000)
-      : Math.max((options.timeoutPerModelMs || 6000) * 2, 12000);
+      : Math.max((options.timeoutPerModelMs || 15_000) * 3, 45_000);
     for (let i = 0; i < candidateChain.length; i++) {
       if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
         logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
@@ -248,7 +248,7 @@ export class AIOrchestrator {
             userId: options.userId,
             timeoutMs: options.timeoutPerModelMs || bansosProvider.getConfig(workspaceId).perModelTimeoutMs,
           });
-        } else if (isOpenRouterModel && openRouterProvider.isConfigured()) {
+        } else if (isOpenRouterModel && openRouterProvider.isConfigured(workspaceId)) {
           res = await openRouterProvider.generateStructured<T>(modelId, {
             taskType: options.taskType,
             prompt: budgeted.finalUserPrompt,
@@ -256,7 +256,14 @@ export class AIOrchestrator {
             schema: options.schema,
             temperature: options.temperature ?? 0.2,
             workspaceId,
-            timeoutMs: options.timeoutPerModelMs || 6000,
+            userId: options.userId,
+            imageUrls: options.imageUrls,
+            tools: options.tools,
+            toolChoice: options.toolChoice,
+            requiresVision: options.requiresVision,
+            requiresTools: options.requiresTools,
+            allowPaidInference: options.allowPaidInference,
+            timeoutMs: options.timeoutPerModelMs || freeModelRegistry.getControlConfig('GLOBAL').defaultTimeoutMs || 18000,
           });
         } else if (isGeminiModel && geminiProvider.isConfigured()) {
           res = await geminiProvider.generateStructured<T>(modelId, {
@@ -404,7 +411,7 @@ export class AIOrchestrator {
     const hasDlNew = dlNewProvider.isConfigured(wsId);
     const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
     const hasGemini = geminiProvider.isConfigured();
-    const hasOpenRouter = openRouterProvider.isConfigured();
+    const hasOpenRouter = openRouterProvider.isConfigured(wsId);
     const activeGemini = ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-flash-latest']
       .filter(m => this.isGeminiAvailable(m));
     const dlNewModels = hasDlNew
@@ -414,10 +421,32 @@ export class AIOrchestrator {
       ? bansosProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel)
       : [];
     const wsConfig = db.getWorkspaceAIConfig(wsId);
+    const globalControl = freeModelRegistry.getControlConfig('GLOBAL');
+
+    const capFilter = {
+      endpointType: 'CHAT' as const,
+      requiresVision: options.requiresVision || options.taskType === 'VISION_ANALYSIS',
+      requiresTools: options.requiresTools || options.taskType === 'TOOL_ORCHESTRATION',
+      requiresStructuredOutput: options.requiresStructuredOutput,
+      minContextWindow: options.minContextWindow,
+      allowPaidInference: Boolean(options.allowPaidInference && globalControl.allowPaidInference),
+    };
+
+    const openRouterModels = hasOpenRouter
+      ? freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel, capFilter, wsId)
+      : [];
+
     const strictByokBansos =
       wsConfig.mode === 'BYOK' && wsConfig.strictBYOKOnly && wsConfig.activeProvider === 'BANSOS';
     const strictByokDlNew =
       wsConfig.mode === 'BYOK' && wsConfig.strictBYOKOnly && wsConfig.activeProvider === 'DL_NEW';
+    const strictByokOpenRouter =
+      wsConfig.mode === 'BYOK' && wsConfig.strictBYOKOnly && wsConfig.activeProvider === 'OPENROUTER';
+
+    if (strictByokOpenRouter) {
+      if (openRouterModels.length > 0) return openRouterModels;
+      throw new Error('Strict BYOK mode active for OpenRouter, but no compatible OpenRouter models or key are available.');
+    }
 
     if (strictByokDlNew) {
       if (dlNewModels.length > 0) return dlNewModels;
@@ -434,14 +463,24 @@ export class AIOrchestrator {
       throw new Error('Strict BYOK mode active for BANSOS, but BANSOS provider is disabled or missing a valid key.');
     }
 
+    const preferOpenRouterFirst =
+      wsConfig.activeProvider === 'OPENROUTER' ||
+      (options.preferredModel && Boolean(freeModelRegistry.getModel(options.preferredModel))) ||
+      (this.routingMode === 'FREE_ONLY' && globalControl.freeModelFirst && openRouterModels.length > 0);
     const preferDlNewFirst =
-      wsConfig.activeProvider === 'DL_NEW' ||
-      (options.preferredModel && dlNewProvider.isRegisteredModel(options.preferredModel)) ||
-      (hasDlNew && !hasBansos && activeGemini.length === 0);
+      !preferOpenRouterFirst &&
+      (wsConfig.activeProvider === 'DL_NEW' ||
+        (options.preferredModel && dlNewProvider.isRegisteredModel(options.preferredModel)) ||
+        (hasDlNew && !hasBansos && activeGemini.length === 0));
     const preferBansosFirst =
-      !preferDlNewFirst && (wsConfig.activeProvider === 'BANSOS' || (hasBansos && activeGemini.length === 0));
+      !preferOpenRouterFirst &&
+      !preferDlNewFirst &&
+      (wsConfig.activeProvider === 'BANSOS' || (hasBansos && activeGemini.length === 0));
 
     if (this.routingMode === 'BALANCED') {
+      if (preferOpenRouterFirst && openRouterModels.length > 0) {
+        chain.push(...openRouterModels.slice(0, 4));
+      }
       if (preferDlNewFirst && dlNewModels.length > 0) {
         chain.push(...dlNewModels.slice(0, 3));
       }
@@ -451,40 +490,38 @@ export class AIOrchestrator {
       if (hasGemini && activeGemini.length > 0) {
         chain.push(...activeGemini.slice(0, 2));
       }
+      if (!preferOpenRouterFirst && openRouterModels.length > 0) {
+        chain.push(...openRouterModels.slice(0, 4));
+      }
       if (!preferDlNewFirst && dlNewModels.length > 0) {
         chain.push(...dlNewModels.slice(0, 2));
       }
       if (!preferBansosFirst && bansosModels.length > 0) {
         chain.push(...bansosModels.slice(0, 3));
       }
-      if (hasOpenRouter) {
-        const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
-        chain.push(...freeModels.slice(0, 2));
-      }
     } else if (this.routingMode === 'FREE_ONLY') {
+      if (openRouterModels.length > 0) {
+        chain.push(...openRouterModels.slice(0, 5));
+      }
       if (hasDlNew && dlNewModels.length > 0) {
         chain.push(...dlNewModels.slice(0, 2));
       }
       if (hasBansos && bansosModels.length > 0) {
         chain.push(...bansosModels.slice(0, 2));
       }
-      if (hasOpenRouter) {
-        const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
-        chain.push(...freeModels.slice(0, 3));
-      }
       if (hasGemini && activeGemini.length > 0) {
         chain.push(...activeGemini.slice(0, 2));
       }
     } else {
       if (options.preferredModel) chain.push(options.preferredModel);
+      if (openRouterModels.length > 0) chain.push(...openRouterModels.slice(0, 4));
       if (dlNewModels.length > 0) chain.push(...dlNewModels.slice(0, 2));
       if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
       if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
-      if (hasOpenRouter) chain.push('openrouter/free');
     }
 
     if (chain.length === 0) {
-      chain.push(DL_NEW_DEFAULT_MODEL, 'gemini-3-flash-preview', 'openrouter/free');
+      chain.push('openrouter/free', 'gemini-3-flash-preview');
     }
 
     return Array.from(new Set(chain));

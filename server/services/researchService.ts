@@ -17,6 +17,7 @@ import { validationService } from './validationService';
 import { evidenceIntelligenceEngine } from './evidenceIntelligenceEngine';
 import { intelligenceGraphService } from './intelligenceGraphService';
 import { decisionLearningService } from './decisionLearningService';
+import { vectorRagService } from '../ai/openrouter/vectorRagService';
 import { logger } from '../utils/logger';
 
 export interface CreateJobInput {
@@ -192,6 +193,7 @@ export const researchService = {
               sourceTitle: src.title,
               rawText: extracted.rawTextSnippet,
               businessContext: `${job.businessName} - ${job.businessDescription}`,
+              workspaceId: resolvedWsId,
             });
 
             for (const item of evidenceItems) {
@@ -264,6 +266,22 @@ export const researchService = {
       job.conflictsCount = conflicts.length;
       db.saveResearchJob(job);
 
+      // Index verified evidence into OpenRouter RAG Vector Store (best-effort, non-fatal if rate-limited)
+      vectorRagService
+        .indexItems(
+          resolvedWsId,
+          dedupResult.uniqueEvidence.slice(0, 60).map(ev => ({
+            id: `ev_${ev.id}`,
+            sourceType: 'EVIDENCE',
+            entityId: ev.id,
+            title: `[${ev.category}] ${ev.claim}`,
+            content: `${ev.claim}. Evidence: ${ev.supportingText}`,
+            sourceUrl: ev.sourceUrl,
+            metadata: { category: ev.category, confidence: ev.confidence, jobId },
+          }))
+        )
+        .catch(err => logger.warn('[ResearchService] Vector indexing skipped:', err?.message || err));
+
       // 5. Synthesize Intelligence
       job.status = 'analyzing';
       job.currentStepMessage = 'Synthesizing competitive intelligence with Decision Intelligence Loop memory...';
@@ -317,12 +335,14 @@ export const researchService = {
         targetAudience: job.targetAudience,
         intelligence: intelData,
         evidenceList: extractedEvidenceList,
+        workspaceId: resolvedWsId,
       });
 
       const channelDrafts = await aiService.generateChannelDrafts({
         businessName: job.businessName,
         campaignBrief: briefData,
         evidenceList: extractedEvidenceList,
+        workspaceId: resolvedWsId,
       });
 
       const qualityReview = await aiService.evaluateCampaignQuality({
@@ -330,6 +350,7 @@ export const researchService = {
         campaignBrief: briefData,
         channelDrafts,
         evidenceList: extractedEvidenceList,
+        workspaceId: resolvedWsId,
       });
 
       const validationReport = aiService.validateCampaignSafety({

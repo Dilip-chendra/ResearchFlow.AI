@@ -19,6 +19,15 @@ export interface AIProviderRequestOptions {
   workspaceId?: string;
   userId?: string;
   timeoutMs?: number;
+  imageUrls?: string[];
+  tools?: any[];
+  toolChoice?: any;
+  requiresTools?: boolean;
+  requiresVision?: boolean;
+  requiresStructuredOutput?: boolean;
+  minContextWindow?: number;
+  allowPaidInference?: boolean;
+  customApiKey?: string;
 }
 
 export interface AIProviderResponse<T = any> {
@@ -61,6 +70,14 @@ export interface AIOrchestrationOptions {
   maxLatencyMs?: number;
   timeoutPerModelMs?: number;
   temperature?: number;
+  imageUrls?: string[];
+  tools?: any[];
+  toolChoice?: any;
+  requiresTools?: boolean;
+  requiresVision?: boolean;
+  requiresStructuredOutput?: boolean;
+  minContextWindow?: number;
+  allowPaidInference?: boolean;
 }
 
 export interface OrchestrationResult<T = any> {

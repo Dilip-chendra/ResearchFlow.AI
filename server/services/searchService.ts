@@ -1,5 +1,6 @@
 import { db } from '../db/store';
 import { SearchResultItem, LinkedInAsset, EmailAsset, SEOAsset } from '../types';
+import { vectorRagService } from '../ai/openrouter/vectorRagService';
 import { logger } from '../utils/logger';
 
 export class SearchService {
@@ -210,6 +211,28 @@ export class SearchService {
 
     logger.info(`Global search query "${query}" yielded ${results.length} items.`);
     return results.slice(0, limit);
+  }
+
+  /**
+   * 2-stage semantic RAG search: OpenRouter embeddings (Nemotron Embed) + Nemotron Rerank 8B,
+   * merged cleanly with exact keyword search results.
+   */
+  async semanticSearch(workspaceId: string, query: string, limit = 15, userId?: string) {
+    const ragRes = await vectorRagService.retrieveAndRerank(workspaceId, query, {
+      topK: 16,
+      rerankTopN: limit,
+      userId,
+    });
+    const keywordResults = this.search(workspaceId, query, 'all', limit);
+
+    return {
+      query,
+      modelUsed: ragRes.modelUsed,
+      rerankedVia: ragRes.rerankedVia,
+      latencyMs: ragRes.latencyMs,
+      semanticPassages: ragRes.results,
+      keywordMatches: keywordResults,
+    };
   }
 }
 

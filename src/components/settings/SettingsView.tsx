@@ -39,6 +39,7 @@ import {
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 import { BillingSettingsTab } from './BillingSettingsTab';
 import { AIProvidersSettingsTab } from './AIProvidersSettingsTab';
+import { OpenRouterControlCenter } from './OpenRouterControlCenter';
 import { AIHealthStatus, ModelCapabilityProfile, AIRun, FailureCategory, AIRoutingMode, AvatarType } from '../../types';
 
 const EMOJI_OPTIONS = [
@@ -1094,6 +1095,9 @@ export const SettingsView: React.FC = () => {
           </div>
         )}
       </div>
+
+        {/* OpenRouter Multi-Model Registry, RAG Embeddings & Collaboration Control Center */}
+        <OpenRouterControlCenter />
 
       {/* Baseline Comparison Card (Manual vs ResearchFlow AI) */}
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-xs space-y-4">

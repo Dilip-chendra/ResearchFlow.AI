@@ -1,10 +1,196 @@
-import { AITaskType, ModelCapabilityProfile, ModelHealthStatus, FailureCategory } from '../../../src/types/index';
-import { openRouterCatalog } from './catalog';
+import {
+  AITaskType,
+  FailureCategory,
+  ModelCapabilityProfile,
+  OpenRouterAvailabilityStatus,
+  OpenRouterControlConfig,
+  OpenRouterEndpointType,
+} from '../../../src/types/index';
+import { openRouterCatalog, SUPPLIED_OPENROUTER_MODELS } from './catalog';
+import { db } from '../../db/store';
 import { logger } from '../../utils/logger';
+
+export interface RegistryCapabilityFilter {
+  endpointType?: OpenRouterEndpointType;
+  requiresVision?: boolean;
+  requiresTools?: boolean;
+  requiresStructuredOutput?: boolean;
+  minContextWindow?: number;
+  allowPaidInference?: boolean;
+}
+
+const DEFAULT_TASK_CANDIDATES: Partial<Record<AITaskType, string[]>> = {
+  GENERAL_MARKET_ANALYSIS: [
+    'meta/muse-ember-1.1:free',
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'particle-ai/particle-1:free',
+    'openrouter/free',
+  ],
+  COMPETITOR_SYNTHESIS: [
+    'recursive/flint-v1.1:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'meta/muse-ember-1.1:free',
+    'openrouter/free',
+  ],
+  COMPLEX_REASONING: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'google/gemma-4-31b-it:free',
+    'recursive/flint-v1.1:free',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'openrouter/free',
+  ],
+  FAST_CLASSIFICATION: [
+    'liquid/lfm-3-1.7b:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'openrouter/free',
+  ],
+  AGENT_PLANNING: [
+    '~recursive/flint-latest:free',
+    'recursive/flint-v1.1:free',
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'openrouter/free',
+  ],
+  TOOL_ORCHESTRATION: [
+    'scaledown/toolcall:free',
+    'meta/muse-ember-1.1:free',
+    'recursive/flint-v1.1:free',
+    'nvidia/nemotron-3.5-lightning:free',
+  ],
+  RESEARCH_SUMMARIZATION: [
+    'google/gemma-4-26b-a4b-it:free',
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'openrouter/free',
+  ],
+  VISION_ANALYSIS: [
+    'nvidia/nemotron-3.5-super-vl:free',
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'google/gemma-4-31b-it:free',
+    'particle-ai/particle-1:free',
+  ],
+  EMBEDDING_GENERATION: [
+    'nvidia/nemotron-3.5-embed-1b:free',
+    'nvidia/nemotron-3.5-embed-8b:free',
+  ],
+  SEMANTIC_RERANKING: [
+    'nvidia/nemotron-3.5-rerank-8b:free',
+  ],
+  CUSTOMER_CLUSTERING: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'meta/muse-ember-1.1:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'openrouter/free',
+  ],
+  PRODUCT_GAP_ANALYSIS: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'google/gemma-4-31b-it:free',
+    'recursive/flint-v1.1:free',
+    'meta/muse-ember-1.1:free',
+    'openrouter/free',
+  ],
+  RESEARCH_EXTRACTION: [
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'recursive/flint-v1.1:free',
+    'openrouter/free',
+  ],
+  EXTRACTION: [
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'openrouter/free',
+  ],
+  EVIDENCE_NORMALIZATION: [
+    'meta/muse-ember-1.1:free',
+    'liquid/lfm-3-1.7b:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'openrouter/free',
+  ],
+  CONFLICT_ANALYSIS: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'recursive/flint-v1.1:free',
+    'google/gemma-4-31b-it:free',
+    'meta/muse-ember-1.1:free',
+    'openrouter/free',
+  ],
+  INTELLIGENCE_SYNTHESIS: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'recursive/flint-v1.1:free',
+    'meta/muse-ember-1.1:free',
+    'google/gemma-4-31b-it:free',
+    'openrouter/free',
+  ],
+  SYNTHESIS: [
+    'meta/muse-ember-1.1:free',
+    'recursive/flint-v1.1:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'openrouter/free',
+  ],
+  CAMPAIGN_STRATEGY: [
+    'meta/muse-ember-1.1:free',
+    'google/gemma-4-31b-it:free',
+    'recursive/flint-v1.1:free',
+    'openrouter/free',
+  ],
+  CONTENT_GENERATION: [
+    'meta/muse-ember-1.1:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'openrouter/free',
+  ],
+  EXECUTIVE_SUMMARY: [
+    'google/gemma-4-31b-it:free',
+    'meta/muse-ember-1.1:free',
+    'recursive/flint-v1.1:free',
+    'openrouter/free',
+  ],
+  TASK_IDENTIFICATION: [
+    'meta/muse-ember-1.1:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'liquid/lfm-3-1.7b:free',
+    'openrouter/free',
+  ],
+  STRUCTURED_REPAIR: [
+    'meta/muse-ember-1.1:free',
+    'recursive/flint-v1.1:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'openrouter/free',
+  ],
+  VALIDATION: [
+    'nvidia/nemotron-3.5-lightning:free',
+    'meta/muse-ember-1.1:free',
+    'recursive/flint-v1.1:free',
+    'openrouter/free',
+  ],
+  EVALUATION: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'recursive/flint-v1.1:free',
+    'meta/muse-ember-1.1:free',
+    'openrouter/free',
+  ],
+  QUALITY_EVALUATION: [
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'meta/muse-ember-1.1:free',
+    'google/gemma-4-31b-it:free',
+    'openrouter/free',
+  ],
+};
+
+export const DECISION_CANDIDATE_MODELS = [
+  'perplexity/pplx-decider-flash-v1.3:free',
+  '~perplexity/pplx-decider-flash-latest:free',
+  'perplexity/pplx-decider-v1.3:free',
+];
 
 export class FreeModelRegistry {
   private models: Map<string, ModelCapabilityProfile> = new Map();
-  private readonly QUARANTINE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
   private readonly MAX_CONSECUTIVE_FAILURES = 3;
 
   constructor() {
@@ -16,6 +202,101 @@ export class FreeModelRegistry {
     for (const m of cached) {
       this.models.set(m.id, { ...m });
     }
+    // Guarantee every supplied model is always present
+    for (const supplied of SUPPLIED_OPENROUTER_MODELS) {
+      if (!this.models.has(supplied.id)) {
+        this.models.set(supplied.id, { ...supplied });
+      }
+    }
+    this.syncDisabledFromGlobalConfig();
+  }
+
+  private syncDisabledFromGlobalConfig(): void {
+    const globalCfg = this.getControlConfig('GLOBAL');
+    const disabled = new Set(globalCfg.disabledModels || []);
+    for (const m of this.models.values()) {
+      m.enabled = !disabled.has(m.id);
+      if (disabled.has(m.id)) {
+        m.availabilityStatus = 'DISABLED';
+        m.productionEligible = false;
+      }
+    }
+  }
+
+  public getDefaultControlConfig(scopeId = 'GLOBAL'): OpenRouterControlConfig {
+    return {
+      scopeId,
+      freeModelFirst: true,
+      allowPaidInference: false,
+      maxConcurrency: 4,
+      defaultTimeoutMs: 18000,
+      dailyQuotaRequests: 500,
+      monthlyQuotaRequests: 10000,
+      activeEmbeddingModel: 'nvidia/nemotron-3.5-embed-1b:free',
+      activeRerankModel: 'nvidia/nemotron-3.5-rerank-8b:free',
+      disabledModels: [],
+      preferredTaskModels: { ...DEFAULT_TASK_CANDIDATES },
+      fallbackOrder: [
+        'meta/muse-ember-1.1:free',
+        'recursive/flint-v1.1:free',
+        'nvidia/nemotron-3.5-lightning:free',
+        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'google/gemma-4-26b-a4b-it:free',
+        'google/gemma-4-31b-it:free',
+        'openrouter/free',
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  public getControlConfig(scopeId = 'GLOBAL'): OpenRouterControlConfig {
+    const stored = db.getOpenRouterControlConfig(scopeId);
+    if (stored) return stored;
+    return this.getDefaultControlConfig(scopeId);
+  }
+
+  public updateControlConfig(scopeId: string, updates: Partial<OpenRouterControlConfig>): OpenRouterControlConfig {
+    const current = this.getControlConfig(scopeId);
+    const merged: OpenRouterControlConfig = {
+      ...current,
+      ...updates,
+      scopeId,
+      preferredTaskModels: {
+        ...current.preferredTaskModels,
+        ...(updates.preferredTaskModels || {}),
+      },
+      fallbackOrder: Array.isArray(updates.fallbackOrder) ? updates.fallbackOrder : current.fallbackOrder,
+      disabledModels: Array.isArray(updates.disabledModels) ? updates.disabledModels : current.disabledModels,
+      maxConcurrency: Math.max(1, Math.min(16, Number(updates.maxConcurrency ?? current.maxConcurrency))),
+      defaultTimeoutMs: Math.max(3000, Math.min(90000, Number(updates.defaultTimeoutMs ?? current.defaultTimeoutMs))),
+      updatedAt: new Date().toISOString(),
+    };
+
+    db.saveOpenRouterControlConfig(merged);
+    if (scopeId === 'GLOBAL') {
+      const disabled = new Set(merged.disabledModels);
+      for (const model of this.models.values()) {
+        const isEnabled = !disabled.has(model.id);
+        model.enabled = isEnabled;
+        if (!isEnabled) {
+          model.availabilityStatus = 'DISABLED';
+          model.productionEligible = false;
+        } else if (model.availabilityStatus === 'DISABLED') {
+          model.availabilityStatus = model.totalSuccesses > 0 ? 'VALIDATED' : 'CATALOG_ONLY';
+          model.productionEligible = model.free || merged.allowPaidInference;
+        }
+      }
+    }
+    return merged;
+  }
+
+  public setModelEnabled(modelId: string, enabled: boolean): ModelCapabilityProfile | undefined {
+    const globalCfg = this.getControlConfig('GLOBAL');
+    const disabledSet = new Set(globalCfg.disabledModels || []);
+    if (enabled) disabledSet.delete(modelId);
+    else disabledSet.add(modelId);
+    this.updateControlConfig('GLOBAL', { disabledModels: Array.from(disabledSet) });
+    return this.models.get(modelId);
   }
 
   public getAllModels(): ModelCapabilityProfile[] {
@@ -23,173 +304,282 @@ export class FreeModelRegistry {
     return Array.from(this.models.values());
   }
 
+  public getSuppliedModels(): ModelCapabilityProfile[] {
+    this.checkQuarantineExpirations();
+    const ids = new Set(SUPPLIED_OPENROUTER_MODELS.map(m => m.id));
+    return Array.from(this.models.values()).filter(m => ids.has(m.id));
+  }
+
   public getModel(id: string): ModelCapabilityProfile | undefined {
     this.checkQuarantineExpirations();
     return this.models.get(id);
   }
 
+  public getModelsByEndpoint(endpointType: OpenRouterEndpointType): ModelCapabilityProfile[] {
+    this.checkQuarantineExpirations();
+    return Array.from(this.models.values()).filter(m => (m.endpointType || 'CHAT') === endpointType);
+  }
+
   public updateCatalog(profiles: ModelCapabilityProfile[]): void {
+    const globalCfg = this.getControlConfig('GLOBAL');
+    const disabled = new Set(globalCfg.disabledModels || []);
     for (const p of profiles) {
       const existing = this.models.get(p.id);
+      const isEnabled = !disabled.has(p.id);
       if (existing) {
-        // preserve live health stats
         this.models.set(p.id, {
           ...p,
+          enabled: isEnabled,
           health: existing.health,
+          availabilityStatus: !isEnabled
+            ? 'DISABLED'
+            : existing.availabilityStatus && existing.availabilityStatus !== 'CATALOG_ONLY'
+              ? existing.availabilityStatus
+              : p.availabilityStatus || 'CATALOG_ONLY',
+          toolCallingVerified: existing.toolCallingVerified ?? p.toolCallingVerified,
+          structuredOutputVerified: existing.structuredOutputVerified ?? p.structuredOutputVerified,
           quarantinedUntil: existing.quarantinedUntil,
           consecutiveFailures: existing.consecutiveFailures,
           totalRequests: existing.totalRequests,
           totalSuccesses: existing.totalSuccesses,
+          totalFailures: existing.totalFailures || 0,
+          reliabilityScore: existing.reliabilityScore ?? null,
           avgLatencyMs: existing.avgLatencyMs,
+          recentErrors: existing.recentErrors,
+          lastError: existing.lastError,
         });
       } else {
-        this.models.set(p.id, { ...p });
+        this.models.set(p.id, {
+          ...p,
+          enabled: isEnabled,
+          availabilityStatus: !isEnabled ? 'DISABLED' : p.availabilityStatus || 'CATALOG_ONLY',
+        });
       }
     }
   }
 
-  /**
-   * Automatically un-quarantines models once their quarantine duration expires.
-   */
   private checkQuarantineExpirations(): void {
     const now = Date.now();
     for (const model of this.models.values()) {
       if (model.health === 'QUARANTINED' && model.quarantinedUntil) {
         const expires = new Date(model.quarantinedUntil).getTime();
         if (now >= expires) {
-          logger.info(`Quarantine period expired for model ${model.id}. Restoring to HEALTHY for probing.`);
+          logger.info(`Quarantine expired for ${model.id}. Restoring to HEALTHY for next check.`);
           model.health = 'HEALTHY';
           model.quarantinedUntil = undefined;
           model.consecutiveFailures = 0;
+          if (model.enabled !== false && model.availabilityStatus === 'RATE_LIMITED') {
+            model.availabilityStatus = model.totalSuccesses > 0 ? 'VALIDATED' : 'CATALOG_ONLY';
+          }
         }
       }
     }
   }
 
-  /**
-   * Records successful generation for a model.
-   */
-  public recordSuccess(modelId: string, latencyMs: number): void {
+  public recordSuccess(
+    modelId: string,
+    latencyMs: number,
+    verifiedMeta?: { toolCallingVerified?: boolean; structuredOutputVerified?: boolean; embeddingDimension?: number }
+  ): void {
     let model = this.models.get(modelId);
     if (!model) {
       model = {
         id: modelId,
+        canonicalId: modelId,
         name: modelId,
         provider: 'openrouter',
+        category: 'GENERAL_AGENT',
+        endpointType: 'CHAT',
         contextWindow: 64000,
         supportsStructuredOutput: true,
         supportsJsonSchema: true,
         reasoningLevel: 'MEDIUM',
-        free: true,
+        free: modelId.endsWith(':free') || modelId === 'openrouter/free',
         health: 'HEALTHY',
+        availabilityStatus: 'VALIDATED',
+        productionEligible: true,
+        enabled: true,
         lastHealthCheck: new Date().toISOString(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: latencyMs,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
         strengths: ['dynamic'],
       };
       this.models.set(modelId, model);
     }
 
+    const prevReq = model.totalRequests;
     model.health = 'HEALTHY';
+    model.availabilityStatus = model.enabled === false ? 'DISABLED' : 'VALIDATED';
     model.consecutiveFailures = 0;
     model.quarantinedUntil = undefined;
     model.totalRequests += 1;
     model.totalSuccesses += 1;
+    model.reliabilityScore = Math.round((model.totalSuccesses / model.totalRequests) * 1000) / 1000;
     model.lastHealthCheck = new Date().toISOString();
-    model.avgLatencyMs = Math.round((model.avgLatencyMs * 0.8) + (latencyMs * 0.2));
+    model.lastError = undefined;
+    model.avgLatencyMs = prevReq === 0 || model.avgLatencyMs === 0
+      ? Math.round(latencyMs)
+      : Math.round((model.avgLatencyMs * 0.75) + (latencyMs * 0.25));
+
+    if (verifiedMeta?.toolCallingVerified) model.toolCallingVerified = true;
+    if (verifiedMeta?.structuredOutputVerified) model.structuredOutputVerified = true;
+    if (verifiedMeta?.embeddingDimension) model.embeddingDimension = verifiedMeta.embeddingDimension;
   }
 
-  /**
-   * Records failure for a model and triggers quarantine if threshold reached.
-   */
-  public recordFailure(modelId: string, failureCategory: FailureCategory = 'UNKNOWN', reason?: string): void {
-    let model = this.models.get(modelId);
+  public recordFailure(
+    modelId: string,
+    failureCategory: FailureCategory = 'UNKNOWN',
+    reason?: string
+  ): void {
+    const model = this.models.get(modelId);
     if (!model) return;
 
+    const now = new Date().toISOString();
     model.totalRequests += 1;
+    model.totalFailures = (model.totalFailures || 0) + 1;
     model.consecutiveFailures += 1;
-    model.lastHealthCheck = new Date().toISOString();
+    model.reliabilityScore = Math.round((model.totalSuccesses / model.totalRequests) * 1000) / 1000;
+    model.lastHealthCheck = now;
+    model.lastError = (reason || failureCategory).slice(0, 220);
+    model.recentErrors = [
+      { timestamp: now, category: failureCategory, message: model.lastError },
+      ...(model.recentErrors || []),
+    ].slice(0, 8);
 
     if (failureCategory === 'MODEL_UNAVAILABLE' || model.consecutiveFailures >= this.MAX_CONSECUTIVE_FAILURES) {
       model.health = 'QUARANTINED';
-      model.quarantinedUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString(); // 30 min for unavailable
-      logger.warn(`Model ${modelId} quarantined for 30 min due to ${failureCategory}. Reason: ${reason || 'N/A'}`);
+      model.availabilityStatus = failureCategory === 'MODEL_UNAVAILABLE' ? 'UNSUPPORTED' : 'DEGRADED' as any;
+      if (failureCategory === 'RATE_LIMIT') model.availabilityStatus = 'RATE_LIMITED';
+      model.quarantinedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      logger.warn(`Model ${modelId} quarantined for 15m (${failureCategory}): ${model.lastError}`);
     } else if (failureCategory === 'RATE_LIMIT') {
-      // 5-minute temporary cool-off for rate-limited free models
       model.health = 'QUARANTINED';
-      model.quarantinedUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-      logger.warn(`Model ${modelId} temporarily cooled-down (5 min) due to upstream rate limit (429).`);
+      model.availabilityStatus = 'RATE_LIMITED';
+      model.quarantinedUntil = new Date(Date.now() + 60 * 1000).toISOString();
+      logger.warn(`Model ${modelId} cooled down 60s due to upstream 429 rate limit.`);
     } else {
       model.health = 'DEGRADED';
     }
   }
 
-  /**
-   * Resets quarantine and health for all or a specific model.
-   */
   public resetModelHealth(modelId?: string): void {
-    if (modelId) {
-      const model = this.models.get(modelId);
-      if (model) {
-        model.health = 'HEALTHY';
-        model.quarantinedUntil = undefined;
-        model.consecutiveFailures = 0;
-      }
-    } else {
-      for (const model of this.models.values()) {
-        model.health = 'HEALTHY';
-        model.quarantinedUntil = undefined;
-        model.consecutiveFailures = 0;
+    const targets = modelId ? [this.models.get(modelId)].filter(Boolean) as ModelCapabilityProfile[] : Array.from(this.models.values());
+    for (const model of targets) {
+      model.health = 'HEALTHY';
+      model.quarantinedUntil = undefined;
+      model.consecutiveFailures = 0;
+      if (model.enabled === false) {
+        model.availabilityStatus = 'DISABLED';
+      } else {
+        model.availabilityStatus = model.totalSuccesses > 0 ? 'VALIDATED' : 'CATALOG_ONLY';
       }
     }
   }
 
+  public isModelCompatible(model: ModelCapabilityProfile, filter: RegistryCapabilityFilter = {}): boolean {
+    if (model.enabled === false) return false;
+    if (model.health === 'QUARANTINED' || model.health === 'OFFLINE') return false;
+    if (model.availabilityStatus === 'UNSUPPORTED' || model.availabilityStatus === 'DISABLED') return false;
+
+    const targetEndpoint = filter.endpointType || 'CHAT';
+    if ((model.endpointType || 'CHAT') !== targetEndpoint) return false;
+
+    // Never allow paid inference unless explicitly authorized
+    if (!model.free && !filter.allowPaidInference) return false;
+
+    if (filter.requiresVision) {
+      const mods = model.inputModalities || [];
+      if (!mods.includes('image') && !mods.includes('video')) return false;
+    }
+
+    if (filter.requiresTools) {
+      if (!model.supportsToolCalling) return false;
+    }
+
+    if (filter.requiresStructuredOutput && targetEndpoint === 'CHAT') {
+      // Allow verified response_format models, OR scaledown only when tools aren't banned
+      // Note: strict JSON mode models must advertise supportsStructuredOutput unless parser/repair handles JSON text
+      if (filter.endpointType === 'CHAT' && model.id === 'scaledown/toolcall:free' && !filter.requiresTools) {
+        return false;
+      }
+    }
+
+    if (filter.minContextWindow && model.contextWindow < filter.minContextWindow) {
+      return false;
+    }
+
+    return true;
+  }
+
   /**
-   * Selects task-aware candidate model chain for a given task type.
+   * Resolves capability-verified candidate chain for a given task and endpoint.
    */
-  public getCandidateChainForTask(taskType: AITaskType, preferredModel?: string): string[] {
+  public getCandidateChainForTask(
+    taskType: AITaskType,
+    preferredModel?: string,
+    filter: RegistryCapabilityFilter = {},
+    workspaceId?: string
+  ): string[] {
     this.checkQuarantineExpirations();
+    const globalCfg = this.getControlConfig('GLOBAL');
+    const wsCfg = workspaceId ? db.getOpenRouterControlConfig(workspaceId) : undefined;
+    const effectiveFilter: RegistryCapabilityFilter = {
+      endpointType: filter.endpointType || (
+        taskType === 'EMBEDDING_GENERATION'
+          ? 'EMBEDDINGS'
+          : taskType === 'SEMANTIC_RERANKING'
+            ? 'RERANK'
+            : 'CHAT'
+      ),
+      ...filter,
+      // Workspace override cannot enable paid inference if global policy forbids it
+      allowPaidInference: Boolean(filter.allowPaidInference && globalCfg.allowPaidInference),
+    };
 
     const candidates: string[] = [];
-
-    // If user or caller explicitly preferred a model, put it first if healthy
-    if (preferredModel) {
-      const pref = this.models.get(preferredModel);
-      if (pref && pref.health !== 'QUARANTINED' && pref.health !== 'OFFLINE') {
-        candidates.push(preferredModel);
+    const pushIfCompatible = (id?: string) => {
+      if (!id || candidates.includes(id)) return;
+      const m = this.models.get(id);
+      if (m && this.isModelCompatible(m, effectiveFilter)) {
+        candidates.push(id);
       }
+    };
+
+    // 1. User / caller explicitly preferred model (if compatible!)
+    pushIfCompatible(preferredModel);
+
+    // 2. Workspace task overrides -> Global task overrides -> Default task assignments
+    const wsTaskList = wsCfg?.preferredTaskModels?.[taskType] || [];
+    const globalTaskList = globalCfg.preferredTaskModels?.[taskType] || [];
+    const defaultTaskList = DEFAULT_TASK_CANDIDATES[taskType] || [];
+
+    for (const id of [...wsTaskList, ...globalTaskList, ...defaultTaskList]) {
+      pushIfCompatible(id);
     }
 
-    // Always ensure the official OpenRouter Free auto-router is candidate #1 or #2
-    const autoRouter = this.models.get('openrouter/free');
-    if (autoRouter && autoRouter.health !== 'QUARANTINED' && !candidates.includes('openrouter/free')) {
-      candidates.push('openrouter/free');
+    // 3. Configured fallback order
+    for (const id of globalCfg.fallbackOrder || []) {
+      pushIfCompatible(id);
     }
 
-    const all = Array.from(this.models.values()).filter(
-      m => m.health !== 'QUARANTINED' && m.health !== 'OFFLINE'
-    );
+    // 4. Score remaining compatible models dynamically
+    const compatibleAll = Array.from(this.models.values())
+      .filter(m => this.isModelCompatible(m, effectiveFilter))
+      .sort((a, b) => this.calculateTaskScore(b, taskType) - this.calculateTaskScore(a, taskType));
 
-    // Score and rank models based on task suitability
-    const ranked = all.sort((a, b) => {
-      const scoreA = this.calculateTaskScore(a, taskType);
-      const scoreB = this.calculateTaskScore(b, taskType);
-      return scoreB - scoreA;
-    });
-
-    for (const m of ranked) {
-      if (!candidates.includes(m.id)) {
-        candidates.push(m.id);
-      }
-      if (candidates.length >= 4) break;
+    for (const m of compatibleAll) {
+      pushIfCompatible(m.id);
+      if (candidates.length >= 6) break;
     }
 
-    // Ensure universal fallback 'openrouter/free' is always present
-    if (!candidates.includes('openrouter/free')) {
-      candidates.push('openrouter/free');
+    // 5. Universal fallback auto-router for CHAT tasks
+    if (effectiveFilter.endpointType === 'CHAT') {
+      pushIfCompatible('openrouter/free');
     }
 
     return candidates;
@@ -197,63 +587,37 @@ export class FreeModelRegistry {
 
   private calculateTaskScore(model: ModelCapabilityProfile, taskType: AITaskType): number {
     let score = 100;
-
-    // Proven high-reliability free models receive priority
-    const PROVEN_MODELS = [
-      'openrouter/free',
-      'google/gemini-2.0-flash-exp:free',
-      'meta-llama/llama-3.3-70b-instruct:free',
-      'mistralai/mistral-small-24b-instruct-2501:free',
-      'qwen/qwen-2.5-coder-32b-instruct:free',
-      'deepseek/deepseek-r1:free',
-      'meta-llama/llama-3.2-3b-instruct:free',
-    ];
-
-    if (PROVEN_MODELS.includes(model.id)) {
-      score += 60;
-    }
-
-    // Favor low latency and high success rate
+    if (model.free) score += 30;
+    if (model.availabilityStatus === 'VALIDATED') score += 45;
     if (model.totalRequests > 0) {
-      const successRate = model.totalSuccesses / model.totalRequests;
-      score += successRate * 50;
+      score += (model.totalSuccesses / model.totalRequests) * 40;
     }
-    if (model.avgLatencyMs < 1000) score += 20;
+    if (model.avgLatencyMs > 0 && model.avgLatencyMs < 1500) score += 15;
+    if (model.taskSuitability?.includes(taskType)) score += 35;
 
     switch (taskType) {
-      case 'RESEARCH_EXTRACTION':
-      case 'EVIDENCE_NORMALIZATION':
-        if (model.strengths.includes('fast-extraction')) score += 40;
-        if (model.strengths.includes('structured-output')) score += 30;
-        if (model.contextWindow >= 64000) score += 20;
-        break;
-
+      case 'COMPLEX_REASONING':
       case 'CONFLICT_ANALYSIS':
       case 'INTELLIGENCE_SYNTHESIS':
-      case 'CAMPAIGN_STRATEGY':
-      case 'EXECUTIVE_SUMMARY':
-        if (model.reasoningLevel === 'HIGH') score += 50;
-        if (model.strengths.includes('deep-reasoning')) score += 40;
-        if (model.strengths.includes('synthesis')) score += 30;
+      case 'PRODUCT_GAP_ANALYSIS':
+        if (model.reasoningLevel === 'HIGH') score += 40;
         break;
-
-      case 'CONTENT_GENERATION':
-      case 'TASK_IDENTIFICATION':
-        if (model.strengths.includes('content-generation')) score += 35;
-        if (model.reasoningLevel === 'HIGH' || model.reasoningLevel === 'MEDIUM') score += 25;
+      case 'FAST_CLASSIFICATION':
+      case 'RESEARCH_EXTRACTION':
+      case 'EVIDENCE_NORMALIZATION':
+        if (model.strengths.includes('fast-extraction') || model.strengths.includes('ultra-fast')) score += 35;
         break;
-
-      case 'STRUCTURED_REPAIR':
-        if (model.strengths.includes('json-formatting')) score += 50;
-        if (model.strengths.includes('structured-output')) score += 30;
+      case 'VISION_ANALYSIS':
+        if (model.inputModalities?.includes('image')) score += 50;
         break;
-
+      case 'TOOL_ORCHESTRATION':
+        if (model.supportsToolCalling) score += 45;
+        break;
       default:
         break;
     }
 
-    if (model.health === 'DEGRADED') score -= 50;
-
+    if (model.health === 'DEGRADED') score -= 60;
     return score;
   }
 }

@@ -69,6 +69,9 @@ import {
   BansosProviderConfig,
   BansosModelProfile,
   BansosUsageEntry,
+  OpenRouterControlConfig,
+  OpenRouterUsageEntry,
+  VectorIndexChunk,
 } from '../types';
 import { logger } from '../utils/logger';
 import { neonAdapter } from './neonAdapter';
@@ -273,6 +276,9 @@ export class PersistentDatabaseStore {
   private bansosConfigs: Map<string, BansosProviderConfig> = new Map();
   private bansosModelProfiles: Map<string, BansosModelProfile> = new Map();
   private bansosUsageEntries: BansosUsageEntry[] = [];
+  private openRouterControlConfigs: Map<string, OpenRouterControlConfig> = new Map();
+  private openRouterUsageEntries: OpenRouterUsageEntry[] = [];
+  private vectorIndexChunks: Map<string, VectorIndexChunk> = new Map();
   private revokedTokens: Set<string> = new Set();
   public isHydrated = false;
   private hydrationPromise: Promise<void> | null = null;
@@ -556,6 +562,22 @@ export class PersistentDatabaseStore {
             if (this.bansosUsageEntries.length > 5000) this.bansosUsageEntries = this.bansosUsageEntries.slice(-5000);
           }
         }
+        break;
+      case 'openrouter_control_configs':
+        if (deleted) this.openRouterControlConfigs.delete(id);
+        else if (data) this.openRouterControlConfigs.set(id, data);
+        break;
+      case 'openrouter_usage':
+        if (!deleted && data && data.id) {
+          if (!this.openRouterUsageEntries.some(u => u.id === data.id)) {
+            this.openRouterUsageEntries.push(data);
+            if (this.openRouterUsageEntries.length > 10000) this.openRouterUsageEntries = this.openRouterUsageEntries.slice(-10000);
+          }
+        }
+        break;
+      case 'vector_index_chunks':
+        if (deleted) this.vectorIndexChunks.delete(id);
+        else if (data) this.vectorIndexChunks.set(id, data);
         break;
     }
   }
@@ -898,6 +920,9 @@ export class PersistentDatabaseStore {
       if (parsed.bansosConfigs) this.bansosConfigs = new Map(parsed.bansosConfigs);
       if (parsed.bansosModelProfiles) this.bansosModelProfiles = new Map(parsed.bansosModelProfiles);
       if (parsed.bansosUsageEntries) this.bansosUsageEntries = parsed.bansosUsageEntries;
+      if (parsed.openRouterControlConfigs) this.openRouterControlConfigs = new Map(parsed.openRouterControlConfigs);
+      if (parsed.openRouterUsageEntries) this.openRouterUsageEntries = parsed.openRouterUsageEntries;
+      if (parsed.vectorIndexChunks) this.vectorIndexChunks = new Map(parsed.vectorIndexChunks);
 
       // Auto-migrate legacy avatar URLs to individual distinct initials / custom avatars
       for (const [uid, user] of this.users.entries()) {
@@ -1004,6 +1029,9 @@ export class PersistentDatabaseStore {
         bansosConfigs: Array.from(this.bansosConfigs.entries()),
         bansosModelProfiles: Array.from(this.bansosModelProfiles.entries()),
         bansosUsageEntries: this.bansosUsageEntries,
+        openRouterControlConfigs: Array.from(this.openRouterControlConfigs.entries()),
+        openRouterUsageEntries: this.openRouterUsageEntries,
+        vectorIndexChunks: Array.from(this.vectorIndexChunks.entries()),
       };
 
       const dataDir = path.dirname(this.dataFilePath);
@@ -4550,6 +4578,74 @@ export class PersistentDatabaseStore {
     return workspaceId
       ? this.bansosUsageEntries.filter(u => u.workspaceId === workspaceId)
       : [...this.bansosUsageEntries];
+  }
+
+  // ---------------------------------------------------------------------------
+  // OpenRouter Multi-Model Control Config, Usage Metering & RAG Vector Store
+  // ---------------------------------------------------------------------------
+
+  getOpenRouterControlConfig(scopeId = 'GLOBAL'): OpenRouterControlConfig | undefined {
+    return this.openRouterControlConfigs.get(scopeId);
+  }
+
+  saveOpenRouterControlConfig(config: OpenRouterControlConfig): OpenRouterControlConfig {
+    this.openRouterControlConfigs.set(config.scopeId, config);
+    this.scheduleSave();
+    this.persistEntity(
+      'openrouter_control_configs',
+      config.scopeId,
+      config.scopeId === 'GLOBAL' ? null : config.scopeId,
+      config
+    );
+    return config;
+  }
+
+  recordOpenRouterUsage(entry: OpenRouterUsageEntry): OpenRouterUsageEntry {
+    this.openRouterUsageEntries.push(entry);
+    if (this.openRouterUsageEntries.length > 10000) {
+      this.openRouterUsageEntries = this.openRouterUsageEntries.slice(-10000);
+    }
+    this.scheduleSave();
+    this.persistEntity('openrouter_usage', entry.id, entry.workspaceId, entry);
+    return entry;
+  }
+
+  listOpenRouterUsage(workspaceId?: string): OpenRouterUsageEntry[] {
+    return workspaceId
+      ? this.openRouterUsageEntries.filter(u => u.workspaceId === workspaceId)
+      : [...this.openRouterUsageEntries];
+  }
+
+  upsertVectorChunk(chunk: VectorIndexChunk): VectorIndexChunk {
+    this.vectorIndexChunks.set(chunk.id, chunk);
+    this.scheduleSave();
+    this.persistEntity('vector_index_chunks', chunk.id, chunk.workspaceId, chunk);
+    return chunk;
+  }
+
+  listVectorChunks(
+    workspaceId: string,
+    opts?: { embeddingModelId?: string; sourceType?: VectorIndexChunk['sourceType'] }
+  ): VectorIndexChunk[] {
+    return Array.from(this.vectorIndexChunks.values()).filter(c => {
+      if (c.workspaceId !== workspaceId) return false;
+      if (opts?.embeddingModelId && c.embeddingModelId !== opts.embeddingModelId) return false;
+      if (opts?.sourceType && c.sourceType !== opts.sourceType) return false;
+      return true;
+    });
+  }
+
+  deleteWorkspaceVectors(workspaceId: string, onlyDifferentModelId?: string): number {
+    let removed = 0;
+    for (const [id, chunk] of this.vectorIndexChunks.entries()) {
+      if (chunk.workspaceId !== workspaceId) continue;
+      if (onlyDifferentModelId && chunk.embeddingModelId === onlyDifferentModelId) continue;
+      this.vectorIndexChunks.delete(id);
+      this.removeEntity('vector_index_chunks', id);
+      removed++;
+    }
+    if (removed > 0) this.scheduleSave();
+    return removed;
   }
 }
 

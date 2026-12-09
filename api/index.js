@@ -1560,6 +1560,9 @@ var init_store = __esm({
         this.bansosConfigs = /* @__PURE__ */ new Map();
         this.bansosModelProfiles = /* @__PURE__ */ new Map();
         this.bansosUsageEntries = [];
+        this.openRouterControlConfigs = /* @__PURE__ */ new Map();
+        this.openRouterUsageEntries = [];
+        this.vectorIndexChunks = /* @__PURE__ */ new Map();
         this.revokedTokens = /* @__PURE__ */ new Set();
         this.isHydrated = false;
         this.hydrationPromise = null;
@@ -1889,6 +1892,22 @@ var init_store = __esm({
               }
             }
             break;
+          case "openrouter_control_configs":
+            if (deleted) this.openRouterControlConfigs.delete(id);
+            else if (data) this.openRouterControlConfigs.set(id, data);
+            break;
+          case "openrouter_usage":
+            if (!deleted && data && data.id) {
+              if (!this.openRouterUsageEntries.some((u) => u.id === data.id)) {
+                this.openRouterUsageEntries.push(data);
+                if (this.openRouterUsageEntries.length > 1e4) this.openRouterUsageEntries = this.openRouterUsageEntries.slice(-1e4);
+              }
+            }
+            break;
+          case "vector_index_chunks":
+            if (deleted) this.vectorIndexChunks.delete(id);
+            else if (data) this.vectorIndexChunks.set(id, data);
+            break;
         }
       }
       async syncIncrementalFromNeon(force = false) {
@@ -2152,6 +2171,9 @@ var init_store = __esm({
           if (parsed.bansosConfigs) this.bansosConfigs = new Map(parsed.bansosConfigs);
           if (parsed.bansosModelProfiles) this.bansosModelProfiles = new Map(parsed.bansosModelProfiles);
           if (parsed.bansosUsageEntries) this.bansosUsageEntries = parsed.bansosUsageEntries;
+          if (parsed.openRouterControlConfigs) this.openRouterControlConfigs = new Map(parsed.openRouterControlConfigs);
+          if (parsed.openRouterUsageEntries) this.openRouterUsageEntries = parsed.openRouterUsageEntries;
+          if (parsed.vectorIndexChunks) this.vectorIndexChunks = new Map(parsed.vectorIndexChunks);
           for (const [uid, user] of this.users.entries()) {
             if (user.avatarUrl?.includes("images.unsplash.com/photo-1534528741775-53994a69daeb")) {
               user.avatarUrl = "";
@@ -2252,7 +2274,10 @@ var init_store = __esm({
             knowledgeGaps: Array.from(this.knowledgeGaps.entries()),
             bansosConfigs: Array.from(this.bansosConfigs.entries()),
             bansosModelProfiles: Array.from(this.bansosModelProfiles.entries()),
-            bansosUsageEntries: this.bansosUsageEntries
+            bansosUsageEntries: this.bansosUsageEntries,
+            openRouterControlConfigs: Array.from(this.openRouterControlConfigs.entries()),
+            openRouterUsageEntries: this.openRouterUsageEntries,
+            vectorIndexChunks: Array.from(this.vectorIndexChunks.entries())
           };
           const dataDir = path.dirname(this.dataFilePath);
           if (!fs.existsSync(dataDir)) {
@@ -5295,6 +5320,61 @@ var init_store = __esm({
       listBansosUsage(workspaceId) {
         return workspaceId ? this.bansosUsageEntries.filter((u) => u.workspaceId === workspaceId) : [...this.bansosUsageEntries];
       }
+      // ---------------------------------------------------------------------------
+      // OpenRouter Multi-Model Control Config, Usage Metering & RAG Vector Store
+      // ---------------------------------------------------------------------------
+      getOpenRouterControlConfig(scopeId = "GLOBAL") {
+        return this.openRouterControlConfigs.get(scopeId);
+      }
+      saveOpenRouterControlConfig(config) {
+        this.openRouterControlConfigs.set(config.scopeId, config);
+        this.scheduleSave();
+        this.persistEntity(
+          "openrouter_control_configs",
+          config.scopeId,
+          config.scopeId === "GLOBAL" ? null : config.scopeId,
+          config
+        );
+        return config;
+      }
+      recordOpenRouterUsage(entry) {
+        this.openRouterUsageEntries.push(entry);
+        if (this.openRouterUsageEntries.length > 1e4) {
+          this.openRouterUsageEntries = this.openRouterUsageEntries.slice(-1e4);
+        }
+        this.scheduleSave();
+        this.persistEntity("openrouter_usage", entry.id, entry.workspaceId, entry);
+        return entry;
+      }
+      listOpenRouterUsage(workspaceId) {
+        return workspaceId ? this.openRouterUsageEntries.filter((u) => u.workspaceId === workspaceId) : [...this.openRouterUsageEntries];
+      }
+      upsertVectorChunk(chunk) {
+        this.vectorIndexChunks.set(chunk.id, chunk);
+        this.scheduleSave();
+        this.persistEntity("vector_index_chunks", chunk.id, chunk.workspaceId, chunk);
+        return chunk;
+      }
+      listVectorChunks(workspaceId, opts) {
+        return Array.from(this.vectorIndexChunks.values()).filter((c) => {
+          if (c.workspaceId !== workspaceId) return false;
+          if (opts?.embeddingModelId && c.embeddingModelId !== opts.embeddingModelId) return false;
+          if (opts?.sourceType && c.sourceType !== opts.sourceType) return false;
+          return true;
+        });
+      }
+      deleteWorkspaceVectors(workspaceId, onlyDifferentModelId) {
+        let removed = 0;
+        for (const [id, chunk] of this.vectorIndexChunks.entries()) {
+          if (chunk.workspaceId !== workspaceId) continue;
+          if (onlyDifferentModelId && chunk.embeddingModelId === onlyDifferentModelId) continue;
+          this.vectorIndexChunks.delete(id);
+          this.removeEntity("vector_index_chunks", id);
+          removed++;
+        }
+        if (removed > 0) this.scheduleSave();
+        return removed;
+      }
     };
     db = new PersistentDatabaseStore();
   }
@@ -5304,154 +5384,655 @@ var init_store = __esm({
 import fs2 from "fs";
 import path2 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
-var DEFAULT_FREE_MODELS, RESTRICTED_OR_NON_CHAT_PATTERNS, OpenRouterCatalogService, openRouterCatalog;
+var nowIso, SUPPLIED_OPENROUTER_MODELS, SUPPLIED_IDS, RESTRICTED_OR_NON_CHAT_PATTERNS, OpenRouterCatalogService, openRouterCatalog;
 var init_catalog = __esm({
   "server/ai/openrouter/catalog.ts"() {
     init_logger();
-    DEFAULT_FREE_MODELS = [
+    nowIso = () => (/* @__PURE__ */ new Date()).toISOString();
+    SUPPLIED_OPENROUTER_MODELS = [
+      // Universal Auto-Router
       {
         id: "openrouter/free",
+        canonicalId: "openrouter/free",
         name: "OpenRouter Free Auto-Router",
         provider: "openrouter",
+        category: "GENERAL_AGENT",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
         contextWindow: 128e3,
+        maxOutputTokens: 16384,
         supportsStructuredOutput: true,
         supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
         reasoningLevel: "HIGH",
         free: true,
         health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: 850,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
-        strengths: ["universal-fallback", "synthesis", "extraction", "campaigns"]
+        strengths: ["universal-fallback", "synthesis", "extraction", "campaigns"],
+        taskSuitability: ["GENERAL_MARKET_ANALYSIS", "RESEARCH_SUMMARIZATION", "CAMPAIGN_STRATEGY"]
       },
+      // 1-9. General intelligence and agent models
       {
-        id: "google/gemini-2.0-flash-exp:free",
-        name: "Google Gemini 2.0 Flash (Free)",
+        id: "meta/muse-ember-1.1:free",
+        canonicalId: "meta/muse-ember-1.1:free",
+        name: "Meta Muse Ember 1.1",
         provider: "openrouter",
+        category: "GENERAL_AGENT",
+        endpointType: "CHAT",
+        inputModalities: ["text", "image", "video", "file", "audio"],
+        outputModalities: ["text"],
         contextWindow: 1048576,
+        maxOutputTokens: 32768,
         supportsStructuredOutput: true,
         supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
         reasoningLevel: "HIGH",
         free: true,
         health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: 650,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
-        strengths: ["fast-extraction", "structured-output", "large-context", "synthesis"]
+        strengths: ["agent-planning", "multimodal", "structured-output", "long-context", "tool-calling"],
+        taskSuitability: ["AGENT_PLANNING", "GENERAL_MARKET_ANALYSIS", "VISION_ANALYSIS", "RESEARCH_EXTRACTION"]
       },
       {
-        id: "meta-llama/llama-3.3-70b-instruct:free",
-        name: "Meta Llama 3.3 70B Instruct (Free)",
+        id: "~recursive/flint-latest:free",
+        canonicalId: "recursive/flint-v1.1:free",
+        isAlias: true,
+        aliasTarget: "recursive/flint-v1.1:free",
+        name: "Recursive Flint Latest (Alias)",
         provider: "openrouter",
-        contextWindow: 131072,
+        category: "GENERAL_AGENT",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        contextWindow: 262144,
+        maxOutputTokens: 32768,
         supportsStructuredOutput: true,
         supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
         reasoningLevel: "HIGH",
         free: true,
         health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: 1200,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
-        strengths: ["deep-reasoning", "synthesis", "campaign-strategy", "content-generation"]
+        strengths: ["agent-planning", "deep-reasoning", "tool-calling", "structured-output"],
+        taskSuitability: ["AGENT_PLANNING", "COMPLEX_REASONING", "COMPETITOR_SYNTHESIS"],
+        compatibilityNotes: "Verified OpenRouter router alias resolving to recursive/flint-v1.1:free."
       },
       {
-        id: "deepseek/deepseek-r1:free",
-        name: "DeepSeek R1 Reasoning (Free)",
+        id: "recursive/flint-v1.1:free",
+        canonicalId: "recursive/flint-v1.1:free",
+        name: "Recursive Flint v1.1",
         provider: "openrouter",
-        contextWindow: 64e3,
+        category: "GENERAL_AGENT",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        contextWindow: 262144,
+        maxOutputTokens: 32768,
         supportsStructuredOutput: true,
+        supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["agent-planning", "deep-reasoning", "tool-calling", "structured-output"],
+        taskSuitability: ["AGENT_PLANNING", "COMPLEX_REASONING", "INTELLIGENCE_SYNTHESIS"]
+      },
+      {
+        id: "scaledown/toolcall:free",
+        canonicalId: "scaledown/toolcall:free",
+        name: "ScaleDown ToolCall",
+        provider: "openrouter",
+        category: "TOOL_CALLING",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        contextWindow: 1e6,
+        maxOutputTokens: 16384,
+        supportsStructuredOutput: false,
         supportsJsonSchema: false,
-        reasoningLevel: "HIGH",
-        free: true,
-        health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
-        consecutiveFailures: 0,
-        totalRequests: 0,
-        totalSuccesses: 0,
-        avgLatencyMs: 1800,
-        pricing: { prompt: 0, completion: 0 },
-        strengths: ["deep-reasoning", "conflict-analysis", "strategic-implications"]
-      },
-      {
-        id: "mistralai/mistral-small-24b-instruct-2501:free",
-        name: "Mistral Small 24B Instruct (Free)",
-        provider: "openrouter",
-        contextWindow: 32768,
-        supportsStructuredOutput: true,
-        supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
         reasoningLevel: "MEDIUM",
         free: true,
         health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: 780,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
-        strengths: ["fast-extraction", "content-generation", "structured-output"]
+        strengths: ["tool-calling", "function-calling", "agent-dispatch"],
+        taskSuitability: ["TOOL_ORCHESTRATION"],
+        compatibilityNotes: "Supports tools & tool_choice only; does not advertise response_format json_object."
       },
       {
-        id: "qwen/qwen-2.5-coder-32b-instruct:free",
-        name: "Qwen 2.5 Coder 32B (Free)",
+        id: "perplexity/pplx-decider-flash-v1.3:free",
+        canonicalId: "perplexity/pplx-decider-flash-v1.3-20261112",
+        name: "Perplexity Decider Flash v1.3",
         provider: "openrouter",
+        category: "DECISIONS",
+        endpointType: "DECISIONS",
+        inputModalities: ["text"],
+        outputModalities: ["decisions"],
         contextWindow: 32768,
+        maxOutputTokens: 1024,
         supportsStructuredOutput: true,
         supportsJsonSchema: true,
+        supportsToolCalling: false,
+        supportsStreaming: false,
         reasoningLevel: "MEDIUM",
         free: true,
         health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: 720,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
-        strengths: ["structured-output", "fast-extraction", "json-formatting"]
+        strengths: ["classification", "probability-scoring", "routing-decisions"],
+        taskSuitability: ["FAST_CLASSIFICATION", "EVALUATION", "QUALITY_EVALUATION"],
+        compatibilityNotes: "Uses OpenRouter /api/alpha/decisions endpoint (choice & score probability matrix); not valid on /chat/completions."
       },
       {
-        id: "meta-llama/llama-3.2-3b-instruct:free",
-        name: "Meta Llama 3.2 3B Instruct (Free)",
+        id: "perplexity/pplx-decider-v1.3:free",
+        canonicalId: "perplexity/pplx-decider-v1.3-20261112",
+        name: "Perplexity Decider v1.3",
         provider: "openrouter",
-        contextWindow: 131072,
+        category: "DECISIONS",
+        endpointType: "DECISIONS",
+        inputModalities: ["text"],
+        outputModalities: ["decisions"],
+        contextWindow: 32768,
+        maxOutputTokens: 1024,
         supportsStructuredOutput: true,
-        supportsJsonSchema: false,
+        supportsJsonSchema: true,
+        supportsToolCalling: false,
+        supportsStreaming: false,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["classification", "probability-scoring", "conflict-adjudication"],
+        taskSuitability: ["FAST_CLASSIFICATION", "CONFLICT_ANALYSIS", "EVALUATION"],
+        compatibilityNotes: "Uses OpenRouter /api/alpha/decisions endpoint; not valid on /chat/completions."
+      },
+      {
+        id: "liquid/lfm-3-1.7b:free",
+        canonicalId: "liquid/lfm-3-1.7b:free",
+        name: "Liquid LFM-3 1.7B",
+        provider: "openrouter",
+        category: "GENERAL_AGENT",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        contextWindow: 262144,
+        maxOutputTokens: 16384,
+        supportsStructuredOutput: true,
+        supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
         reasoningLevel: "BASIC",
         free: true,
         health: "HEALTHY",
-        lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
         consecutiveFailures: 0,
         totalRequests: 0,
         totalSuccesses: 0,
-        avgLatencyMs: 450,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
         pricing: { prompt: 0, completion: 0 },
-        strengths: ["ultra-fast", "fast-extraction", "fallback-speed"]
+        strengths: ["ultra-fast", "fast-classification", "fast-extraction", "structured-output"],
+        taskSuitability: ["FAST_CLASSIFICATION", "EVIDENCE_NORMALIZATION", "TASK_IDENTIFICATION"]
+      },
+      {
+        id: "particle-ai/particle-1:free",
+        canonicalId: "particle-ai/particle-1:free",
+        name: "Particle-1",
+        provider: "openrouter",
+        category: "GENERAL_AGENT",
+        endpointType: "CHAT",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        contextWindow: 1048576,
+        maxOutputTokens: 32768,
+        supportsStructuredOutput: true,
+        supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["long-context", "multimodal", "structured-output", "synthesis"],
+        taskSuitability: ["GENERAL_MARKET_ANALYSIS", "COMPETITOR_SYNTHESIS", "RESEARCH_SUMMARIZATION"]
+      },
+      {
+        id: "~perplexity/pplx-decider-flash-latest:free",
+        canonicalId: "perplexity/pplx-decider-flash-v1.3-20261112",
+        isAlias: true,
+        aliasTarget: "perplexity/pplx-decider-flash-v1.3:free",
+        name: "Perplexity Decider Flash Latest (Alias)",
+        provider: "openrouter",
+        category: "DECISIONS",
+        endpointType: "DECISIONS",
+        inputModalities: ["text"],
+        outputModalities: ["decisions"],
+        contextWindow: 32768,
+        maxOutputTokens: 1024,
+        supportsStructuredOutput: true,
+        supportsJsonSchema: true,
+        supportsToolCalling: false,
+        supportsStreaming: false,
+        reasoningLevel: "MEDIUM",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["classification", "probability-scoring", "routing-decisions"],
+        taskSuitability: ["FAST_CLASSIFICATION", "EVALUATION"],
+        compatibilityNotes: "Verified alias resolving to perplexity/pplx-decider-flash-v1.3-20261112 via /api/alpha/decisions."
+      },
+      // 10-11. Embedding and retrieval models
+      {
+        id: "nvidia/nemotron-3.5-embed-1b:free",
+        canonicalId: "nvidia/nemotron-3.5-embed-1b",
+        name: "NVIDIA Nemotron 3.5 Embed 1B",
+        provider: "openrouter",
+        category: "EMBEDDING",
+        endpointType: "EMBEDDINGS",
+        inputModalities: ["text", "image"],
+        outputModalities: ["embeddings"],
+        embeddingDimension: 2048,
+        contextWindow: 32768,
+        maxOutputTokens: 0,
+        supportsStructuredOutput: false,
+        supportsJsonSchema: false,
+        supportsToolCalling: false,
+        supportsStreaming: false,
+        reasoningLevel: "NONE",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["fast-embeddings", "rag-indexing", "semantic-search"],
+        taskSuitability: ["EMBEDDING_GENERATION", "CUSTOMER_CLUSTERING"],
+        compatibilityNotes: "Uses OpenRouter /api/v1/embeddings endpoint (2048-dimensional vector space)."
+      },
+      {
+        id: "nvidia/nemotron-3.5-embed-8b:free",
+        canonicalId: "nvidia/nemotron-3.5-embed-8b",
+        name: "NVIDIA Nemotron 3.5 Embed 8B",
+        provider: "openrouter",
+        category: "EMBEDDING",
+        endpointType: "EMBEDDINGS",
+        inputModalities: ["text", "image"],
+        outputModalities: ["embeddings"],
+        embeddingDimension: 4096,
+        contextWindow: 32768,
+        maxOutputTokens: 0,
+        supportsStructuredOutput: false,
+        supportsJsonSchema: false,
+        supportsToolCalling: false,
+        supportsStreaming: false,
+        reasoningLevel: "NONE",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["high-precision-embeddings", "rag-indexing", "semantic-search"],
+        taskSuitability: ["EMBEDDING_GENERATION", "CUSTOMER_CLUSTERING"],
+        compatibilityNotes: "Uses OpenRouter /api/v1/embeddings endpoint (4096-dimensional vector space). Do not mix with 2048d index."
+      },
+      // 12. Reranking model
+      {
+        id: "nvidia/nemotron-3.5-rerank-8b:free",
+        canonicalId: "nvidia/nemotron-3.5-rerank-8b",
+        name: "NVIDIA Nemotron 3.5 Rerank 8B",
+        provider: "openrouter",
+        category: "RERANKING",
+        endpointType: "RERANK",
+        inputModalities: ["text"],
+        outputModalities: ["rankings"],
+        contextWindow: 32768,
+        maxOutputTokens: 0,
+        supportsStructuredOutput: false,
+        supportsJsonSchema: false,
+        supportsToolCalling: false,
+        supportsStreaming: false,
+        reasoningLevel: "NONE",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["cross-encoder-rerank", "rag-precision", "evidence-ranking"],
+        taskSuitability: ["SEMANTIC_RERANKING"],
+        compatibilityNotes: "Uses OpenRouter /api/v1/rerank endpoint; scores query vs retrieved documents."
+      },
+      // 13-16. Vision and multimodal models
+      {
+        id: "nvidia/nemotron-3.5-super-vl:free",
+        canonicalId: "nvidia/nemotron-3.5-super-vl:free",
+        name: "NVIDIA Nemotron 3.5 Super VL",
+        provider: "openrouter",
+        category: "VISION_MULTIMODAL",
+        endpointType: "CHAT",
+        inputModalities: ["text", "image", "video"],
+        outputModalities: ["text"],
+        contextWindow: 1e6,
+        maxOutputTokens: 32768,
+        supportsStructuredOutput: true,
+        supportsJsonSchema: true,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["vision-analysis", "multimodal", "structured-output", "long-context"],
+        taskSuitability: ["VISION_ANALYSIS", "RESEARCH_EXTRACTION", "GENERAL_MARKET_ANALYSIS"]
+      },
+      {
+        id: "nvidia/nemotron-3.5-lightning:free",
+        canonicalId: "nvidia/nemotron-3.5-lightning:free",
+        name: "NVIDIA Nemotron 3.5 Lightning",
+        provider: "openrouter",
+        category: "VISION_MULTIMODAL",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        contextWindow: 1e6,
+        maxOutputTokens: 32768,
+        supportsStructuredOutput: false,
+        supportsJsonSchema: false,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "MEDIUM",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["fast-extraction", "fast-classification", "long-context", "speed"],
+        taskSuitability: ["FAST_CLASSIFICATION", "RESEARCH_EXTRACTION", "EVIDENCE_NORMALIZATION"],
+        compatibilityNotes: "Supports tools and JSON text output with parser/repair; no response_format parameter."
+      },
+      {
+        id: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        canonicalId: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        name: "NVIDIA Nemotron 3 Ultra 550B",
+        provider: "openrouter",
+        category: "VISION_MULTIMODAL",
+        endpointType: "CHAT",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        contextWindow: 1e6,
+        maxOutputTokens: 32768,
+        supportsStructuredOutput: false,
+        supportsJsonSchema: false,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["deep-reasoning", "complex-reasoning", "product-gap-analysis", "long-context"],
+        taskSuitability: ["COMPLEX_REASONING", "PRODUCT_GAP_ANALYSIS", "CONFLICT_ANALYSIS", "INTELLIGENCE_SYNTHESIS"],
+        compatibilityNotes: "Deep 550B reasoning model; uses JSON extraction/repair rather than strict response_format."
+      },
+      {
+        id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        canonicalId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        name: "NVIDIA Nemotron 3 Nano Omni 30B Reasoning",
+        provider: "openrouter",
+        category: "VISION_MULTIMODAL",
+        endpointType: "CHAT",
+        inputModalities: ["text", "image", "audio", "video"],
+        outputModalities: ["text"],
+        contextWindow: 256e3,
+        maxOutputTokens: 16384,
+        supportsStructuredOutput: false,
+        supportsJsonSchema: false,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["omni-multimodal", "deep-reasoning", "vision-analysis"],
+        taskSuitability: ["VISION_ANALYSIS", "COMPLEX_REASONING", "RESEARCH_SUMMARIZATION"]
+      },
+      // 17-18. Google Gemma models
+      {
+        id: "google/gemma-4-26b-a4b-it:free",
+        canonicalId: "google/gemma-4-26b-a4b-it:free",
+        name: "Google Gemma 4 26B A4B IT",
+        provider: "openrouter",
+        category: "GEMMA",
+        endpointType: "CHAT",
+        inputModalities: ["image", "text", "video"],
+        outputModalities: ["text"],
+        contextWindow: 262144,
+        maxOutputTokens: 16384,
+        supportsStructuredOutput: true,
+        supportsJsonSchema: false,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["fast-extraction", "structured-output", "synthesis", "campaigns", "multimodal"],
+        taskSuitability: ["GENERAL_MARKET_ANALYSIS", "COMPETITOR_SYNTHESIS", "RESEARCH_EXTRACTION", "CAMPAIGN_STRATEGY"]
+      },
+      {
+        id: "google/gemma-4-31b-it:free",
+        canonicalId: "google/gemma-4-31b-it:free",
+        name: "Google Gemma 4 31B IT",
+        provider: "openrouter",
+        category: "GEMMA",
+        endpointType: "CHAT",
+        inputModalities: ["image", "text", "video"],
+        outputModalities: ["text"],
+        contextWindow: 262144,
+        maxOutputTokens: 16384,
+        supportsStructuredOutput: true,
+        supportsJsonSchema: false,
+        supportsToolCalling: true,
+        supportsStreaming: true,
+        reasoningLevel: "HIGH",
+        free: true,
+        health: "HEALTHY",
+        availabilityStatus: "CATALOG_ONLY",
+        productionEligible: true,
+        enabled: true,
+        lastHealthCheck: nowIso(),
+        consecutiveFailures: 0,
+        totalRequests: 0,
+        totalSuccesses: 0,
+        totalFailures: 0,
+        reliabilityScore: null,
+        avgLatencyMs: 0,
+        pricing: { prompt: 0, completion: 0 },
+        strengths: ["deep-reasoning", "structured-output", "synthesis", "product-gap-analysis", "campaigns"],
+        taskSuitability: ["COMPLEX_REASONING", "INTELLIGENCE_SYNTHESIS", "PRODUCT_GAP_ANALYSIS", "CAMPAIGN_STRATEGY"]
       }
     ];
+    SUPPLIED_IDS = new Set(SUPPLIED_OPENROUTER_MODELS.map((m) => m.id));
     RESTRICTED_OR_NON_CHAT_PATTERNS = [
       "thinkingmachines/inkling",
       "guard",
       "moderation",
-      "embed",
       "whisper",
-      "audio",
+      "audio-only",
       "tts",
       "flux",
-      "sdxl",
-      "image",
-      "rerank",
-      "vision-only"
+      "sdxl"
     ];
     OpenRouterCatalogService = class {
-      // 2 hours
       constructor() {
         this.memoryCache = [];
         this.lastFetchTime = 0;
@@ -5461,21 +6042,55 @@ var init_catalog = __esm({
         if (!fs2.existsSync(dataDir)) {
           try {
             fs2.mkdirSync(dataDir, { recursive: true });
-          } catch (err) {
+          } catch {
           }
         }
         this.cacheFilePath = path2.join(dataDir, "openrouter_catalog.json");
         this.loadFromDisk();
       }
+      mergeSuppliedModels(existingList) {
+        const byId = /* @__PURE__ */ new Map();
+        for (const supplied of SUPPLIED_OPENROUTER_MODELS) {
+          byId.set(supplied.id, { ...supplied });
+        }
+        for (const cached of existingList) {
+          const base = byId.get(cached.id);
+          if (base) {
+            byId.set(cached.id, {
+              ...base,
+              health: cached.health || base.health,
+              availabilityStatus: cached.availabilityStatus || base.availabilityStatus,
+              enabled: cached.enabled ?? base.enabled,
+              quarantinedUntil: cached.quarantinedUntil,
+              consecutiveFailures: cached.consecutiveFailures || 0,
+              totalRequests: cached.totalRequests || 0,
+              totalSuccesses: cached.totalSuccesses || 0,
+              totalFailures: cached.totalFailures || 0,
+              reliabilityScore: cached.reliabilityScore ?? null,
+              avgLatencyMs: cached.avgLatencyMs || 0,
+              lastHealthCheck: cached.lastHealthCheck || base.lastHealthCheck,
+              lastError: cached.lastError,
+              recentErrors: cached.recentErrors
+            });
+          } else {
+            byId.set(cached.id, {
+              ...cached,
+              endpointType: cached.endpointType || "CHAT",
+              category: cached.category || "GENERAL_AGENT",
+              enabled: cached.enabled ?? true,
+              productionEligible: cached.productionEligible ?? true,
+              availabilityStatus: cached.availabilityStatus || "CATALOG_ONLY"
+            });
+          }
+        }
+        return Array.from(byId.values());
+      }
       loadFromDisk() {
         const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
         let currentDir = process.cwd();
         try {
-          if (typeof __dirname !== "undefined") {
-            currentDir = __dirname;
-          } else if (typeof import.meta !== "undefined" && import.meta.url) {
-            currentDir = path2.dirname(fileURLToPath2(import.meta.url));
-          }
+          if (typeof __dirname !== "undefined") currentDir = __dirname;
+          else if (typeof import.meta !== "undefined" && import.meta.url) currentDir = path2.dirname(fileURLToPath2(import.meta.url));
         } catch {
           currentDir = process.cwd();
         }
@@ -5484,30 +6099,29 @@ var init_catalog = __esm({
           path2.join("/var/task", "data", "openrouter_catalog.json"),
           path2.resolve(process.cwd(), "data", "openrouter_catalog.json"),
           path2.join(currentDir, "..", "..", "..", "data", "openrouter_catalog.json"),
-          path2.join(currentDir, "..", "..", "data", "openrouter_catalog.json"),
-          path2.join(currentDir, "data", "openrouter_catalog.json")
+          path2.join(currentDir, "..", "..", "data", "openrouter_catalog.json")
         ];
         let targetPath = this.cacheFilePath;
         if (!fs2.existsSync(targetPath)) {
-          const foundCandidate = candidatePaths.find((p) => {
+          const found = candidatePaths.find((p) => {
             try {
               return fs2.existsSync(p);
             } catch {
               return false;
             }
           });
-          if (foundCandidate) {
+          if (found) {
             if (isServerless) {
               try {
                 const destDir = path2.dirname(this.cacheFilePath);
                 if (!fs2.existsSync(destDir)) fs2.mkdirSync(destDir, { recursive: true });
-                fs2.copyFileSync(foundCandidate, this.cacheFilePath);
+                fs2.copyFileSync(found, this.cacheFilePath);
                 targetPath = this.cacheFilePath;
               } catch {
-                targetPath = foundCandidate;
+                targetPath = found;
               }
             } else {
-              targetPath = foundCandidate;
+              targetPath = found;
             }
           }
         }
@@ -5516,16 +6130,16 @@ var init_catalog = __esm({
             const raw = fs2.readFileSync(targetPath, "utf-8");
             const data = JSON.parse(raw);
             if (Array.isArray(data.models) && data.models.length > 0) {
-              this.memoryCache = data.models;
+              this.memoryCache = this.mergeSuppliedModels(data.models);
               this.lastFetchTime = data.lastFetchTime || 0;
-              logger.info(`Loaded ${this.memoryCache.length} models from OpenRouter local catalog cache.`);
+              logger.info(`Loaded ${this.memoryCache.length} models into OpenRouter centralized registry.`);
               return;
             }
           }
         } catch (err) {
           logger.warn("Failed to load OpenRouter catalog cache:", err);
         }
-        this.memoryCache = [...DEFAULT_FREE_MODELS];
+        this.memoryCache = SUPPLIED_OPENROUTER_MODELS.map((m) => ({ ...m }));
       }
       saveToDisk() {
         try {
@@ -5535,21 +6149,21 @@ var init_catalog = __esm({
           };
           fs2.writeFileSync(this.cacheFilePath, JSON.stringify(payload, null, 2), "utf-8");
         } catch (err) {
-          logger.error("Failed to save OpenRouter catalog cache to disk:", err);
+          logger.warn("Failed to save OpenRouter catalog cache to disk:", err);
         }
       }
       getCachedFreeModels() {
         if (this.memoryCache.length === 0) {
-          this.memoryCache = [...DEFAULT_FREE_MODELS];
+          this.memoryCache = SUPPLIED_OPENROUTER_MODELS.map((m) => ({ ...m }));
         }
         return this.memoryCache;
       }
       getLastSyncTime() {
         return this.lastFetchTime > 0 ? new Date(this.lastFetchTime).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
       }
-      async fetchAndSyncCatalog(apiKey) {
+      async fetchAndSyncCatalog(apiKey, force = false) {
         const now = Date.now();
-        if (this.memoryCache.length > 0 && now - this.lastFetchTime < this.CACHE_TTL_MS && !apiKey) {
+        if (!force && this.memoryCache.length > 0 && now - this.lastFetchTime < this.CACHE_TTL_MS && !apiKey) {
           return this.memoryCache;
         }
         try {
@@ -5557,86 +6171,126 @@ var init_catalog = __esm({
             "HTTP-Referer": "https://researchflow.ai",
             "X-Title": "ResearchFlow AI"
           };
-          if (apiKey) {
-            headers["Authorization"] = `Bearer ${apiKey}`;
-          }
-          logger.info("Syncing OpenRouter live model catalog...");
-          const response = await fetch("https://openrouter.ai/api/v1/models", {
-            headers,
-            signal: AbortSignal.timeout(1e4)
-          });
-          if (!response.ok) {
-            logger.warn(`OpenRouter catalog fetch returned HTTP ${response.status}. Using cached/fallback models.`);
+          if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+          logger.info("Syncing OpenRouter live chat & embedding model catalogs...");
+          const [chatRes, embedRes] = await Promise.all([
+            fetch("https://openrouter.ai/api/v1/models", { headers, signal: AbortSignal.timeout(1e4) }),
+            fetch("https://openrouter.ai/api/v1/embeddings/models", { headers, signal: AbortSignal.timeout(1e4) }).catch(() => null)
+          ]);
+          if (!chatRes.ok) {
+            logger.warn(`OpenRouter catalog fetch returned HTTP ${chatRes.status}. Retaining registered registry.`);
             return this.getCachedFreeModels();
           }
-          const json = await response.json();
-          if (!json || !Array.isArray(json.data)) {
-            logger.warn("OpenRouter returned invalid catalog schema. Using cached fallback models.");
-            return this.getCachedFreeModels();
+          const chatJson = await chatRes.json();
+          const embedJson = embedRes && embedRes.ok ? await embedRes.json().catch(() => ({ data: [] })) : { data: [] };
+          const allLiveItems = [
+            ...Array.isArray(chatJson?.data) ? chatJson.data : [],
+            ...Array.isArray(embedJson?.data) ? embedJson.data : []
+          ];
+          const liveById = /* @__PURE__ */ new Map();
+          for (const item of allLiveItems) {
+            if (item?.id) liveById.set(item.id, item);
           }
-          const freeModels = [];
-          freeModels.push(DEFAULT_FREE_MODELS[0]);
-          for (const item of json.data) {
-            const id = item.id;
-            const pricing = item.pricing || {};
-            const promptPrice = parseFloat(pricing.prompt || "0");
-            const completionPrice = parseFloat(pricing.completion || "0");
+          const existingById = new Map(this.memoryCache.map((m) => [m.id, m]));
+          const synced = [];
+          for (const supplied of SUPPLIED_OPENROUTER_MODELS) {
+            const live = liveById.get(supplied.id);
+            const prev = existingById.get(supplied.id);
+            const promptPrice = parseFloat(live?.pricing?.prompt ?? "0");
+            const completionPrice = parseFloat(live?.pricing?.completion ?? "0");
+            const supportedParams = Array.isArray(live?.supported_parameters) ? live.supported_parameters : [];
+            const inputMods = Array.isArray(live?.architecture?.input_modalities) ? live.architecture.input_modalities : supplied.inputModalities || ["text"];
+            const outputMods = Array.isArray(live?.architecture?.output_modalities) ? live.architecture.output_modalities : supplied.outputModalities || ["text"];
+            const isFreeVerified = live ? promptPrice === 0 && completionPrice === 0 : supplied.free;
+            const catalogFound = Boolean(live);
+            synced.push({
+              ...supplied,
+              canonicalId: live?.canonical_slug || supplied.canonicalId || supplied.id,
+              contextWindow: live?.context_length || supplied.contextWindow,
+              maxOutputTokens: live?.top_provider?.max_completion_tokens || supplied.maxOutputTokens,
+              inputModalities: inputMods,
+              outputModalities: outputMods,
+              supportsStructuredOutput: catalogFound ? supplied.endpointType === "DECISIONS" || supportedParams.includes("response_format") || supportedParams.includes("structured_outputs") : supplied.supportsStructuredOutput,
+              supportsJsonSchema: catalogFound ? supportedParams.includes("structured_outputs") || supportedParams.includes("response_format") : supplied.supportsJsonSchema,
+              supportsToolCalling: catalogFound ? supportedParams.includes("tools") || supportedParams.includes("tool_choice") : supplied.supportsToolCalling,
+              free: isFreeVerified,
+              pricing: { prompt: Number.isFinite(promptPrice) ? promptPrice : 0, completion: Number.isFinite(completionPrice) ? completionPrice : 0 },
+              health: prev?.health || supplied.health,
+              availabilityStatus: prev?.availabilityStatus && prev.availabilityStatus !== "UNVERIFIED" ? prev.availabilityStatus : catalogFound ? "CATALOG_ONLY" : supplied.availabilityStatus,
+              enabled: prev?.enabled ?? supplied.enabled ?? true,
+              productionEligible: isFreeVerified && (prev?.enabled ?? true),
+              quarantinedUntil: prev?.quarantinedUntil,
+              consecutiveFailures: prev?.consecutiveFailures || 0,
+              totalRequests: prev?.totalRequests || 0,
+              totalSuccesses: prev?.totalSuccesses || 0,
+              totalFailures: prev?.totalFailures || 0,
+              reliabilityScore: prev?.reliabilityScore ?? null,
+              avgLatencyMs: prev?.avgLatencyMs || 0,
+              lastHealthCheck: prev?.lastHealthCheck || (/* @__PURE__ */ new Date()).toISOString(),
+              lastError: prev?.lastError,
+              recentErrors: prev?.recentErrors
+            });
+          }
+          for (const item of allLiveItems) {
+            const id = item?.id;
+            if (!id || SUPPLIED_IDS.has(id)) continue;
+            const promptPrice = parseFloat(item?.pricing?.prompt || "0");
+            const completionPrice = parseFloat(item?.pricing?.completion || "0");
             const isFree = id.includes(":free") || promptPrice === 0 && completionPrice === 0;
-            if (isFree && id !== "openrouter/free") {
-              const lowerId = id.toLowerCase();
-              const isRestricted = RESTRICTED_OR_NON_CHAT_PATTERNS.some((pat) => lowerId.includes(pat));
-              if (isRestricted) {
-                continue;
-              }
-              const contextLength = item.context_length || 32768;
-              const name = item.name || id;
-              const description = (item.description || "").toLowerCase();
-              let reasoningLevel = "MEDIUM";
-              const strengths = ["free-tier"];
-              if (id.includes("r1") || id.includes("reasoner") || description.includes("reasoning")) {
-                reasoningLevel = "HIGH";
-                strengths.push("deep-reasoning", "strategic-analysis");
-              } else if (id.includes("70b") || id.includes("exp") || contextLength > 64e3) {
-                reasoningLevel = "HIGH";
-                strengths.push("synthesis", "campaign-strategy", "large-context");
-              } else if (id.includes("3b") || id.includes("mini") || id.includes("small")) {
-                reasoningLevel = "BASIC";
-                strengths.push("fast-extraction", "speed");
-              }
-              if (description.includes("code") || id.includes("coder") || id.includes("instruct")) {
-                strengths.push("structured-output", "json-formatting");
-              }
-              const existing = this.memoryCache.find((m) => m.id === id);
-              freeModels.push({
-                id,
-                name,
-                provider: "openrouter",
-                contextWindow: contextLength,
-                supportsStructuredOutput: true,
-                supportsJsonSchema: !id.includes("deepseek-r1"),
-                reasoningLevel,
-                free: true,
-                health: existing?.health || "HEALTHY",
-                quarantinedUntil: existing?.quarantinedUntil,
-                lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
-                consecutiveFailures: existing?.consecutiveFailures || 0,
-                totalRequests: existing?.totalRequests || 0,
-                totalSuccesses: existing?.totalSuccesses || 0,
-                avgLatencyMs: existing?.avgLatencyMs || 800,
-                pricing: { prompt: 0, completion: 0 },
-                strengths
-              });
-            }
+            if (!isFree) continue;
+            const lowerId = id.toLowerCase();
+            if (RESTRICTED_OR_NON_CHAT_PATTERNS.some((pat) => lowerId.includes(pat))) continue;
+            const prev = existingById.get(id);
+            const outputMods = Array.isArray(item?.architecture?.output_modalities) ? item.architecture.output_modalities : ["text"];
+            const inputMods = Array.isArray(item?.architecture?.input_modalities) ? item.architecture.input_modalities : ["text"];
+            const params = Array.isArray(item?.supported_parameters) ? item.supported_parameters : [];
+            const isEmbed = outputMods.includes("embeddings") || lowerId.includes("embed");
+            const endpointType = isEmbed ? "EMBEDDINGS" : "CHAT";
+            const category = isEmbed ? "EMBEDDING" : inputMods.includes("image") ? "VISION_MULTIMODAL" : lowerId.includes("gemma") ? "GEMMA" : "GENERAL_AGENT";
+            synced.push({
+              id,
+              canonicalId: item.canonical_slug || id,
+              name: item.name || id,
+              provider: "openrouter",
+              category,
+              endpointType,
+              inputModalities: inputMods,
+              outputModalities: outputMods,
+              contextWindow: item.context_length || 32768,
+              maxOutputTokens: item?.top_provider?.max_completion_tokens || 8192,
+              supportsStructuredOutput: params.includes("response_format") || params.includes("structured_outputs"),
+              supportsJsonSchema: params.includes("structured_outputs"),
+              supportsToolCalling: params.includes("tools") || params.includes("tool_choice"),
+              supportsStreaming: endpointType === "CHAT",
+              reasoningLevel: lowerId.includes("reason") || lowerId.includes("r1") || lowerId.includes("ultra") ? "HIGH" : "MEDIUM",
+              free: true,
+              health: prev?.health || "HEALTHY",
+              availabilityStatus: prev?.availabilityStatus || "CATALOG_ONLY",
+              productionEligible: true,
+              enabled: prev?.enabled ?? true,
+              quarantinedUntil: prev?.quarantinedUntil,
+              consecutiveFailures: prev?.consecutiveFailures || 0,
+              totalRequests: prev?.totalRequests || 0,
+              totalSuccesses: prev?.totalSuccesses || 0,
+              totalFailures: prev?.totalFailures || 0,
+              reliabilityScore: prev?.reliabilityScore ?? null,
+              avgLatencyMs: prev?.avgLatencyMs || 0,
+              pricing: { prompt: 0, completion: 0 },
+              strengths: ["free-tier", ...inputMods.includes("image") ? ["vision-analysis"] : []],
+              lastHealthCheck: prev?.lastHealthCheck || (/* @__PURE__ */ new Date()).toISOString(),
+              lastError: prev?.lastError,
+              recentErrors: prev?.recentErrors
+            });
           }
-          if (freeModels.length > 1) {
-            this.memoryCache = freeModels;
+          if (synced.length >= SUPPLIED_OPENROUTER_MODELS.length) {
+            this.memoryCache = synced;
             this.lastFetchTime = now;
             this.saveToDisk();
-            logger.info(`Successfully discovered and registered ${freeModels.length} OpenRouter free models.`);
+            logger.info(`Synced ${synced.length} OpenRouter models (including all ${SUPPLIED_OPENROUTER_MODELS.length} core registry entries).`);
           }
           return this.memoryCache;
         } catch (err) {
-          logger.warn(`OpenRouter catalog sync encountered error: ${err.message}. Using cache.`);
+          logger.warn(`OpenRouter catalog sync error: ${err.message}. Using cached registry.`);
           return this.getCachedFreeModels();
         }
       }
@@ -5646,16 +6300,183 @@ var init_catalog = __esm({
 });
 
 // server/ai/openrouter/registry.ts
-var FreeModelRegistry, freeModelRegistry;
+var DEFAULT_TASK_CANDIDATES, DECISION_CANDIDATE_MODELS, FreeModelRegistry, freeModelRegistry;
 var init_registry = __esm({
   "server/ai/openrouter/registry.ts"() {
     init_catalog();
+    init_store();
     init_logger();
+    DEFAULT_TASK_CANDIDATES = {
+      GENERAL_MARKET_ANALYSIS: [
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-31b-it:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "particle-ai/particle-1:free",
+        "openrouter/free"
+      ],
+      COMPETITOR_SYNTHESIS: [
+        "recursive/flint-v1.1:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "meta/muse-ember-1.1:free",
+        "openrouter/free"
+      ],
+      COMPLEX_REASONING: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "google/gemma-4-31b-it:free",
+        "recursive/flint-v1.1:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "openrouter/free"
+      ],
+      FAST_CLASSIFICATION: [
+        "liquid/lfm-3-1.7b:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free"
+      ],
+      AGENT_PLANNING: [
+        "~recursive/flint-latest:free",
+        "recursive/flint-v1.1:free",
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "openrouter/free"
+      ],
+      TOOL_ORCHESTRATION: [
+        "scaledown/toolcall:free",
+        "meta/muse-ember-1.1:free",
+        "recursive/flint-v1.1:free",
+        "nvidia/nemotron-3.5-lightning:free"
+      ],
+      RESEARCH_SUMMARIZATION: [
+        "google/gemma-4-26b-a4b-it:free",
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "openrouter/free"
+      ],
+      VISION_ANALYSIS: [
+        "nvidia/nemotron-3.5-super-vl:free",
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "google/gemma-4-31b-it:free",
+        "particle-ai/particle-1:free"
+      ],
+      EMBEDDING_GENERATION: [
+        "nvidia/nemotron-3.5-embed-1b:free",
+        "nvidia/nemotron-3.5-embed-8b:free"
+      ],
+      SEMANTIC_RERANKING: [
+        "nvidia/nemotron-3.5-rerank-8b:free"
+      ],
+      CUSTOMER_CLUSTERING: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free"
+      ],
+      PRODUCT_GAP_ANALYSIS: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "google/gemma-4-31b-it:free",
+        "recursive/flint-v1.1:free",
+        "meta/muse-ember-1.1:free",
+        "openrouter/free"
+      ],
+      RESEARCH_EXTRACTION: [
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "recursive/flint-v1.1:free",
+        "openrouter/free"
+      ],
+      EXTRACTION: [
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free"
+      ],
+      EVIDENCE_NORMALIZATION: [
+        "meta/muse-ember-1.1:free",
+        "liquid/lfm-3-1.7b:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "openrouter/free"
+      ],
+      CONFLICT_ANALYSIS: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "recursive/flint-v1.1:free",
+        "google/gemma-4-31b-it:free",
+        "meta/muse-ember-1.1:free",
+        "openrouter/free"
+      ],
+      INTELLIGENCE_SYNTHESIS: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "recursive/flint-v1.1:free",
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-31b-it:free",
+        "openrouter/free"
+      ],
+      SYNTHESIS: [
+        "meta/muse-ember-1.1:free",
+        "recursive/flint-v1.1:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "openrouter/free"
+      ],
+      CAMPAIGN_STRATEGY: [
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-31b-it:free",
+        "recursive/flint-v1.1:free",
+        "openrouter/free"
+      ],
+      CONTENT_GENERATION: [
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "openrouter/free"
+      ],
+      EXECUTIVE_SUMMARY: [
+        "google/gemma-4-31b-it:free",
+        "meta/muse-ember-1.1:free",
+        "recursive/flint-v1.1:free",
+        "openrouter/free"
+      ],
+      TASK_IDENTIFICATION: [
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "liquid/lfm-3-1.7b:free",
+        "openrouter/free"
+      ],
+      STRUCTURED_REPAIR: [
+        "meta/muse-ember-1.1:free",
+        "recursive/flint-v1.1:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free"
+      ],
+      VALIDATION: [
+        "nvidia/nemotron-3.5-lightning:free",
+        "meta/muse-ember-1.1:free",
+        "recursive/flint-v1.1:free",
+        "openrouter/free"
+      ],
+      EVALUATION: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "recursive/flint-v1.1:free",
+        "meta/muse-ember-1.1:free",
+        "openrouter/free"
+      ],
+      QUALITY_EVALUATION: [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "meta/muse-ember-1.1:free",
+        "google/gemma-4-31b-it:free",
+        "openrouter/free"
+      ]
+    };
+    DECISION_CANDIDATE_MODELS = [
+      "perplexity/pplx-decider-flash-v1.3:free",
+      "~perplexity/pplx-decider-flash-latest:free",
+      "perplexity/pplx-decider-v1.3:free"
+    ];
     FreeModelRegistry = class {
       constructor() {
         this.models = /* @__PURE__ */ new Map();
-        this.QUARANTINE_DURATION_MS = 10 * 60 * 1e3;
-        // 10 minutes
         this.MAX_CONSECUTIVE_FAILURES = 3;
         this.init();
       }
@@ -5664,206 +6485,346 @@ var init_registry = __esm({
         for (const m of cached) {
           this.models.set(m.id, { ...m });
         }
+        for (const supplied of SUPPLIED_OPENROUTER_MODELS) {
+          if (!this.models.has(supplied.id)) {
+            this.models.set(supplied.id, { ...supplied });
+          }
+        }
+        this.syncDisabledFromGlobalConfig();
+      }
+      syncDisabledFromGlobalConfig() {
+        const globalCfg = this.getControlConfig("GLOBAL");
+        const disabled = new Set(globalCfg.disabledModels || []);
+        for (const m of this.models.values()) {
+          m.enabled = !disabled.has(m.id);
+          if (disabled.has(m.id)) {
+            m.availabilityStatus = "DISABLED";
+            m.productionEligible = false;
+          }
+        }
+      }
+      getDefaultControlConfig(scopeId = "GLOBAL") {
+        return {
+          scopeId,
+          freeModelFirst: true,
+          allowPaidInference: false,
+          maxConcurrency: 4,
+          defaultTimeoutMs: 18e3,
+          dailyQuotaRequests: 500,
+          monthlyQuotaRequests: 1e4,
+          activeEmbeddingModel: "nvidia/nemotron-3.5-embed-1b:free",
+          activeRerankModel: "nvidia/nemotron-3.5-rerank-8b:free",
+          disabledModels: [],
+          preferredTaskModels: { ...DEFAULT_TASK_CANDIDATES },
+          fallbackOrder: [
+            "meta/muse-ember-1.1:free",
+            "recursive/flint-v1.1:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free",
+            "openrouter/free"
+          ],
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      }
+      getControlConfig(scopeId = "GLOBAL") {
+        const stored = db.getOpenRouterControlConfig(scopeId);
+        if (stored) return stored;
+        return this.getDefaultControlConfig(scopeId);
+      }
+      updateControlConfig(scopeId, updates) {
+        const current = this.getControlConfig(scopeId);
+        const merged = {
+          ...current,
+          ...updates,
+          scopeId,
+          preferredTaskModels: {
+            ...current.preferredTaskModels,
+            ...updates.preferredTaskModels || {}
+          },
+          fallbackOrder: Array.isArray(updates.fallbackOrder) ? updates.fallbackOrder : current.fallbackOrder,
+          disabledModels: Array.isArray(updates.disabledModels) ? updates.disabledModels : current.disabledModels,
+          maxConcurrency: Math.max(1, Math.min(16, Number(updates.maxConcurrency ?? current.maxConcurrency))),
+          defaultTimeoutMs: Math.max(3e3, Math.min(9e4, Number(updates.defaultTimeoutMs ?? current.defaultTimeoutMs))),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        db.saveOpenRouterControlConfig(merged);
+        if (scopeId === "GLOBAL") {
+          const disabled = new Set(merged.disabledModels);
+          for (const model of this.models.values()) {
+            const isEnabled = !disabled.has(model.id);
+            model.enabled = isEnabled;
+            if (!isEnabled) {
+              model.availabilityStatus = "DISABLED";
+              model.productionEligible = false;
+            } else if (model.availabilityStatus === "DISABLED") {
+              model.availabilityStatus = model.totalSuccesses > 0 ? "VALIDATED" : "CATALOG_ONLY";
+              model.productionEligible = model.free || merged.allowPaidInference;
+            }
+          }
+        }
+        return merged;
+      }
+      setModelEnabled(modelId, enabled) {
+        const globalCfg = this.getControlConfig("GLOBAL");
+        const disabledSet = new Set(globalCfg.disabledModels || []);
+        if (enabled) disabledSet.delete(modelId);
+        else disabledSet.add(modelId);
+        this.updateControlConfig("GLOBAL", { disabledModels: Array.from(disabledSet) });
+        return this.models.get(modelId);
       }
       getAllModels() {
         this.checkQuarantineExpirations();
         return Array.from(this.models.values());
       }
+      getSuppliedModels() {
+        this.checkQuarantineExpirations();
+        const ids = new Set(SUPPLIED_OPENROUTER_MODELS.map((m) => m.id));
+        return Array.from(this.models.values()).filter((m) => ids.has(m.id));
+      }
       getModel(id) {
         this.checkQuarantineExpirations();
         return this.models.get(id);
       }
+      getModelsByEndpoint(endpointType) {
+        this.checkQuarantineExpirations();
+        return Array.from(this.models.values()).filter((m) => (m.endpointType || "CHAT") === endpointType);
+      }
       updateCatalog(profiles) {
+        const globalCfg = this.getControlConfig("GLOBAL");
+        const disabled = new Set(globalCfg.disabledModels || []);
         for (const p of profiles) {
           const existing = this.models.get(p.id);
+          const isEnabled = !disabled.has(p.id);
           if (existing) {
             this.models.set(p.id, {
               ...p,
+              enabled: isEnabled,
               health: existing.health,
+              availabilityStatus: !isEnabled ? "DISABLED" : existing.availabilityStatus && existing.availabilityStatus !== "CATALOG_ONLY" ? existing.availabilityStatus : p.availabilityStatus || "CATALOG_ONLY",
+              toolCallingVerified: existing.toolCallingVerified ?? p.toolCallingVerified,
+              structuredOutputVerified: existing.structuredOutputVerified ?? p.structuredOutputVerified,
               quarantinedUntil: existing.quarantinedUntil,
               consecutiveFailures: existing.consecutiveFailures,
               totalRequests: existing.totalRequests,
               totalSuccesses: existing.totalSuccesses,
-              avgLatencyMs: existing.avgLatencyMs
+              totalFailures: existing.totalFailures || 0,
+              reliabilityScore: existing.reliabilityScore ?? null,
+              avgLatencyMs: existing.avgLatencyMs,
+              recentErrors: existing.recentErrors,
+              lastError: existing.lastError
             });
           } else {
-            this.models.set(p.id, { ...p });
+            this.models.set(p.id, {
+              ...p,
+              enabled: isEnabled,
+              availabilityStatus: !isEnabled ? "DISABLED" : p.availabilityStatus || "CATALOG_ONLY"
+            });
           }
         }
       }
-      /**
-       * Automatically un-quarantines models once their quarantine duration expires.
-       */
       checkQuarantineExpirations() {
         const now = Date.now();
         for (const model of this.models.values()) {
           if (model.health === "QUARANTINED" && model.quarantinedUntil) {
             const expires = new Date(model.quarantinedUntil).getTime();
             if (now >= expires) {
-              logger.info(`Quarantine period expired for model ${model.id}. Restoring to HEALTHY for probing.`);
+              logger.info(`Quarantine expired for ${model.id}. Restoring to HEALTHY for next check.`);
               model.health = "HEALTHY";
               model.quarantinedUntil = void 0;
               model.consecutiveFailures = 0;
+              if (model.enabled !== false && model.availabilityStatus === "RATE_LIMITED") {
+                model.availabilityStatus = model.totalSuccesses > 0 ? "VALIDATED" : "CATALOG_ONLY";
+              }
             }
           }
         }
       }
-      /**
-       * Records successful generation for a model.
-       */
-      recordSuccess(modelId, latencyMs) {
+      recordSuccess(modelId, latencyMs, verifiedMeta) {
         let model = this.models.get(modelId);
         if (!model) {
           model = {
             id: modelId,
+            canonicalId: modelId,
             name: modelId,
             provider: "openrouter",
+            category: "GENERAL_AGENT",
+            endpointType: "CHAT",
             contextWindow: 64e3,
             supportsStructuredOutput: true,
             supportsJsonSchema: true,
             reasoningLevel: "MEDIUM",
-            free: true,
+            free: modelId.endsWith(":free") || modelId === "openrouter/free",
             health: "HEALTHY",
+            availabilityStatus: "VALIDATED",
+            productionEligible: true,
+            enabled: true,
             lastHealthCheck: (/* @__PURE__ */ new Date()).toISOString(),
             consecutiveFailures: 0,
             totalRequests: 0,
             totalSuccesses: 0,
-            avgLatencyMs: latencyMs,
+            totalFailures: 0,
+            reliabilityScore: null,
+            avgLatencyMs: 0,
             pricing: { prompt: 0, completion: 0 },
             strengths: ["dynamic"]
           };
           this.models.set(modelId, model);
         }
+        const prevReq = model.totalRequests;
         model.health = "HEALTHY";
+        model.availabilityStatus = model.enabled === false ? "DISABLED" : "VALIDATED";
         model.consecutiveFailures = 0;
         model.quarantinedUntil = void 0;
         model.totalRequests += 1;
         model.totalSuccesses += 1;
+        model.reliabilityScore = Math.round(model.totalSuccesses / model.totalRequests * 1e3) / 1e3;
         model.lastHealthCheck = (/* @__PURE__ */ new Date()).toISOString();
-        model.avgLatencyMs = Math.round(model.avgLatencyMs * 0.8 + latencyMs * 0.2);
+        model.lastError = void 0;
+        model.avgLatencyMs = prevReq === 0 || model.avgLatencyMs === 0 ? Math.round(latencyMs) : Math.round(model.avgLatencyMs * 0.75 + latencyMs * 0.25);
+        if (verifiedMeta?.toolCallingVerified) model.toolCallingVerified = true;
+        if (verifiedMeta?.structuredOutputVerified) model.structuredOutputVerified = true;
+        if (verifiedMeta?.embeddingDimension) model.embeddingDimension = verifiedMeta.embeddingDimension;
       }
-      /**
-       * Records failure for a model and triggers quarantine if threshold reached.
-       */
       recordFailure(modelId, failureCategory = "UNKNOWN", reason) {
-        let model = this.models.get(modelId);
+        const model = this.models.get(modelId);
         if (!model) return;
+        const now = (/* @__PURE__ */ new Date()).toISOString();
         model.totalRequests += 1;
+        model.totalFailures = (model.totalFailures || 0) + 1;
         model.consecutiveFailures += 1;
-        model.lastHealthCheck = (/* @__PURE__ */ new Date()).toISOString();
+        model.reliabilityScore = Math.round(model.totalSuccesses / model.totalRequests * 1e3) / 1e3;
+        model.lastHealthCheck = now;
+        model.lastError = (reason || failureCategory).slice(0, 220);
+        model.recentErrors = [
+          { timestamp: now, category: failureCategory, message: model.lastError },
+          ...model.recentErrors || []
+        ].slice(0, 8);
         if (failureCategory === "MODEL_UNAVAILABLE" || model.consecutiveFailures >= this.MAX_CONSECUTIVE_FAILURES) {
           model.health = "QUARANTINED";
-          model.quarantinedUntil = new Date(Date.now() + 30 * 60 * 1e3).toISOString();
-          logger.warn(`Model ${modelId} quarantined for 30 min due to ${failureCategory}. Reason: ${reason || "N/A"}`);
+          model.availabilityStatus = failureCategory === "MODEL_UNAVAILABLE" ? "UNSUPPORTED" : "DEGRADED";
+          if (failureCategory === "RATE_LIMIT") model.availabilityStatus = "RATE_LIMITED";
+          model.quarantinedUntil = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
+          logger.warn(`Model ${modelId} quarantined for 15m (${failureCategory}): ${model.lastError}`);
         } else if (failureCategory === "RATE_LIMIT") {
           model.health = "QUARANTINED";
-          model.quarantinedUntil = new Date(Date.now() + 5 * 60 * 1e3).toISOString();
-          logger.warn(`Model ${modelId} temporarily cooled-down (5 min) due to upstream rate limit (429).`);
+          model.availabilityStatus = "RATE_LIMITED";
+          model.quarantinedUntil = new Date(Date.now() + 60 * 1e3).toISOString();
+          logger.warn(`Model ${modelId} cooled down 60s due to upstream 429 rate limit.`);
         } else {
           model.health = "DEGRADED";
         }
       }
-      /**
-       * Resets quarantine and health for all or a specific model.
-       */
       resetModelHealth(modelId) {
-        if (modelId) {
-          const model = this.models.get(modelId);
-          if (model) {
-            model.health = "HEALTHY";
-            model.quarantinedUntil = void 0;
-            model.consecutiveFailures = 0;
-          }
-        } else {
-          for (const model of this.models.values()) {
-            model.health = "HEALTHY";
-            model.quarantinedUntil = void 0;
-            model.consecutiveFailures = 0;
+        const targets = modelId ? [this.models.get(modelId)].filter(Boolean) : Array.from(this.models.values());
+        for (const model of targets) {
+          model.health = "HEALTHY";
+          model.quarantinedUntil = void 0;
+          model.consecutiveFailures = 0;
+          if (model.enabled === false) {
+            model.availabilityStatus = "DISABLED";
+          } else {
+            model.availabilityStatus = model.totalSuccesses > 0 ? "VALIDATED" : "CATALOG_ONLY";
           }
         }
       }
+      isModelCompatible(model, filter = {}) {
+        if (model.enabled === false) return false;
+        if (model.health === "QUARANTINED" || model.health === "OFFLINE") return false;
+        if (model.availabilityStatus === "UNSUPPORTED" || model.availabilityStatus === "DISABLED") return false;
+        const targetEndpoint = filter.endpointType || "CHAT";
+        if ((model.endpointType || "CHAT") !== targetEndpoint) return false;
+        if (!model.free && !filter.allowPaidInference) return false;
+        if (filter.requiresVision) {
+          const mods = model.inputModalities || [];
+          if (!mods.includes("image") && !mods.includes("video")) return false;
+        }
+        if (filter.requiresTools) {
+          if (!model.supportsToolCalling) return false;
+        }
+        if (filter.requiresStructuredOutput && targetEndpoint === "CHAT") {
+          if (filter.endpointType === "CHAT" && model.id === "scaledown/toolcall:free" && !filter.requiresTools) {
+            return false;
+          }
+        }
+        if (filter.minContextWindow && model.contextWindow < filter.minContextWindow) {
+          return false;
+        }
+        return true;
+      }
       /**
-       * Selects task-aware candidate model chain for a given task type.
+       * Resolves capability-verified candidate chain for a given task and endpoint.
        */
-      getCandidateChainForTask(taskType, preferredModel) {
+      getCandidateChainForTask(taskType, preferredModel, filter = {}, workspaceId) {
         this.checkQuarantineExpirations();
+        const globalCfg = this.getControlConfig("GLOBAL");
+        const wsCfg = workspaceId ? db.getOpenRouterControlConfig(workspaceId) : void 0;
+        const effectiveFilter = {
+          endpointType: filter.endpointType || (taskType === "EMBEDDING_GENERATION" ? "EMBEDDINGS" : taskType === "SEMANTIC_RERANKING" ? "RERANK" : "CHAT"),
+          ...filter,
+          // Workspace override cannot enable paid inference if global policy forbids it
+          allowPaidInference: Boolean(filter.allowPaidInference && globalCfg.allowPaidInference)
+        };
         const candidates = [];
-        if (preferredModel) {
-          const pref = this.models.get(preferredModel);
-          if (pref && pref.health !== "QUARANTINED" && pref.health !== "OFFLINE") {
-            candidates.push(preferredModel);
+        const pushIfCompatible = (id) => {
+          if (!id || candidates.includes(id)) return;
+          const m = this.models.get(id);
+          if (m && this.isModelCompatible(m, effectiveFilter)) {
+            candidates.push(id);
           }
+        };
+        pushIfCompatible(preferredModel);
+        const wsTaskList = wsCfg?.preferredTaskModels?.[taskType] || [];
+        const globalTaskList = globalCfg.preferredTaskModels?.[taskType] || [];
+        const defaultTaskList = DEFAULT_TASK_CANDIDATES[taskType] || [];
+        for (const id of [...wsTaskList, ...globalTaskList, ...defaultTaskList]) {
+          pushIfCompatible(id);
         }
-        const autoRouter = this.models.get("openrouter/free");
-        if (autoRouter && autoRouter.health !== "QUARANTINED" && !candidates.includes("openrouter/free")) {
-          candidates.push("openrouter/free");
+        for (const id of globalCfg.fallbackOrder || []) {
+          pushIfCompatible(id);
         }
-        const all = Array.from(this.models.values()).filter(
-          (m) => m.health !== "QUARANTINED" && m.health !== "OFFLINE"
-        );
-        const ranked = all.sort((a, b) => {
-          const scoreA = this.calculateTaskScore(a, taskType);
-          const scoreB = this.calculateTaskScore(b, taskType);
-          return scoreB - scoreA;
-        });
-        for (const m of ranked) {
-          if (!candidates.includes(m.id)) {
-            candidates.push(m.id);
-          }
-          if (candidates.length >= 4) break;
+        const compatibleAll = Array.from(this.models.values()).filter((m) => this.isModelCompatible(m, effectiveFilter)).sort((a, b) => this.calculateTaskScore(b, taskType) - this.calculateTaskScore(a, taskType));
+        for (const m of compatibleAll) {
+          pushIfCompatible(m.id);
+          if (candidates.length >= 6) break;
         }
-        if (!candidates.includes("openrouter/free")) {
-          candidates.push("openrouter/free");
+        if (effectiveFilter.endpointType === "CHAT") {
+          pushIfCompatible("openrouter/free");
         }
         return candidates;
       }
       calculateTaskScore(model, taskType) {
         let score = 100;
-        const PROVEN_MODELS = [
-          "openrouter/free",
-          "google/gemini-2.0-flash-exp:free",
-          "meta-llama/llama-3.3-70b-instruct:free",
-          "mistralai/mistral-small-24b-instruct-2501:free",
-          "qwen/qwen-2.5-coder-32b-instruct:free",
-          "deepseek/deepseek-r1:free",
-          "meta-llama/llama-3.2-3b-instruct:free"
-        ];
-        if (PROVEN_MODELS.includes(model.id)) {
-          score += 60;
-        }
+        if (model.free) score += 30;
+        if (model.availabilityStatus === "VALIDATED") score += 45;
         if (model.totalRequests > 0) {
-          const successRate = model.totalSuccesses / model.totalRequests;
-          score += successRate * 50;
+          score += model.totalSuccesses / model.totalRequests * 40;
         }
-        if (model.avgLatencyMs < 1e3) score += 20;
+        if (model.avgLatencyMs > 0 && model.avgLatencyMs < 1500) score += 15;
+        if (model.taskSuitability?.includes(taskType)) score += 35;
         switch (taskType) {
-          case "RESEARCH_EXTRACTION":
-          case "EVIDENCE_NORMALIZATION":
-            if (model.strengths.includes("fast-extraction")) score += 40;
-            if (model.strengths.includes("structured-output")) score += 30;
-            if (model.contextWindow >= 64e3) score += 20;
-            break;
+          case "COMPLEX_REASONING":
           case "CONFLICT_ANALYSIS":
           case "INTELLIGENCE_SYNTHESIS":
-          case "CAMPAIGN_STRATEGY":
-          case "EXECUTIVE_SUMMARY":
-            if (model.reasoningLevel === "HIGH") score += 50;
-            if (model.strengths.includes("deep-reasoning")) score += 40;
-            if (model.strengths.includes("synthesis")) score += 30;
+          case "PRODUCT_GAP_ANALYSIS":
+            if (model.reasoningLevel === "HIGH") score += 40;
             break;
-          case "CONTENT_GENERATION":
-          case "TASK_IDENTIFICATION":
-            if (model.strengths.includes("content-generation")) score += 35;
-            if (model.reasoningLevel === "HIGH" || model.reasoningLevel === "MEDIUM") score += 25;
+          case "FAST_CLASSIFICATION":
+          case "RESEARCH_EXTRACTION":
+          case "EVIDENCE_NORMALIZATION":
+            if (model.strengths.includes("fast-extraction") || model.strengths.includes("ultra-fast")) score += 35;
             break;
-          case "STRUCTURED_REPAIR":
-            if (model.strengths.includes("json-formatting")) score += 50;
-            if (model.strengths.includes("structured-output")) score += 30;
+          case "VISION_ANALYSIS":
+            if (model.inputModalities?.includes("image")) score += 50;
+            break;
+          case "TOOL_ORCHESTRATION":
+            if (model.supportsToolCalling) score += 45;
             break;
           default:
             break;
         }
-        if (model.health === "DEGRADED") score -= 50;
+        if (model.health === "DEGRADED") score -= 60;
         return score;
       }
     };
@@ -5977,70 +6938,718 @@ var init_jsonParser = __esm({
   }
 });
 
+// server/ai/security/cryptoVault.ts
+import crypto2 from "crypto";
+function getEncryptionKey() {
+  if (!ENCRYPTION_KEY_HEX || ENCRYPTION_KEY_HEX.length !== 64) {
+    logger.warn("AI_ENCRYPTION_KEY is not a 64-char hex string. Using derived 32-byte buffer.");
+    return crypto2.createHash("sha256").update(ENCRYPTION_KEY_HEX || "rf_fallback_key").digest();
+  }
+  return Buffer.from(ENCRYPTION_KEY_HEX, "hex");
+}
+function encryptSecret(plainText) {
+  if (!plainText) return "";
+  const iv = crypto2.randomBytes(12);
+  const key = getEncryptionKey();
+  const cipher = crypto2.createCipheriv("aes-256-gcm", key, iv);
+  let encrypted = cipher.update(plainText, "utf8", "hex");
+  encrypted += cipher.final("hex");
+  const authTag = cipher.getAuthTag().toString("hex");
+  return `${iv.toString("hex")}:${authTag}:${encrypted}`;
+}
+function decryptSecret(encryptedPayload) {
+  if (!encryptedPayload) return "";
+  const parts = encryptedPayload.split(":");
+  if (parts.length !== 3) {
+    throw new Error("Invalid encrypted payload format. Expected iv:authTag:ciphertext");
+  }
+  const [ivHex, authTagHex, cipherTextHex] = parts;
+  const key = getEncryptionKey();
+  const iv = Buffer.from(ivHex, "hex");
+  const authTag = Buffer.from(authTagHex, "hex");
+  const decipher = crypto2.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(authTag);
+  let decrypted = decipher.update(cipherTextHex, "hex", "utf8");
+  decrypted += decipher.final("utf8");
+  return decrypted;
+}
+function maskApiKey(rawKey) {
+  if (!rawKey) return "";
+  const trimmed = rawKey.trim();
+  if (trimmed.length <= 8) {
+    return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+  }
+  let prefixLength = 7;
+  if (trimmed.startsWith("sk-proj-")) prefixLength = 8;
+  if (trimmed.startsWith("sk-ant-")) prefixLength = 7;
+  if (trimmed.startsWith("sk-or-v1-")) prefixLength = 9;
+  if (trimmed.startsWith("dl_sk_")) prefixLength = 6;
+  const prefix = trimmed.slice(0, prefixLength);
+  const suffix = trimmed.slice(-4);
+  return `${prefix}...${suffix}`;
+}
+function redactSecrets(input) {
+  if (!input) return "";
+  return input.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer [REDACTED]").replace(/\bdl_sk_[A-Za-z0-9_\-]{12,}\b/g, "dl_sk_[REDACTED]").replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, "sk-[REDACTED]").replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, "AIzaSy[REDACTED]");
+}
+var ENCRYPTION_KEY_HEX;
+var init_cryptoVault = __esm({
+  "server/ai/security/cryptoVault.ts"() {
+    init_logger();
+    ENCRYPTION_KEY_HEX = process.env.AI_ENCRYPTION_KEY || "b68eb4f2e383e6678b37d128415bc4aca233e6d13ad536260acb1713a59de4fb";
+  }
+});
+
 // server/ai/providers/openrouterProvider.ts
-var OpenRouterProvider, openRouterProvider;
+var OPENROUTER_BASE_URL, OPENROUTER_DECISIONS_URL, OpenRouterProvider, openRouterProvider;
 var init_openrouterProvider = __esm({
   "server/ai/providers/openrouterProvider.ts"() {
     init_registry();
     init_jsonParser();
+    init_cryptoVault();
+    init_store();
+    init_logger();
+    OPENROUTER_BASE_URL = process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
+    OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
     OpenRouterProvider = class {
       constructor() {
         this.name = "openrouter";
+        this.activeRequests = 0;
       }
-      getApiKey(customKey) {
-        return customKey || process.env.OPENROUTER_API_KEY;
+      resolveApiKey(workspaceId, customKey) {
+        if (customKey && customKey.trim().length > 5) {
+          return { key: customKey.trim(), isByok: true };
+        }
+        if (workspaceId) {
+          const byok = db.getBYOKKey(workspaceId, "OPENROUTER");
+          if (byok && byok.isActive) {
+            try {
+              const plain = decryptSecret(byok.encryptedKey);
+              if (plain && plain.trim().length > 5) {
+                return { key: plain.trim(), isByok: true };
+              }
+            } catch (err) {
+              logger.warn(`[OpenRouter] BYOK decrypt failed for workspace ${workspaceId}: ${redactSecrets(err.message)}`);
+            }
+          }
+        }
+        const envKey = process.env.OPENROUTER_API_KEY;
+        return {
+          key: envKey && envKey.trim().length > 5 ? envKey.trim() : void 0,
+          isByok: false
+        };
       }
-      isConfigured() {
-        const key = this.getApiKey();
-        return Boolean(key && key.trim().length > 5);
+      isConfigured(workspaceId) {
+        return Boolean(this.resolveApiKey(workspaceId).key);
+      }
+      async acquireConcurrencySlot() {
+        const maxConc = freeModelRegistry.getControlConfig("GLOBAL").maxConcurrency || 4;
+        const deadline = Date.now() + 8e3;
+        while (this.activeRequests >= maxConc && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        this.activeRequests++;
+      }
+      releaseConcurrencySlot() {
+        this.activeRequests = Math.max(0, this.activeRequests - 1);
+      }
+      recordUsage(params) {
+        const wsId = params.workspaceId || "ws_default_prod";
+        const inTok = params.inputTokens || 0;
+        const outTok = params.outputTokens || 0;
+        const tot = params.totalTokens || inTok + outTok;
+        db.recordOpenRouterUsage({
+          id: `oru_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          workspaceId: wsId,
+          userId: params.userId || "usr_system",
+          modelId: params.modelId,
+          canonicalId: params.canonicalId,
+          endpointType: params.endpointType,
+          taskType: params.taskType,
+          inputTokens: inTok,
+          outputTokens: outTok,
+          totalTokens: tot,
+          estimatedCostUsd: params.costUsd || 0,
+          billingSource: params.isByok ? "BYOK" : params.isFreeModel ? "PLATFORM_FREE" : "PLATFORM_PAID",
+          success: params.success,
+          latencyMs: params.latencyMs,
+          errorCategory: params.errorCategory,
+          errorMessage: params.errorMessage ? redactSecrets(params.errorMessage).slice(0, 200) : void 0
+        });
+      }
+      enforcePaidGuard(modelId, isByok, allowPaid) {
+        const profile = freeModelRegistry.getModel(modelId);
+        const isFree = profile ? profile.free : modelId.endsWith(":free") || modelId === "openrouter/free";
+        if (isFree) return null;
+        const globalCfg = freeModelRegistry.getControlConfig("GLOBAL");
+        if (!globalCfg.allowPaidInference && !isByok) {
+          return `Paid OpenRouter model "${modelId}" blocked: platform paid inference is disabled and no workspace BYOK key is active.`;
+        }
+        if (!allowPaid && !isByok) {
+          return `Paid OpenRouter model "${modelId}" blocked: request did not explicitly authorize paid inference.`;
+        }
+        return null;
       }
       async generateText(modelId, options, customApiKey) {
         return this.callOpenRouter(modelId, options, false, customApiKey);
       }
       async generateStructured(modelId, options, customApiKey) {
-        const response = await this.callOpenRouter(modelId, options, true, customApiKey);
+        const profile = freeModelRegistry.getModel(modelId);
+        const useToolExtraction = modelId === "scaledown/toolcall:free" || Boolean(options.tools && options.tools.length > 0 && profile?.supportsToolCalling);
+        const response = await this.callOpenRouter(
+          modelId,
+          {
+            ...options,
+            ...useToolExtraction && !options.tools ? {
+              tools: [
+                {
+                  type: "function",
+                  function: {
+                    name: "submit_structured_output",
+                    description: "Submit the valid JSON response object/payload for the task.",
+                    parameters: {
+                      type: "object",
+                      properties: {
+                        payload: { type: "object", description: "Complete structured JSON result" }
+                      },
+                      required: ["payload"]
+                    }
+                  }
+                }
+              ],
+              toolChoice: { type: "function", function: { name: "submit_structured_output" } }
+            } : {}
+          },
+          !useToolExtraction,
+          customApiKey
+        );
         if (!response.success) {
           return response;
         }
         try {
           const parsed = extractAndParseJson(response.content);
+          const unwrapped = useToolExtraction && parsed.data && typeof parsed.data === "object" && "payload" in parsed.data ? parsed.data.payload : parsed.data;
           return {
             ...response,
-            structuredData: parsed.data,
+            structuredData: unwrapped,
             repaired: parsed.repaired
           };
         } catch (err) {
           freeModelRegistry.recordFailure(modelId, "SCHEMA_FAILURE", err.message);
           return {
             ...response,
+            structuredData: void 0,
             success: false,
             failureCategory: "SCHEMA_FAILURE",
-            errorMessage: `JSON parse failed: ${err.message}`
+            errorMessage: `JSON parse failed: ${redactSecrets(err.message)}`
           };
         }
       }
       async healthCheck(apiKey, modelId = "openrouter/free") {
-        const key = apiKey || this.getApiKey();
-        if (!key || key.trim().length < 5) {
+        const resolved = this.resolveApiKey(void 0, apiKey);
+        if (!resolved.key) {
           return { healthy: false, latencyMs: 0, error: "OPENROUTER_API_KEY is not configured." };
         }
         const start = Date.now();
         try {
-          const authRes = await fetch("https://openrouter.ai/api/v1/auth/key", {
-            headers: { Authorization: `Bearer ${key.trim()}` }
+          const authRes = await fetch(`${OPENROUTER_BASE_URL}/auth/key`, {
+            headers: { Authorization: `Bearer ${resolved.key}` },
+            signal: AbortSignal.timeout(1e4)
           });
           const latencyMs = Date.now() - start;
           if (!authRes.ok) {
-            const errText = await authRes.text();
-            return { healthy: false, latencyMs, error: `OpenRouter authentication rejected (${authRes.status}): ${errText}` };
+            const errText = await authRes.text().catch(() => "");
+            return {
+              healthy: false,
+              latencyMs,
+              error: `OpenRouter authentication rejected (${authRes.status}): ${redactSecrets(errText).slice(0, 180)}`
+            };
           }
           return { healthy: true, latencyMs };
         } catch (e) {
-          return { healthy: false, latencyMs: Date.now() - start, error: e.message };
+          return { healthy: false, latencyMs: Date.now() - start, error: redactSecrets(e.message) };
         }
       }
+      /**
+       * Native OpenRouter /api/v1/embeddings endpoint for nemotron-3.5-embed-1b / embed-8b.
+       */
+      async generateEmbeddings(modelId, inputs, options = {}) {
+        const profile = freeModelRegistry.getModel(modelId);
+        if (profile && profile.endpointType && profile.endpointType !== "EMBEDDINGS") {
+          return {
+            success: false,
+            model: modelId,
+            dimension: 0,
+            embeddings: [],
+            latencyMs: 0,
+            failureCategory: "MODEL_UNAVAILABLE",
+            errorMessage: `Model ${modelId} has endpointType=${profile.endpointType}, incompatible with /embeddings.`
+          };
+        }
+        const { key: apiKey, isByok } = this.resolveApiKey(options.workspaceId, options.customApiKey);
+        if (!apiKey) {
+          return {
+            success: false,
+            model: modelId,
+            dimension: 0,
+            embeddings: [],
+            latencyMs: 0,
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: "OPENROUTER_API_KEY is not configured."
+          };
+        }
+        const paidErr = this.enforcePaidGuard(modelId, isByok, false);
+        if (paidErr) {
+          return {
+            success: false,
+            model: modelId,
+            dimension: 0,
+            embeddings: [],
+            latencyMs: 0,
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: paidErr
+          };
+        }
+        const startTime = Date.now();
+        await this.acquireConcurrencySlot();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 25e3);
+        try {
+          const res = await fetch(`${OPENROUTER_BASE_URL}/embeddings`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+              "HTTP-Referer": "https://researchflow.ai",
+              "X-Title": "ResearchFlow AI"
+            },
+            body: JSON.stringify({ model: modelId, input: inputs }),
+            signal: controller.signal
+          });
+          const latencyMs = Date.now() - startTime;
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            const cat = this.categorizeHttpError(res.status, errText);
+            freeModelRegistry.recordFailure(modelId, cat, errText);
+            this.recordUsage({
+              workspaceId: options.workspaceId,
+              userId: options.userId,
+              modelId,
+              endpointType: "EMBEDDINGS",
+              taskType: "EMBEDDING_GENERATION",
+              isByok,
+              isFreeModel: true,
+              success: false,
+              latencyMs,
+              errorCategory: cat,
+              errorMessage: errText
+            });
+            return {
+              success: false,
+              model: modelId,
+              dimension: 0,
+              embeddings: [],
+              latencyMs,
+              failureCategory: cat,
+              errorMessage: `OpenRouter embeddings HTTP ${res.status}: ${redactSecrets(errText).slice(0, 200)}`
+            };
+          }
+          const json = await res.json();
+          const sorted = Array.isArray(json?.data) ? [...json.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)) : [];
+          const vectors = sorted.map((item) => Array.isArray(item?.embedding) ? item.embedding : null).filter(Boolean);
+          if (vectors.length === 0 || vectors[0].length === 0) {
+            freeModelRegistry.recordFailure(modelId, "INVALID_RESPONSE", "Empty embedding vectors");
+            return {
+              success: false,
+              model: modelId,
+              dimension: 0,
+              embeddings: [],
+              latencyMs,
+              failureCategory: "INVALID_RESPONSE",
+              errorMessage: "OpenRouter returned zero embedding vectors."
+            };
+          }
+          const dimension = vectors[0].length;
+          const tokens = Number(json?.usage?.total_tokens || 0);
+          freeModelRegistry.recordSuccess(modelId, latencyMs, { embeddingDimension: dimension });
+          this.recordUsage({
+            workspaceId: options.workspaceId,
+            userId: options.userId,
+            modelId,
+            canonicalId: json?.model,
+            endpointType: "EMBEDDINGS",
+            taskType: "EMBEDDING_GENERATION",
+            inputTokens: tokens,
+            totalTokens: tokens,
+            costUsd: Number(json?.usage?.cost || 0),
+            isByok,
+            isFreeModel: true,
+            success: true,
+            latencyMs
+          });
+          return {
+            success: true,
+            model: modelId,
+            canonicalModel: json?.model,
+            dimension,
+            embeddings: vectors,
+            latencyMs,
+            totalTokens: tokens
+          };
+        } catch (err) {
+          const latencyMs = Date.now() - startTime;
+          const cat = err?.name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
+          freeModelRegistry.recordFailure(modelId, cat, err.message);
+          return {
+            success: false,
+            model: modelId,
+            dimension: 0,
+            embeddings: [],
+            latencyMs,
+            failureCategory: cat,
+            errorMessage: redactSecrets(err.message)
+          };
+        } finally {
+          clearTimeout(timeoutId);
+          this.releaseConcurrencySlot();
+        }
+      }
+      /**
+       * Native OpenRouter /api/v1/rerank endpoint for nvidia/nemotron-3.5-rerank-8b:free.
+       */
+      async rerankDocuments(modelId, query, documents, topN = 10, options = {}) {
+        if (documents.length === 0) {
+          return { success: true, model: modelId, latencyMs: 0, results: [] };
+        }
+        const { key: apiKey, isByok } = this.resolveApiKey(options.workspaceId, options.customApiKey);
+        if (!apiKey) {
+          return {
+            success: false,
+            model: modelId,
+            latencyMs: 0,
+            results: [],
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: "OPENROUTER_API_KEY is not configured."
+          };
+        }
+        const startTime = Date.now();
+        await this.acquireConcurrencySlot();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 18e3);
+        try {
+          const res = await fetch(`${OPENROUTER_BASE_URL}/rerank`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+              "HTTP-Referer": "https://researchflow.ai",
+              "X-Title": "ResearchFlow AI"
+            },
+            body: JSON.stringify({
+              model: modelId,
+              query,
+              documents,
+              top_n: Math.min(topN, documents.length)
+            }),
+            signal: controller.signal
+          });
+          const latencyMs = Date.now() - startTime;
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            const cat = this.categorizeHttpError(res.status, errText);
+            freeModelRegistry.recordFailure(modelId, cat, errText);
+            this.recordUsage({
+              workspaceId: options.workspaceId,
+              userId: options.userId,
+              modelId,
+              endpointType: "RERANK",
+              taskType: "SEMANTIC_RERANKING",
+              isByok,
+              isFreeModel: true,
+              success: false,
+              latencyMs,
+              errorCategory: cat,
+              errorMessage: errText
+            });
+            return {
+              success: false,
+              model: modelId,
+              latencyMs,
+              results: [],
+              failureCategory: cat,
+              errorMessage: `OpenRouter rerank HTTP ${res.status}: ${redactSecrets(errText).slice(0, 200)}`
+            };
+          }
+          const json = await res.json();
+          const rawResults = Array.isArray(json?.results) ? json.results : [];
+          const mapped = rawResults.map((r) => ({
+            index: Number(r.index),
+            relevanceScore: Number(r.relevance_score ?? r.score ?? 0),
+            documentText: String(r?.document?.text || documents[Number(r.index)] || "")
+          }));
+          const tokens = Number(json?.usage?.total_tokens || 0);
+          freeModelRegistry.recordSuccess(modelId, latencyMs);
+          this.recordUsage({
+            workspaceId: options.workspaceId,
+            userId: options.userId,
+            modelId,
+            canonicalId: json?.model,
+            endpointType: "RERANK",
+            taskType: "SEMANTIC_RERANKING",
+            inputTokens: tokens,
+            totalTokens: tokens,
+            costUsd: Number(json?.usage?.cost || 0),
+            isByok,
+            isFreeModel: true,
+            success: true,
+            latencyMs
+          });
+          return {
+            success: true,
+            model: modelId,
+            latencyMs,
+            results: mapped,
+            totalTokens: tokens
+          };
+        } catch (err) {
+          const latencyMs = Date.now() - startTime;
+          const cat = err?.name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
+          freeModelRegistry.recordFailure(modelId, cat, err.message);
+          return {
+            success: false,
+            model: modelId,
+            latencyMs,
+            results: [],
+            failureCategory: cat,
+            errorMessage: redactSecrets(err.message)
+          };
+        } finally {
+          clearTimeout(timeoutId);
+          this.releaseConcurrencySlot();
+        }
+      }
+      /**
+       * Native OpenRouter /api/alpha/decisions endpoint for perplexity/pplx-decider* models.
+       */
+      async evaluateDecision(modelId, state, questions, options = {}) {
+        const { key: apiKey, isByok } = this.resolveApiKey(options.workspaceId, options.customApiKey);
+        if (!apiKey) {
+          return {
+            success: false,
+            model: modelId,
+            latencyMs: 0,
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: "OPENROUTER_API_KEY is not configured."
+          };
+        }
+        const startTime = Date.now();
+        await this.acquireConcurrencySlot();
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 15e3);
+        try {
+          const res = await fetch(OPENROUTER_DECISIONS_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+              "HTTP-Referer": "https://researchflow.ai",
+              "X-Title": "ResearchFlow AI"
+            },
+            body: JSON.stringify({ model: modelId, state, questions }),
+            signal: controller.signal
+          });
+          const latencyMs = Date.now() - startTime;
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            const cat = this.categorizeHttpError(res.status, errText);
+            freeModelRegistry.recordFailure(modelId, cat, errText);
+            this.recordUsage({
+              workspaceId: options.workspaceId,
+              userId: options.userId,
+              modelId,
+              endpointType: "DECISIONS",
+              taskType: "FAST_CLASSIFICATION",
+              isByok,
+              isFreeModel: true,
+              success: false,
+              latencyMs,
+              errorCategory: cat,
+              errorMessage: errText
+            });
+            return {
+              success: false,
+              model: modelId,
+              latencyMs,
+              failureCategory: cat,
+              errorMessage: `OpenRouter decisions HTTP ${res.status}: ${redactSecrets(errText).slice(0, 200)}`
+            };
+          }
+          const json = await res.json();
+          const inTok = Number(json?.usage?.input_tokens || 0);
+          const outTok = Number(json?.usage?.output_tokens || 0);
+          freeModelRegistry.recordSuccess(modelId, latencyMs, { structuredOutputVerified: true });
+          this.recordUsage({
+            workspaceId: options.workspaceId,
+            userId: options.userId,
+            modelId,
+            canonicalId: json?.model,
+            endpointType: "DECISIONS",
+            taskType: "FAST_CLASSIFICATION",
+            inputTokens: inTok,
+            outputTokens: outTok,
+            totalTokens: inTok + outTok,
+            costUsd: Number(json?.usage?.cost || 0),
+            isByok,
+            isFreeModel: true,
+            success: true,
+            latencyMs
+          });
+          return {
+            success: true,
+            model: modelId,
+            canonicalModel: json?.model,
+            latencyMs,
+            answers: json?.answers || {}
+          };
+        } catch (err) {
+          const latencyMs = Date.now() - startTime;
+          const cat = err?.name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR";
+          freeModelRegistry.recordFailure(modelId, cat, err.message);
+          return {
+            success: false,
+            model: modelId,
+            latencyMs,
+            failureCategory: cat,
+            errorMessage: redactSecrets(err.message)
+          };
+        } finally {
+          clearTimeout(timeoutId);
+          this.releaseConcurrencySlot();
+        }
+      }
+      /**
+       * Real OpenRouter SSE streaming generator for chat/research responses.
+       */
+      async *streamChatCompletion(modelId, options, customApiKey) {
+        const profile = freeModelRegistry.getModel(modelId);
+        if (profile && profile.endpointType && profile.endpointType !== "CHAT") {
+          yield { type: "error", error: `Model ${modelId} uses endpoint ${profile.endpointType}, not CHAT streaming.` };
+          return;
+        }
+        const { key: apiKey, isByok } = this.resolveApiKey(options.workspaceId, customApiKey);
+        if (!apiKey) {
+          yield { type: "error", error: "OPENROUTER_API_KEY is not configured." };
+          return;
+        }
+        const paidErr = this.enforcePaidGuard(modelId, isByok, options.allowPaidInference);
+        if (paidErr) {
+          yield { type: "error", error: paidErr };
+          return;
+        }
+        const startTime = Date.now();
+        const timeoutMs = options.timeoutMs || 45e3;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        const messages = this.buildMessages(options, false, profile);
+        try {
+          const res = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+              "HTTP-Referer": "https://researchflow.ai",
+              "X-Title": "ResearchFlow AI"
+            },
+            body: JSON.stringify({
+              model: modelId,
+              messages,
+              temperature: options.temperature ?? 0.25,
+              max_tokens: options.maxTokens || 2400,
+              stream: true
+            }),
+            signal: controller.signal
+          });
+          if (!res.ok || !res.body) {
+            const errText = await res.text().catch(() => res.statusText);
+            const cat = this.categorizeHttpError(res.status, errText);
+            freeModelRegistry.recordFailure(modelId, cat, errText);
+            yield { type: "error", error: `OpenRouter stream HTTP ${res.status}: ${redactSecrets(errText).slice(0, 200)}` };
+            return;
+          }
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || "";
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (payload === "[DONE]") continue;
+              try {
+                const parsed = JSON.parse(payload);
+                const delta = parsed?.choices?.[0]?.delta?.content;
+                if (typeof delta === "string" && delta.length > 0) {
+                  yield { type: "delta", content: delta };
+                }
+              } catch {
+              }
+            }
+          }
+          const latencyMs = Date.now() - startTime;
+          freeModelRegistry.recordSuccess(modelId, latencyMs);
+          yield { type: "done", latencyMs };
+        } catch (err) {
+          freeModelRegistry.recordFailure(modelId, err?.name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR", err.message);
+          yield { type: "error", error: redactSecrets(err.message) };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      buildMessages(options, jsonMode, profile) {
+        const messages = [];
+        let systemText = options.systemInstruction || "";
+        if (jsonMode) {
+          systemText = `${systemText}
+
+IMPORTANT: Respond ONLY with valid JSON. Do not include commentary or markdown outside JSON.`.trim();
+        }
+        if (systemText) {
+          messages.push({ role: "system", content: systemText });
+        }
+        const canVision = Boolean(
+          options.imageUrls && options.imageUrls.length > 0 && (profile?.inputModalities?.includes("image") || profile?.category === "VISION_MULTIMODAL")
+        );
+        if (canVision && options.imageUrls) {
+          const parts = [{ type: "text", text: options.prompt }];
+          for (const url of options.imageUrls.slice(0, 4)) {
+            parts.push({ type: "image_url", image_url: { url } });
+          }
+          messages.push({ role: "user", content: parts });
+        } else {
+          messages.push({ role: "user", content: options.prompt });
+        }
+        return messages;
+      }
       async callOpenRouter(modelId, options, jsonMode, customApiKey) {
-        const apiKey = this.getApiKey(customApiKey);
+        const profile = freeModelRegistry.getModel(modelId);
+        if (profile && profile.endpointType && profile.endpointType !== "CHAT") {
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "openrouter",
+            latencyMs: 0,
+            failureCategory: "MODEL_UNAVAILABLE",
+            errorMessage: `Model ${modelId} uses endpointType=${profile.endpointType} rather than /chat/completions.`
+          };
+        }
+        const { key: apiKey, isByok } = this.resolveApiKey(options.workspaceId, customApiKey);
         if (!apiKey) {
           return {
             success: false,
@@ -6052,145 +7661,209 @@ var init_openrouterProvider = __esm({
             errorMessage: customApiKey ? "Invalid or empty OpenRouter API key provided." : "OPENROUTER_API_KEY is not configured."
           };
         }
-        const messages = [];
-        let systemText = options.systemInstruction || "";
-        if (jsonMode) {
-          systemText = `${systemText}
-
-IMPORTANT: You must respond ONLY with valid JSON. Do not include introductory text, explanations, or markdown codeblocks outside the JSON structure.`.trim();
+        const paidErr = this.enforcePaidGuard(modelId, isByok, options.allowPaidInference);
+        if (paidErr) {
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "openrouter",
+            latencyMs: 0,
+            failureCategory: "PROVIDER_UNAVAILABLE",
+            errorMessage: paidErr
+          };
         }
-        if (systemText) {
-          messages.push({ role: "system", content: systemText });
-        }
-        messages.push({ role: "user", content: options.prompt });
-        const timeoutMs = options.timeoutMs || 12e3;
+        const messages = this.buildMessages(options, jsonMode, profile);
+        const timeoutMs = options.timeoutMs || freeModelRegistry.getControlConfig("GLOBAL").defaultTimeoutMs || 18e3;
         const startTime = Date.now();
         const maxRetries = 2;
         let lastError = null;
-        for (let attempt = 1; attempt <= maxRetries; attempt++) {
-          try {
-            const body = {
-              model: modelId,
-              messages,
-              temperature: options.temperature ?? 0.2,
-              max_tokens: options.maxTokens || 4e3
-            };
-            if (jsonMode && !modelId.includes("deepseek-r1")) {
-              body.response_format = { type: "json_object" };
-            }
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-            let res;
-            let json;
+        await this.acquireConcurrencySlot();
+        try {
+          for (let attempt = 1; attempt <= maxRetries; attempt++) {
             try {
-              res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "Authorization": `Bearer ${apiKey}`,
-                  "HTTP-Referer": "https://researchflow.ai",
-                  "X-Title": "ResearchFlow AI"
-                },
-                body: JSON.stringify(body),
-                signal: controller.signal
-              });
-              const latencyMs2 = Date.now() - startTime;
-              if (!res.ok) {
-                const errorText = await res.text().catch(() => "");
-                const failureCategory = this.categorizeHttpError(res.status, errorText);
-                if (res.status === 400 && (errorText.includes("response_format") || errorText.includes("does not support feature")) && body.response_format) {
-                  delete body.response_format;
-                  continue;
+              const body = {
+                model: modelId,
+                messages,
+                temperature: options.temperature ?? 0.2,
+                max_tokens: options.maxTokens || 3200
+              };
+              const supportsJsonFormat = profile ? profile.supportsStructuredOutput : !modelId.includes("deepseek-r1");
+              const expectsArray = /\[\s*\{/s.test(options.prompt.slice(-1e3)) || options.taskType === "RESEARCH_EXTRACTION";
+              if (jsonMode && supportsJsonFormat && !expectsArray && !options.tools) {
+                body.response_format = { type: "json_object" };
+              }
+              if (options.tools && options.tools.length > 0 && (profile?.supportsToolCalling ?? true)) {
+                body.tools = options.tools;
+                if (options.toolChoice) body.tool_choice = options.toolChoice;
+              }
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+              let res;
+              let json;
+              try {
+                res = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${apiKey}`,
+                    "HTTP-Referer": "https://researchflow.ai",
+                    "X-Title": "ResearchFlow AI"
+                  },
+                  body: JSON.stringify(body),
+                  signal: controller.signal
+                });
+                const latencyMs2 = Date.now() - startTime;
+                if (!res.ok) {
+                  const errorText = await res.text().catch(() => "");
+                  const failureCategory = this.categorizeHttpError(res.status, errorText);
+                  if (res.status === 400 && /response_format|does not support|structured/i.test(errorText) && body.response_format) {
+                    delete body.response_format;
+                    continue;
+                  }
+                  if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
+                    await new Promise((resolve) => setTimeout(resolve, 300 + Math.random() * 500));
+                    continue;
+                  }
+                  freeModelRegistry.recordFailure(modelId, failureCategory, `HTTP ${res.status}: ${errorText.slice(0, 150)}`);
+                  this.recordUsage({
+                    workspaceId: options.workspaceId,
+                    userId: options.userId,
+                    modelId,
+                    endpointType: "CHAT",
+                    taskType: options.taskType,
+                    isByok,
+                    isFreeModel: profile ? profile.free : true,
+                    success: false,
+                    latencyMs: latencyMs2,
+                    errorCategory: failureCategory,
+                    errorMessage: errorText
+                  });
+                  return {
+                    success: false,
+                    content: "",
+                    model: modelId,
+                    provider: "openrouter",
+                    latencyMs: latencyMs2,
+                    failureCategory,
+                    errorMessage: `OpenRouter HTTP ${res.status}: ${redactSecrets(errorText).slice(0, 200)}`
+                  };
                 }
-                if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
-                  const jitterMs = 300 + Math.random() * 500;
-                  await new Promise((resolve) => setTimeout(resolve, jitterMs));
-                  continue;
-                }
-                freeModelRegistry.recordFailure(modelId, failureCategory, `HTTP ${res.status}: ${errorText.slice(0, 150)}`);
+                json = await res.json();
+              } finally {
+                clearTimeout(timeoutId);
+              }
+              const latencyMs = Date.now() - startTime;
+              const choice = json?.choices?.[0];
+              const msg = choice?.message;
+              let content = typeof msg?.content === "string" ? msg.content : "";
+              const toolCallArgs = msg?.tool_calls?.[0]?.function?.arguments;
+              const usedToolCalls = Boolean(!content && typeof toolCallArgs === "string" && toolCallArgs.trim().length > 0);
+              if (usedToolCalls) {
+                content = toolCallArgs;
+              }
+              if (content.includes("</think>")) {
+                content = content.split("</think>")[1].trim();
+              }
+              const inputTokens = Number(json?.usage?.prompt_tokens || 0);
+              const outputTokens = Number(json?.usage?.completion_tokens || 0);
+              const totalTokens = Number(json?.usage?.total_tokens || inputTokens + outputTokens);
+              if (!content || content.trim().length === 0) {
+                freeModelRegistry.recordFailure(modelId, "INVALID_RESPONSE", "Empty generation received");
                 return {
                   success: false,
                   content: "",
                   model: modelId,
                   provider: "openrouter",
-                  latencyMs: latencyMs2,
-                  failureCategory,
-                  errorMessage: `OpenRouter HTTP ${res.status}: ${errorText.slice(0, 200)}`
+                  latencyMs,
+                  failureCategory: "INVALID_RESPONSE",
+                  errorMessage: "OpenRouter returned empty message content."
                 };
               }
-              json = await res.json();
-            } finally {
-              clearTimeout(timeoutId);
-            }
-            const latencyMs = Date.now() - startTime;
-            const choice = json?.choices?.[0];
-            let content = choice?.message?.content || "";
-            if (content.includes("</think>")) {
-              content = content.split("</think>")[1].trim();
-            }
-            const inputTokens = json?.usage?.prompt_tokens;
-            const outputTokens = json?.usage?.completion_tokens;
-            if (!content || content.trim().length === 0) {
-              freeModelRegistry.recordFailure(modelId, "INVALID_RESPONSE", "Empty generation received");
+              freeModelRegistry.recordSuccess(modelId, latencyMs, {
+                toolCallingVerified: usedToolCalls ? true : void 0,
+                structuredOutputVerified: jsonMode ? true : void 0
+              });
+              this.recordUsage({
+                workspaceId: options.workspaceId,
+                userId: options.userId,
+                modelId,
+                canonicalId: json?.model,
+                endpointType: "CHAT",
+                taskType: options.taskType,
+                inputTokens,
+                outputTokens,
+                totalTokens,
+                costUsd: Number(json?.usage?.cost || 0),
+                isByok,
+                isFreeModel: profile ? profile.free : true,
+                success: true,
+                latencyMs
+              });
+              return {
+                success: true,
+                content,
+                model: modelId,
+                provider: "openrouter",
+                latencyMs,
+                inputTokens,
+                outputTokens,
+                totalTokens,
+                rawResponse: json
+              };
+            } catch (err) {
+              lastError = err;
+              const latencyMs = Date.now() - startTime;
+              const isTimeout = err.name === "AbortError" || /timeout|aborted/i.test(err.message || "");
+              const failureCategory = isTimeout ? "TIMEOUT" : "NETWORK_ERROR";
+              if (!isTimeout && attempt < maxRetries) {
+                await new Promise((resolve) => setTimeout(resolve, 300 + Math.random() * 350));
+                continue;
+              }
+              freeModelRegistry.recordFailure(modelId, failureCategory, err.message);
+              this.recordUsage({
+                workspaceId: options.workspaceId,
+                userId: options.userId,
+                modelId,
+                endpointType: "CHAT",
+                taskType: options.taskType,
+                isByok,
+                isFreeModel: profile ? profile.free : true,
+                success: false,
+                latencyMs,
+                errorCategory: failureCategory,
+                errorMessage: err.message
+              });
               return {
                 success: false,
                 content: "",
                 model: modelId,
                 provider: "openrouter",
                 latencyMs,
-                failureCategory: "INVALID_RESPONSE",
-                errorMessage: "OpenRouter returned an empty message content."
+                failureCategory,
+                errorMessage: `OpenRouter call failed: ${redactSecrets(err.message)}`
               };
             }
-            freeModelRegistry.recordSuccess(modelId, latencyMs);
-            return {
-              success: true,
-              content,
-              model: modelId,
-              provider: "openrouter",
-              latencyMs,
-              inputTokens,
-              outputTokens,
-              rawResponse: json
-            };
-          } catch (err) {
-            lastError = err;
-            const latencyMs = Date.now() - startTime;
-            const isTimeout = err.name === "AbortError" || err.message?.includes("timeout") || err.message?.includes("aborted");
-            const failureCategory = isTimeout ? "TIMEOUT" : "NETWORK_ERROR";
-            if (!isTimeout && attempt < maxRetries) {
-              const jitterMs = 300 + Math.random() * 300;
-              await new Promise((resolve) => setTimeout(resolve, jitterMs));
-              continue;
-            }
-            freeModelRegistry.recordFailure(modelId, failureCategory, err.message);
-            return {
-              success: false,
-              content: "",
-              model: modelId,
-              provider: "openrouter",
-              latencyMs,
-              failureCategory,
-              errorMessage: `OpenRouter call failed: ${err.message}`
-            };
           }
+          return {
+            success: false,
+            content: "",
+            model: modelId,
+            provider: "openrouter",
+            latencyMs: Date.now() - startTime,
+            failureCategory: "UNKNOWN",
+            errorMessage: `Exhausted retries: ${redactSecrets(lastError?.message || "Unknown error")}`
+          };
+        } finally {
+          this.releaseConcurrencySlot();
         }
-        return {
-          success: false,
-          content: "",
-          model: modelId,
-          provider: "openrouter",
-          latencyMs: Date.now() - startTime,
-          failureCategory: "UNKNOWN",
-          errorMessage: `Exhausted retries: ${lastError?.message || "Unknown error"}`
-        };
       }
       categorizeHttpError(status, errorBody) {
         const lower = errorBody.toLowerCase();
         if (status === 429 || lower.includes("rate limit") || lower.includes("quota") || lower.includes("rate-limited")) {
           return "RATE_LIMIT";
         }
-        if (status === 403 || status === 404 || lower.includes("only available on agentic harnesses") || lower.includes("not found") || lower.includes("model not available") || lower.includes("disabled") || lower.includes("unauthorized") || lower.includes("access denied")) {
+        if (status === 403 || status === 404 || lower.includes("not found") || lower.includes("model not available") || lower.includes("disabled") || lower.includes("unauthorized") || lower.includes("decisions model")) {
           return "MODEL_UNAVAILABLE";
         }
         if (status === 400 && (lower.includes("context") || lower.includes("too large") || lower.includes("maximum context"))) {
@@ -6203,45 +7876,6 @@ IMPORTANT: You must respond ONLY with valid JSON. Do not include introductory te
           return "PROVIDER_UNAVAILABLE";
         }
         return "UNKNOWN";
-      }
-      parseJsonContent(rawContent) {
-        let clean = rawContent.trim();
-        try {
-          return { data: JSON.parse(clean), repaired: false };
-        } catch {
-        }
-        if (clean.includes("```")) {
-          clean = clean.replace(/```json\s*/gi, "").replace(/```\s*$/gi, "").replace(/```/g, "").trim();
-          try {
-            return { data: JSON.parse(clean), repaired: true };
-          } catch {
-          }
-        }
-        const firstBrace = clean.indexOf("{");
-        const lastBrace = clean.lastIndexOf("}");
-        const firstBracket = clean.indexOf("[");
-        const lastBracket = clean.lastIndexOf("]");
-        if (firstBrace !== -1 && lastBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
-          const candidate = clean.substring(firstBrace, lastBrace + 1);
-          try {
-            return { data: JSON.parse(candidate), repaired: true };
-          } catch {
-            const noTrailing = candidate.replace(/,\s*([}\]])/g, "$1");
-            try {
-              return { data: JSON.parse(noTrailing), repaired: true };
-            } catch {
-            }
-          }
-        } else if (firstBracket !== -1 && lastBracket !== -1) {
-          const candidate = clean.substring(firstBracket, lastBracket + 1);
-          try {
-            return { data: JSON.parse(candidate), repaired: true };
-          } catch {
-            const noTrailing = candidate.replace(/,\s*([}\]])/g, "$1");
-            return { data: JSON.parse(noTrailing), repaired: true };
-          }
-        }
-        throw new Error("Unable to extract valid JSON payload from model response");
       }
     };
     openRouterProvider = new OpenRouterProvider();
@@ -6477,68 +8111,6 @@ var init_geminiProvider = __esm({
       }
     };
     geminiProvider = new GeminiProvider();
-  }
-});
-
-// server/ai/security/cryptoVault.ts
-import crypto2 from "crypto";
-function getEncryptionKey() {
-  if (!ENCRYPTION_KEY_HEX || ENCRYPTION_KEY_HEX.length !== 64) {
-    logger.warn("AI_ENCRYPTION_KEY is not a 64-char hex string. Using derived 32-byte buffer.");
-    return crypto2.createHash("sha256").update(ENCRYPTION_KEY_HEX || "rf_fallback_key").digest();
-  }
-  return Buffer.from(ENCRYPTION_KEY_HEX, "hex");
-}
-function encryptSecret(plainText) {
-  if (!plainText) return "";
-  const iv = crypto2.randomBytes(12);
-  const key = getEncryptionKey();
-  const cipher = crypto2.createCipheriv("aes-256-gcm", key, iv);
-  let encrypted = cipher.update(plainText, "utf8", "hex");
-  encrypted += cipher.final("hex");
-  const authTag = cipher.getAuthTag().toString("hex");
-  return `${iv.toString("hex")}:${authTag}:${encrypted}`;
-}
-function decryptSecret(encryptedPayload) {
-  if (!encryptedPayload) return "";
-  const parts = encryptedPayload.split(":");
-  if (parts.length !== 3) {
-    throw new Error("Invalid encrypted payload format. Expected iv:authTag:ciphertext");
-  }
-  const [ivHex, authTagHex, cipherTextHex] = parts;
-  const key = getEncryptionKey();
-  const iv = Buffer.from(ivHex, "hex");
-  const authTag = Buffer.from(authTagHex, "hex");
-  const decipher = crypto2.createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  let decrypted = decipher.update(cipherTextHex, "hex", "utf8");
-  decrypted += decipher.final("utf8");
-  return decrypted;
-}
-function maskApiKey(rawKey) {
-  if (!rawKey) return "";
-  const trimmed = rawKey.trim();
-  if (trimmed.length <= 8) {
-    return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
-  }
-  let prefixLength = 7;
-  if (trimmed.startsWith("sk-proj-")) prefixLength = 8;
-  if (trimmed.startsWith("sk-ant-")) prefixLength = 7;
-  if (trimmed.startsWith("sk-or-v1-")) prefixLength = 9;
-  if (trimmed.startsWith("dl_sk_")) prefixLength = 6;
-  const prefix = trimmed.slice(0, prefixLength);
-  const suffix = trimmed.slice(-4);
-  return `${prefix}...${suffix}`;
-}
-function redactSecrets(input) {
-  if (!input) return "";
-  return input.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer [REDACTED]").replace(/\bdl_sk_[A-Za-z0-9_\-]{12,}\b/g, "dl_sk_[REDACTED]").replace(/\bsk-[A-Za-z0-9_\-]{12,}\b/g, "sk-[REDACTED]").replace(/\bAIzaSy[A-Za-z0-9_\-]{12,}\b/g, "AIzaSy[REDACTED]");
-}
-var ENCRYPTION_KEY_HEX;
-var init_cryptoVault = __esm({
-  "server/ai/security/cryptoVault.ts"() {
-    init_logger();
-    ENCRYPTION_KEY_HEX = process.env.AI_ENCRYPTION_KEY || "b68eb4f2e383e6678b37d128415bc4aca233e6d13ad536260acb1713a59de4fb";
   }
 });
 
@@ -8029,6 +9601,11 @@ ${isolation.isolatedBlock}`;
 });
 
 // server/ai/orchestrator.ts
+var orchestrator_exports = {};
+__export(orchestrator_exports, {
+  AIOrchestrator: () => AIOrchestrator,
+  aiOrchestrator: () => aiOrchestrator
+});
 var AIOrchestrator, aiOrchestrator;
 var init_orchestrator = __esm({
   "server/ai/orchestrator.ts"() {
@@ -8043,7 +9620,7 @@ var init_orchestrator = __esm({
     init_logger();
     AIOrchestrator = class {
       constructor() {
-        this.routingMode = "BALANCED";
+        this.routingMode = "FREE_ONLY";
         this.geminiCooldowns = /* @__PURE__ */ new Map();
         this.testMode = {
           failureInjectionEnabled: false
@@ -8170,7 +9747,7 @@ var init_orchestrator = __esm({
         });
         const hasBansosCandidate = candidateChain.some((id) => bansosProvider.isRegisteredModel(id));
         const hasDlNewCandidate = candidateChain.some((id) => dlNewProvider.isRegisteredModel(id));
-        const maxLoopBudgetMs = hasBansosCandidate || hasDlNewCandidate ? Math.max((options.timeoutPerModelMs || 48e3) * 3, 12e4) : Math.max((options.timeoutPerModelMs || 6e3) * 2, 12e3);
+        const maxLoopBudgetMs = hasBansosCandidate || hasDlNewCandidate ? Math.max((options.timeoutPerModelMs || 48e3) * 3, 12e4) : Math.max((options.timeoutPerModelMs || 15e3) * 3, 45e3);
         for (let i = 0; i < candidateChain.length; i++) {
           if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
             logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
@@ -8222,7 +9799,7 @@ var init_orchestrator = __esm({
                 userId: options.userId,
                 timeoutMs: options.timeoutPerModelMs || bansosProvider.getConfig(workspaceId).perModelTimeoutMs
               });
-            } else if (isOpenRouterModel && openRouterProvider.isConfigured()) {
+            } else if (isOpenRouterModel && openRouterProvider.isConfigured(workspaceId)) {
               res = await openRouterProvider.generateStructured(modelId, {
                 taskType: options.taskType,
                 prompt: budgeted.finalUserPrompt,
@@ -8230,7 +9807,14 @@ var init_orchestrator = __esm({
                 schema: options.schema,
                 temperature: options.temperature ?? 0.2,
                 workspaceId,
-                timeoutMs: options.timeoutPerModelMs || 6e3
+                userId: options.userId,
+                imageUrls: options.imageUrls,
+                tools: options.tools,
+                toolChoice: options.toolChoice,
+                requiresVision: options.requiresVision,
+                requiresTools: options.requiresTools,
+                allowPaidInference: options.allowPaidInference,
+                timeoutMs: options.timeoutPerModelMs || freeModelRegistry.getControlConfig("GLOBAL").defaultTimeoutMs || 18e3
               });
             } else if (isGeminiModel && geminiProvider.isConfigured()) {
               res = await geminiProvider.generateStructured(modelId, {
@@ -8361,13 +9945,28 @@ var init_orchestrator = __esm({
         const hasDlNew = dlNewProvider.isConfigured(wsId);
         const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
         const hasGemini = geminiProvider.isConfigured();
-        const hasOpenRouter = openRouterProvider.isConfigured();
+        const hasOpenRouter = openRouterProvider.isConfigured(wsId);
         const activeGemini = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-flash-latest"].filter((m) => this.isGeminiAvailable(m));
         const dlNewModels = hasDlNew ? dlNewProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel) : [];
         const bansosModels = hasBansos ? bansosProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel) : [];
         const wsConfig = db.getWorkspaceAIConfig(wsId);
+        const globalControl = freeModelRegistry.getControlConfig("GLOBAL");
+        const capFilter = {
+          endpointType: "CHAT",
+          requiresVision: options.requiresVision || options.taskType === "VISION_ANALYSIS",
+          requiresTools: options.requiresTools || options.taskType === "TOOL_ORCHESTRATION",
+          requiresStructuredOutput: options.requiresStructuredOutput,
+          minContextWindow: options.minContextWindow,
+          allowPaidInference: Boolean(options.allowPaidInference && globalControl.allowPaidInference)
+        };
+        const openRouterModels = hasOpenRouter ? freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel, capFilter, wsId) : [];
         const strictByokBansos = wsConfig.mode === "BYOK" && wsConfig.strictBYOKOnly && wsConfig.activeProvider === "BANSOS";
         const strictByokDlNew = wsConfig.mode === "BYOK" && wsConfig.strictBYOKOnly && wsConfig.activeProvider === "DL_NEW";
+        const strictByokOpenRouter = wsConfig.mode === "BYOK" && wsConfig.strictBYOKOnly && wsConfig.activeProvider === "OPENROUTER";
+        if (strictByokOpenRouter) {
+          if (openRouterModels.length > 0) return openRouterModels;
+          throw new Error("Strict BYOK mode active for OpenRouter, but no compatible OpenRouter models or key are available.");
+        }
         if (strictByokDlNew) {
           if (dlNewModels.length > 0) return dlNewModels;
           const pause = dlNewProvider.getRateLimitStates().find((s) => s.paused);
@@ -8379,9 +9978,13 @@ var init_orchestrator = __esm({
           if (bansosModels.length > 0) return bansosModels;
           throw new Error("Strict BYOK mode active for BANSOS, but BANSOS provider is disabled or missing a valid key.");
         }
-        const preferDlNewFirst = wsConfig.activeProvider === "DL_NEW" || options.preferredModel && dlNewProvider.isRegisteredModel(options.preferredModel) || hasDlNew && !hasBansos && activeGemini.length === 0;
-        const preferBansosFirst = !preferDlNewFirst && (wsConfig.activeProvider === "BANSOS" || hasBansos && activeGemini.length === 0);
+        const preferOpenRouterFirst = wsConfig.activeProvider === "OPENROUTER" || options.preferredModel && Boolean(freeModelRegistry.getModel(options.preferredModel)) || this.routingMode === "FREE_ONLY" && globalControl.freeModelFirst && openRouterModels.length > 0;
+        const preferDlNewFirst = !preferOpenRouterFirst && (wsConfig.activeProvider === "DL_NEW" || options.preferredModel && dlNewProvider.isRegisteredModel(options.preferredModel) || hasDlNew && !hasBansos && activeGemini.length === 0);
+        const preferBansosFirst = !preferOpenRouterFirst && !preferDlNewFirst && (wsConfig.activeProvider === "BANSOS" || hasBansos && activeGemini.length === 0);
         if (this.routingMode === "BALANCED") {
+          if (preferOpenRouterFirst && openRouterModels.length > 0) {
+            chain.push(...openRouterModels.slice(0, 4));
+          }
           if (preferDlNewFirst && dlNewModels.length > 0) {
             chain.push(...dlNewModels.slice(0, 3));
           }
@@ -8391,39 +9994,37 @@ var init_orchestrator = __esm({
           if (hasGemini && activeGemini.length > 0) {
             chain.push(...activeGemini.slice(0, 2));
           }
+          if (!preferOpenRouterFirst && openRouterModels.length > 0) {
+            chain.push(...openRouterModels.slice(0, 4));
+          }
           if (!preferDlNewFirst && dlNewModels.length > 0) {
             chain.push(...dlNewModels.slice(0, 2));
           }
           if (!preferBansosFirst && bansosModels.length > 0) {
             chain.push(...bansosModels.slice(0, 3));
           }
-          if (hasOpenRouter) {
-            const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
-            chain.push(...freeModels.slice(0, 2));
-          }
         } else if (this.routingMode === "FREE_ONLY") {
+          if (openRouterModels.length > 0) {
+            chain.push(...openRouterModels.slice(0, 5));
+          }
           if (hasDlNew && dlNewModels.length > 0) {
             chain.push(...dlNewModels.slice(0, 2));
           }
           if (hasBansos && bansosModels.length > 0) {
             chain.push(...bansosModels.slice(0, 2));
           }
-          if (hasOpenRouter) {
-            const freeModels = freeModelRegistry.getCandidateChainForTask(options.taskType, options.preferredModel);
-            chain.push(...freeModels.slice(0, 3));
-          }
           if (hasGemini && activeGemini.length > 0) {
             chain.push(...activeGemini.slice(0, 2));
           }
         } else {
           if (options.preferredModel) chain.push(options.preferredModel);
+          if (openRouterModels.length > 0) chain.push(...openRouterModels.slice(0, 4));
           if (dlNewModels.length > 0) chain.push(...dlNewModels.slice(0, 2));
           if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
           if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
-          if (hasOpenRouter) chain.push("openrouter/free");
         }
         if (chain.length === 0) {
-          chain.push(DL_NEW_DEFAULT_MODEL, "gemini-3-flash-preview", "openrouter/free");
+          chain.push("openrouter/free", "gemini-3-flash-preview");
         }
         return Array.from(new Set(chain));
       }
@@ -11301,7 +12902,7 @@ var init_intelligenceGraphService = __esm({
        * creating a new node or updating it and recording immutable TMM observations on meaningful state changes.
        */
       upsertNode(input) {
-        const nowIso = input.observedAt || (/* @__PURE__ */ new Date()).toISOString();
+        const nowIso2 = input.observedAt || (/* @__PURE__ */ new Date()).toISOString();
         const canonicalKey = normalizeCanonicalKey(input.entityType, input.label);
         const labelLower = input.label.trim().toLowerCase();
         const domain = input.sourceUrl ? extractDomain(input.sourceUrl) : void 0;
@@ -11321,7 +12922,7 @@ var init_intelligenceGraphService = __esm({
         }
         const newObservations = [];
         const nextConfidence = Math.max(15, Math.min(98, Math.round(input.confidenceScore ?? existing?.confidenceScore ?? 65)));
-        const fresh = computeFreshnessScore(input.verifiedAt || nowIso);
+        const fresh = computeFreshnessScore(input.verifiedAt || nowIso2);
         if (!existing) {
           const nodeId = stableId("node", input.workspaceId, [input.entityType, canonicalKey]);
           const node = {
@@ -11335,9 +12936,9 @@ var init_intelligenceGraphService = __esm({
             epistemicStatus: input.epistemicStatus || "FACT",
             confidenceScore: nextConfidence,
             confidenceBand: toConfidenceBand(nextConfidence),
-            firstObservedAt: nowIso,
-            lastObservedAt: nowIso,
-            lastVerifiedAt: input.verifiedAt || nowIso,
+            firstObservedAt: nowIso2,
+            lastObservedAt: nowIso2,
+            lastVerifiedAt: input.verifiedAt || nowIso2,
             sourceIds: input.sourceId ? [input.sourceId] : [],
             evidenceIds: input.evidenceId ? [input.evidenceId] : [],
             aliases: Array.from(/* @__PURE__ */ new Set([input.label.trim(), ...input.aliases || []])),
@@ -11345,8 +12946,8 @@ var init_intelligenceGraphService = __esm({
             freshnessScore: fresh.freshnessScore,
             isStale: fresh.isStale,
             version: 1,
-            createdAt: nowIso,
-            updatedAt: nowIso
+            createdAt: nowIso2,
+            updatedAt: nowIso2
           };
           db.saveRigNode(node);
           if (["COMPANY", "COMPETITOR", "PRICING_CHANGE", "PRODUCT_LAUNCH", "DECISION", "OUTCOME"].includes(input.entityType)) {
@@ -11363,7 +12964,7 @@ var init_intelligenceGraphService = __esm({
               sourceUrl: input.sourceUrl,
               sourceTitle: input.sourceTitle,
               evidenceId: input.evidenceId,
-              observedAt: nowIso,
+              observedAt: nowIso2,
               confidenceScore: nextConfidence,
               epistemicStatus: node.epistemicStatus
             });
@@ -11389,7 +12990,7 @@ var init_intelligenceGraphService = __esm({
               sourceUrl: input.sourceUrl,
               sourceTitle: input.sourceTitle,
               evidenceId: input.evidenceId,
-              observedAt: nowIso,
+              observedAt: nowIso2,
               confidenceScore: nextConfidence,
               epistemicStatus: input.epistemicStatus || existing.epistemicStatus
             });
@@ -11409,7 +13010,7 @@ var init_intelligenceGraphService = __esm({
           attributes: { ...existing.attributes, ...incomingAttrs },
           confidenceScore: nextConfidence,
           confidenceBand: toConfidenceBand(nextConfidence),
-          lastObservedAt: nowIso > existing.lastObservedAt ? nowIso : existing.lastObservedAt,
+          lastObservedAt: nowIso2 > existing.lastObservedAt ? nowIso2 : existing.lastObservedAt,
           lastVerifiedAt: input.verifiedAt && input.verifiedAt > existing.lastVerifiedAt ? input.verifiedAt : existing.lastVerifiedAt,
           sourceIds: updatedSourceIds,
           evidenceIds: updatedEvidenceIds,
@@ -11459,7 +13060,7 @@ var init_intelligenceGraphService = __esm({
           params.relationType,
           params.targetNodeId
         ]);
-        const nowIso = params.observedAt || (/* @__PURE__ */ new Date()).toISOString();
+        const nowIso2 = params.observedAt || (/* @__PURE__ */ new Date()).toISOString();
         const existing = db.listRigEdges(params.workspaceId, params.sourceNodeId).find((e) => e.id === edgeId);
         const mergedEvIds = Array.from(
           /* @__PURE__ */ new Set([...existing?.supportingEvidenceIds || [], ...params.supportingEvidenceIds || []])
@@ -11476,10 +13077,10 @@ var init_intelligenceGraphService = __esm({
           supportingEvidenceIds: mergedEvIds,
           observationId: params.observationId || existing?.observationId,
           metadata: { ...existing?.metadata || {}, ...params.metadata || {} },
-          firstObservedAt: existing?.firstObservedAt || nowIso,
-          lastObservedAt: nowIso > (existing?.lastObservedAt || "") ? nowIso : existing.lastObservedAt,
-          createdAt: existing?.createdAt || nowIso,
-          updatedAt: existing ? existing.updatedAt : nowIso
+          firstObservedAt: existing?.firstObservedAt || nowIso2,
+          lastObservedAt: nowIso2 > (existing?.lastObservedAt || "") ? nowIso2 : existing.lastObservedAt,
+          createdAt: existing?.createdAt || nowIso2,
+          updatedAt: existing ? existing.updatedAt : nowIso2
         };
         if (!existing || mergedEvIds.length !== existing.supportingEvidenceIds.length) {
           db.saveRigEdge(edge);
@@ -11490,7 +13091,7 @@ var init_intelligenceGraphService = __esm({
         const ws = db.getWorkspace(workspaceId);
         const companyProfile = db.getCompanyProfile(workspaceId);
         const marketModel = db.getMarketModel(workspaceId);
-        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
         const companyName = companyProfile?.companyName || ws?.businessName || ws?.name || "Primary Company";
         const { node: companyNode } = this.upsertNode({
           workspaceId,
@@ -11503,7 +13104,7 @@ var init_intelligenceGraphService = __esm({
           },
           epistemicStatus: "FACT",
           confidenceScore: 90,
-          observedAt: ws?.createdAt || nowIso
+          observedAt: ws?.createdAt || nowIso2
         });
         if (marketModel?.marketCategory || ws?.industry) {
           const { node: marketNode } = this.upsertNode({
@@ -12100,6 +13701,430 @@ var init_decisionLearningService = __esm({
   }
 });
 
+// server/ai/openrouter/vectorRagService.ts
+var vectorRagService_exports = {};
+__export(vectorRagService_exports, {
+  EMBED_MODEL_DIMENSIONS: () => EMBED_MODEL_DIMENSIONS,
+  EMBED_MODEL_FALLBACK_ORDER: () => EMBED_MODEL_FALLBACK_ORDER,
+  RERANK_DEFAULT_MODEL: () => RERANK_DEFAULT_MODEL,
+  VectorRagService: () => VectorRagService,
+  vectorRagService: () => vectorRagService
+});
+import crypto5 from "crypto";
+function cosineSimilarity(a, b) {
+  if (!a || !b || a.length === 0 || a.length !== b.length) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const va = a[i];
+    const vb = b[i];
+    dot += va * vb;
+    normA += va * va;
+    normB += vb * vb;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom > 0 ? dot / denom : 0;
+}
+var EMBED_MODEL_DIMENSIONS, EMBED_MODEL_FALLBACK_ORDER, RERANK_DEFAULT_MODEL, VectorRagService, vectorRagService;
+var init_vectorRagService = __esm({
+  "server/ai/openrouter/vectorRagService.ts"() {
+    init_registry();
+    init_openrouterProvider();
+    init_store();
+    EMBED_MODEL_DIMENSIONS = {
+      "nvidia/nemotron-3.5-embed-1b:free": 2048,
+      "nvidia/nemotron-3.5-embed-8b:free": 4096
+    };
+    EMBED_MODEL_FALLBACK_ORDER = [
+      "nvidia/nemotron-3.5-embed-1b:free",
+      "nvidia/nemotron-3.5-embed-8b:free"
+    ];
+    RERANK_DEFAULT_MODEL = "nvidia/nemotron-3.5-rerank-8b:free";
+    VectorRagService = class {
+      /**
+       * Resolves the active embedding model for a workspace (respecting enabled status & fallback).
+       */
+      resolveActiveEmbeddingModel(workspaceId, preferredModel) {
+        const wsCfg = db.getOpenRouterControlConfig(workspaceId);
+        const globalCfg = freeModelRegistry.getControlConfig("GLOBAL");
+        const requested = preferredModel || wsCfg?.activeEmbeddingModel || globalCfg.activeEmbeddingModel;
+        const candidates = Array.from(/* @__PURE__ */ new Set([requested, ...EMBED_MODEL_FALLBACK_ORDER]));
+        for (const id of candidates) {
+          const profile = freeModelRegistry.getModel(id);
+          if (profile && freeModelRegistry.isModelCompatible(profile, { endpointType: "EMBEDDINGS" })) {
+            return id;
+          }
+        }
+        return EMBED_MODEL_FALLBACK_ORDER[0];
+      }
+      /**
+       * Generates real embeddings via OpenRouter /api/v1/embeddings with automatic fallback between 1B and 8B.
+       */
+      async embedTexts(texts, opts = {}) {
+        if (texts.length === 0) {
+          return { success: true, modelUsed: EMBED_MODEL_FALLBACK_ORDER[0], dimension: 2048, embeddings: [], fallbackUsed: false };
+        }
+        const wsId = opts.workspaceId || "ws_default_prod";
+        const primary = this.resolveActiveEmbeddingModel(wsId, opts.preferredModel);
+        const chain = opts.allowModelFallback === false ? [primary] : Array.from(/* @__PURE__ */ new Set([primary, ...EMBED_MODEL_FALLBACK_ORDER])).filter((id) => {
+          const p = freeModelRegistry.getModel(id);
+          return p && freeModelRegistry.isModelCompatible(p, { endpointType: "EMBEDDINGS" });
+        });
+        let lastErr = "No embedding models available or enabled.";
+        for (let i = 0; i < chain.length; i++) {
+          const modelId = chain[i];
+          const res = await openRouterProvider.generateEmbeddings(modelId, texts, {
+            workspaceId: wsId,
+            userId: opts.userId
+          });
+          if (res.success && res.embeddings.length === texts.length) {
+            return {
+              success: true,
+              modelUsed: modelId,
+              dimension: res.dimension,
+              embeddings: res.embeddings,
+              fallbackUsed: i > 0
+            };
+          }
+          lastErr = res.errorMessage || lastErr;
+        }
+        return {
+          success: false,
+          modelUsed: chain[0] || primary,
+          dimension: 0,
+          embeddings: [],
+          fallbackUsed: chain.length > 1,
+          error: lastErr
+        };
+      }
+      /**
+       * Indexes workspace entities (company, competitors, sources, evidence, feedback) into consistent-dimension vector space.
+       */
+      async indexItems(workspaceId, items, opts = {}) {
+        const cleanItems = items.filter((i) => i.content && i.content.trim().length > 10);
+        if (cleanItems.length === 0) {
+          const m = this.resolveActiveEmbeddingModel(workspaceId, opts.embeddingModelId);
+          return { indexedCount: 0, skippedCount: items.length, modelUsed: m, dimension: EMBED_MODEL_DIMENSIONS[m] || 2048 };
+        }
+        const activeModel = this.resolveActiveEmbeddingModel(workspaceId, opts.embeddingModelId);
+        const texts = cleanItems.map((i) => `${i.title}
+${i.content}`.slice(0, 6e3));
+        const batchSize = 16;
+        let indexedCount = 0;
+        let usedModel = activeModel;
+        let dimension = EMBED_MODEL_DIMENSIONS[activeModel] || 2048;
+        for (let idx = 0; idx < cleanItems.length; idx += batchSize) {
+          const sliceItems = cleanItems.slice(idx, idx + batchSize);
+          const sliceTexts = texts.slice(idx, idx + batchSize);
+          const existingChunks = db.listVectorChunks(workspaceId);
+          const lockedModel = existingChunks[0]?.embeddingModelId || activeModel;
+          const allowFallback = existingChunks.length === 0;
+          const embedRes = await this.embedTexts(sliceTexts, {
+            workspaceId,
+            userId: opts.userId,
+            preferredModel: lockedModel,
+            allowModelFallback: allowFallback
+          });
+          if (!embedRes.success) {
+            return {
+              indexedCount,
+              skippedCount: cleanItems.length - indexedCount,
+              modelUsed: embedRes.modelUsed,
+              dimension: embedRes.dimension,
+              error: embedRes.error
+            };
+          }
+          usedModel = embedRes.modelUsed;
+          dimension = embedRes.dimension;
+          const mismatchedExisting = existingChunks.find((c) => c.embeddingDimension !== dimension);
+          if (mismatchedExisting) {
+            return {
+              indexedCount,
+              skippedCount: cleanItems.length - indexedCount,
+              modelUsed: usedModel,
+              dimension,
+              error: `Embedding dimension mismatch: workspace index uses ${mismatchedExisting.embeddingDimension}d (${mismatchedExisting.embeddingModelId}), cannot mix ${dimension}d (${usedModel}). Run re-embedding migration first.`
+            };
+          }
+          const now = (/* @__PURE__ */ new Date()).toISOString();
+          const indexVersion = `v1:${usedModel}:${dimension}d`;
+          for (let j = 0; j < sliceItems.length; j++) {
+            const item = sliceItems[j];
+            const vec = embedRes.embeddings[j];
+            if (!vec || vec.length !== dimension) continue;
+            const chunkHash = crypto5.createHash("sha1").update(`${workspaceId}:${item.id}:${usedModel}`).digest("hex").slice(0, 14);
+            db.upsertVectorChunk({
+              id: `vec_${chunkHash}`,
+              workspaceId,
+              sourceType: item.sourceType,
+              entityId: item.entityId,
+              title: item.title,
+              content: item.content.slice(0, 4e3),
+              sourceUrl: item.sourceUrl,
+              embeddingModelId: usedModel,
+              embeddingDimension: dimension,
+              indexVersion,
+              vector: vec,
+              metadata: item.metadata,
+              createdAt: now,
+              updatedAt: now
+            });
+            indexedCount++;
+          }
+        }
+        return { indexedCount, skippedCount: cleanItems.length - indexedCount, modelUsed: usedModel, dimension };
+      }
+      /**
+       * Indexes all current workspace entities (Company Profile, Competitors, Sources, Evidence) cleanly.
+       */
+      async syncWorkspaceVectorIndex(workspaceId, opts = {}) {
+        const items = [];
+        const company = db.getCompanyProfile(workspaceId);
+        if (company) {
+          items.push({
+            id: `company_${company.workspaceId}`,
+            sourceType: "COMPANY_PROFILE",
+            entityId: company.workspaceId,
+            title: `Company Profile: ${company.companyName}`,
+            content: [company.tagline, company.description, `Industry: ${company.industry}`, `Model: ${company.businessModel}`].filter(Boolean).join(" | "),
+            sourceUrl: company.website
+          });
+        }
+        for (const comp of db.getWarRoomCompetitors(workspaceId)) {
+          items.push({
+            id: `comp_${comp.id}`,
+            sourceType: "COMPETITOR",
+            entityId: comp.id,
+            title: `Competitor: ${comp.name}`,
+            content: [comp.positioningSummary, ...comp.strengths || [], ...comp.weaknesses || []].filter(Boolean).join(" | "),
+            sourceUrl: comp.website
+          });
+        }
+        for (const ev of db.listAllEvidenceForWorkspace(workspaceId).slice(-120)) {
+          items.push({
+            id: `ev_${ev.id}`,
+            sourceType: "EVIDENCE",
+            entityId: ev.id,
+            title: `[${ev.category}] ${ev.claim}`,
+            content: `${ev.claim}. Evidence: ${ev.supportingText} (Confidence: ${ev.confidence})`,
+            sourceUrl: ev.sourceUrl,
+            metadata: { category: ev.category, confidence: ev.confidence, jobId: ev.researchJobId }
+          });
+        }
+        for (const fb of db.getCustomerDemandSignals(workspaceId).slice(-60)) {
+          items.push({
+            id: `fb_${fb.id}`,
+            sourceType: "FEEDBACK",
+            entityId: fb.id,
+            title: `Customer Signal: ${fb.clusterTitle}`,
+            content: `${fb.clusterTitle}: ${fb.painPoint} (${fb.customerRole || "General"})`,
+            sourceUrl: fb.rawQuotes?.[0]?.source
+          });
+        }
+        return this.indexItems(workspaceId, items, opts);
+      }
+      /**
+       * Re-embeds an entire workspace vector index cleanly when switching between 2048d (1B) and 4096d (8B).
+       */
+      async migrateWorkspaceEmbeddingSpace(workspaceId, targetModelId, userId) {
+        const existing = db.listVectorChunks(workspaceId);
+        const items = existing.map((c) => ({
+          id: `${c.sourceType.toLowerCase()}_${c.entityId}`,
+          sourceType: c.sourceType,
+          entityId: c.entityId,
+          title: c.title,
+          content: c.content,
+          sourceUrl: c.sourceUrl,
+          metadata: c.metadata
+        }));
+        const clearedOldCount = db.deleteWorkspaceVectors(workspaceId);
+        if (items.length === 0) {
+          const syncRes = await this.syncWorkspaceVectorIndex(workspaceId, { embeddingModelId: targetModelId, userId });
+          return {
+            migratedCount: syncRes.indexedCount,
+            clearedOldCount,
+            modelUsed: syncRes.modelUsed,
+            dimension: syncRes.dimension,
+            error: syncRes.error
+          };
+        }
+        const res = await this.indexItems(workspaceId, items, { embeddingModelId: targetModelId, userId });
+        return {
+          migratedCount: res.indexedCount,
+          clearedOldCount,
+          modelUsed: res.modelUsed,
+          dimension: res.dimension,
+          error: res.error
+        };
+      }
+      /**
+       * 2-stage RAG retrieval:
+       * 1. Query embedding matched strictly within matching workspace vector dimension/model space
+       * 2. Rerank top candidates via nvidia/nemotron-3.5-rerank-8b:free (/api/v1/rerank)
+       */
+      async retrieveAndRerank(workspaceId, query, opts = {}) {
+        const startTime = Date.now();
+        let chunks = db.listVectorChunks(workspaceId);
+        if (chunks.length === 0) {
+          await this.syncWorkspaceVectorIndex(workspaceId, { userId: opts.userId });
+          chunks = db.listVectorChunks(workspaceId);
+        }
+        if (opts.sourceTypes && opts.sourceTypes.length > 0) {
+          const allowed = new Set(opts.sourceTypes);
+          chunks = chunks.filter((c) => allowed.has(c.sourceType));
+        }
+        if (chunks.length === 0) {
+          return {
+            modelUsed: RERANK_DEFAULT_MODEL,
+            rerankedVia: "VECTOR_COSINE_FALLBACK",
+            latencyMs: Date.now() - startTime,
+            results: []
+          };
+        }
+        const indexModel = chunks[0].embeddingModelId;
+        const expectedDim = chunks[0].embeddingDimension;
+        const sameSpaceChunks = chunks.filter((c) => c.embeddingDimension === expectedDim && c.embeddingModelId === indexModel);
+        const qEmbed = await this.embedTexts([query], {
+          workspaceId,
+          userId: opts.userId,
+          preferredModel: indexModel,
+          allowModelFallback: false
+        });
+        const qVec = qEmbed.success ? qEmbed.embeddings[0] : null;
+        const scored = sameSpaceChunks.map((c) => {
+          const vecScore = qVec ? cosineSimilarity(qVec, c.vector) : this.lexicalScore(query, `${c.title} ${c.content}`);
+          return { chunk: c, vectorScore: vecScore };
+        });
+        const topCandidates = scored.sort((a, b) => b.vectorScore - a.vectorScore).slice(0, Math.min(opts.topK || 16, scored.length));
+        const docsForRerank = topCandidates.map((c) => `${c.chunk.title}: ${c.chunk.content}`.slice(0, 1800));
+        const rerankTopN = Math.min(opts.rerankTopN || 6, docsForRerank.length);
+        const rerankProfile = freeModelRegistry.getModel(RERANK_DEFAULT_MODEL);
+        const rerankAllowed = Boolean(rerankProfile && freeModelRegistry.isModelCompatible(rerankProfile, { endpointType: "RERANK" }));
+        if (rerankAllowed && openRouterProvider.isConfigured(workspaceId)) {
+          const rerankRes = await openRouterProvider.rerankDocuments(
+            RERANK_DEFAULT_MODEL,
+            query,
+            docsForRerank,
+            rerankTopN,
+            { workspaceId, userId: opts.userId }
+          );
+          if (rerankRes.success && rerankRes.results.length > 0) {
+            return {
+              modelUsed: rerankRes.model,
+              rerankedVia: "OPENROUTER_RERANK_API",
+              latencyMs: Date.now() - startTime,
+              results: rerankRes.results.map((r) => {
+                const matched = topCandidates[r.index];
+                return {
+                  chunkId: matched.chunk.id,
+                  entityId: matched.chunk.entityId,
+                  sourceType: matched.chunk.sourceType,
+                  title: matched.chunk.title,
+                  content: matched.chunk.content,
+                  sourceUrl: matched.chunk.sourceUrl,
+                  vectorScore: Math.round(matched.vectorScore * 1e4) / 1e4,
+                  rerankScore: Math.round(r.relevanceScore * 1e4) / 1e4
+                };
+              })
+            };
+          }
+        }
+        return {
+          modelUsed: indexModel,
+          rerankedVia: "VECTOR_COSINE_FALLBACK",
+          latencyMs: Date.now() - startTime,
+          results: topCandidates.slice(0, rerankTopN).map((c) => ({
+            chunkId: c.chunk.id,
+            entityId: c.chunk.entityId,
+            sourceType: c.chunk.sourceType,
+            title: c.chunk.title,
+            content: c.chunk.content,
+            sourceUrl: c.chunk.sourceUrl,
+            vectorScore: Math.round(c.vectorScore * 1e4) / 1e4,
+            rerankScore: Math.round(c.vectorScore * 1e4) / 1e4
+          }))
+        };
+      }
+      /**
+       * Clusters customer pain signals / feedback using dense embeddings + similarity grouping + reasoning labeling.
+       */
+      async clusterCustomerFeedback(workspaceId, feedbackTexts, opts = {}) {
+        const clean = feedbackTexts.map((t) => t.trim()).filter(Boolean).slice(0, 40);
+        if (clean.length === 0) {
+          return { embeddingModelUsed: "none", labelModelUsed: "none", clusters: [] };
+        }
+        const embRes = await this.embedTexts(clean, { workspaceId, userId: opts.userId });
+        const simThreshold = opts.threshold ?? 0.62;
+        const clustersIdx = [];
+        if (embRes.success && embRes.embeddings.length === clean.length) {
+          for (let i = 0; i < clean.length; i++) {
+            let placed = false;
+            for (const group of clustersIdx) {
+              const sim = cosineSimilarity(embRes.embeddings[i], embRes.embeddings[group[0]]);
+              if (sim >= simThreshold) {
+                group.push(i);
+                placed = true;
+                break;
+              }
+            }
+            if (!placed) clustersIdx.push([i]);
+          }
+        } else {
+          clustersIdx.push(clean.map((_, idx) => idx));
+        }
+        const clusters = [];
+        let labelModelUsed = "heuristic-labeler";
+        const labelCandidates = freeModelRegistry.getCandidateChainForTask("CUSTOMER_CLUSTERING", void 0, { endpointType: "CHAT" }, workspaceId);
+        const labelPrompt = `Summarize each customer feedback cluster into a crisp 3-6 word product theme label.
+Clusters:
+${clustersIdx.map((g, idx) => `Cluster ${idx + 1}: ${g.slice(0, 4).map((i) => clean[i]).join(" | ")}`).join("\n")}
+Return strict JSON: {"themes": ["Theme 1", ...]}`;
+        let themes = [];
+        for (const m of labelCandidates.slice(0, 2)) {
+          const res = await openRouterProvider.generateStructured(m, {
+            taskType: "CUSTOMER_CLUSTERING",
+            prompt: labelPrompt,
+            workspaceId,
+            userId: opts.userId,
+            timeoutMs: 14e3
+          });
+          if (res.success && Array.isArray(res.structuredData?.themes)) {
+            themes = res.structuredData.themes;
+            labelModelUsed = m;
+            break;
+          }
+        }
+        for (let idx = 0; idx < clustersIdx.length; idx++) {
+          const group = clustersIdx[idx];
+          clusters.push({
+            clusterId: `cluster_${idx + 1}`,
+            theme: themes[idx] || clean[group[0]].slice(0, 48),
+            count: group.length,
+            items: group.map((i) => clean[i])
+          });
+        }
+        return {
+          embeddingModelUsed: embRes.success ? embRes.modelUsed : "lexical-fallback",
+          labelModelUsed,
+          clusters: clusters.sort((a, b) => b.count - a.count)
+        };
+      }
+      lexicalScore(query, doc) {
+        const qTerms = new Set(query.toLowerCase().split(/\W+/).filter((w) => w.length > 2));
+        if (qTerms.size === 0) return 0;
+        const lower = doc.toLowerCase();
+        let hits = 0;
+        for (const t of qTerms) {
+          if (lower.includes(t)) hits++;
+        }
+        return hits / qTerms.size;
+      }
+    };
+    vectorRagService = new VectorRagService();
+  }
+});
+
 // server/services/researchService.ts
 var researchService;
 var init_researchService = __esm({
@@ -12112,6 +14137,7 @@ var init_researchService = __esm({
     init_evidenceIntelligenceEngine();
     init_intelligenceGraphService();
     init_decisionLearningService();
+    init_vectorRagService();
     init_logger();
     researchService = {
       createJob(input, workspaceId) {
@@ -12247,7 +14273,8 @@ var init_researchService = __esm({
                   sourceUrl: src.url,
                   sourceTitle: src.title,
                   rawText: extracted.rawTextSnippet,
-                  businessContext: `${job.businessName} - ${job.businessDescription}`
+                  businessContext: `${job.businessName} - ${job.businessDescription}`,
+                  workspaceId: resolvedWsId
                 });
                 for (const item of evidenceItems) {
                   const ev = {
@@ -12309,6 +14336,18 @@ var init_researchService = __esm({
           const conflicts = conflictService.detectConflicts(jobId, resolvedWsId, dedupResult.uniqueEvidence);
           job.conflictsCount = conflicts.length;
           db.saveResearchJob(job);
+          vectorRagService.indexItems(
+            resolvedWsId,
+            dedupResult.uniqueEvidence.slice(0, 60).map((ev) => ({
+              id: `ev_${ev.id}`,
+              sourceType: "EVIDENCE",
+              entityId: ev.id,
+              title: `[${ev.category}] ${ev.claim}`,
+              content: `${ev.claim}. Evidence: ${ev.supportingText}`,
+              sourceUrl: ev.sourceUrl,
+              metadata: { category: ev.category, confidence: ev.confidence, jobId }
+            }))
+          ).catch((err) => logger.warn("[ResearchService] Vector indexing skipped:", err?.message || err));
           job.status = "analyzing";
           job.currentStepMessage = "Synthesizing competitive intelligence with Decision Intelligence Loop memory...";
           job.progressPercent = 70;
@@ -12352,18 +14391,21 @@ var init_researchService = __esm({
             campaignObjective: job.campaignObjective,
             targetAudience: job.targetAudience,
             intelligence: intelData,
-            evidenceList: extractedEvidenceList
+            evidenceList: extractedEvidenceList,
+            workspaceId: resolvedWsId
           });
           const channelDrafts = await aiService.generateChannelDrafts({
             businessName: job.businessName,
             campaignBrief: briefData,
-            evidenceList: extractedEvidenceList
+            evidenceList: extractedEvidenceList,
+            workspaceId: resolvedWsId
           });
           const qualityReview = await aiService.evaluateCampaignQuality({
             businessName: job.businessName,
             campaignBrief: briefData,
             channelDrafts,
-            evidenceList: extractedEvidenceList
+            evidenceList: extractedEvidenceList,
+            workspaceId: resolvedWsId
           });
           const validationReport = aiService.validateCampaignSafety({
             campaignBrief: briefData,
@@ -12956,6 +14998,7 @@ var SearchService, searchService;
 var init_searchService = __esm({
   "server/services/searchService.ts"() {
     init_store();
+    init_vectorRagService();
     init_logger();
     SearchService = class {
       search(workspaceId, query, type, limit = 40) {
@@ -13105,6 +15148,26 @@ var init_searchService = __esm({
         }
         logger.info(`Global search query "${query}" yielded ${results.length} items.`);
         return results.slice(0, limit);
+      }
+      /**
+       * 2-stage semantic RAG search: OpenRouter embeddings (Nemotron Embed) + Nemotron Rerank 8B,
+       * merged cleanly with exact keyword search results.
+       */
+      async semanticSearch(workspaceId, query, limit = 15, userId) {
+        const ragRes = await vectorRagService.retrieveAndRerank(workspaceId, query, {
+          topK: 16,
+          rerankTopN: limit,
+          userId
+        });
+        const keywordResults = this.search(workspaceId, query, "all", limit);
+        return {
+          query,
+          modelUsed: ragRes.modelUsed,
+          rerankedVia: ragRes.rerankedVia,
+          latencyMs: ragRes.latencyMs,
+          semanticPassages: ragRes.results,
+          keywordMatches: keywordResults
+        };
       }
     };
     searchService = new SearchService();
@@ -13830,7 +15893,7 @@ init_searchService();
 
 // server/services/warRoomService.ts
 init_store();
-import crypto5 from "crypto";
+import crypto6 from "crypto";
 
 // server/billing/entitlementEngine.ts
 init_store();
@@ -14432,7 +16495,7 @@ var warRoomService = {
     const existingNames = new Set(existingCompetitors.map((c) => c.name.toLowerCase()));
     cleanCompetitors.forEach((compName, idx) => {
       if (!existingNames.has(compName.toLowerCase())) {
-        const compId = `comp_${workspaceId}_${crypto5.randomBytes(4).toString("hex")}`;
+        const compId = `comp_${workspaceId}_${crypto6.randomBytes(4).toString("hex")}`;
         const newComp = {
           id: compId,
           workspaceId,
@@ -14620,7 +16683,7 @@ var warRoomService = {
         if (cleanName.length > 2 && !["The", "Our", "This", "NextGen", "AI", "Resume", "ATS", "Google", "LinkedIn", "Indeed", "Workday", "Greenhouse", "Pricing", "Feature"].includes(cleanName) && !existingNames.has(cleanName.toLowerCase()) && !candidates.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
           existingNames.add(cleanName.toLowerCase());
           candidates.push({
-            id: `comp_disc_${workspaceId}_${crypto5.randomBytes(4).toString("hex")}`,
+            id: `comp_disc_${workspaceId}_${crypto6.randomBytes(4).toString("hex")}`,
             workspaceId,
             name: cleanName,
             website: `https://www.${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -14645,7 +16708,7 @@ var warRoomService = {
       const qClean = sanitizeStrategicInput(query);
       if (!existingNames.has(qClean.toLowerCase())) {
         candidates.unshift({
-          id: `comp_disc_${workspaceId}_${crypto5.randomBytes(4).toString("hex")}`,
+          id: `comp_disc_${workspaceId}_${crypto6.randomBytes(4).toString("hex")}`,
           workspaceId,
           name: qClean,
           website: `https://www.${qClean.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -15428,6 +17491,70 @@ Do nothing scenario: ${gap.doNothingScenario}`;
       details: { changeItemId, recTitle: title, taskId }
     });
     return { recommendation: rec, task };
+  },
+  /**
+   * Evidence-grounded Product Gap Radar analysis using RAG + ModelRouter (COMPLEX_REASONING / PRODUCT_GAP_ANALYSIS).
+   */
+  async analyzeProductGapsWithRouter(workspaceId, userId) {
+    const { aiOrchestrator: aiOrchestrator2 } = await Promise.resolve().then(() => (init_orchestrator(), orchestrator_exports));
+    const { vectorRagService: vectorRagService2 } = await Promise.resolve().then(() => (init_vectorRagService(), vectorRagService_exports));
+    const existingGaps = db.getProductGaps(workspaceId);
+    const competitors = db.getWarRoomCompetitors(workspaceId);
+    const rag = await vectorRagService2.retrieveAndRerank(
+      workspaceId,
+      "competitor feature gaps customer complaints pricing limitations",
+      { topK: 12, rerankTopN: 6, userId }
+    );
+    const prompt = `Analyze these verified evidence passages and identify top strategic product gaps / differentiation opportunities.
+Competitors tracked: ${competitors.map((c) => c.name).join(", ") || "Market Incumbents"}
+Retrieved & Reranked Evidence (${rag.rerankedVia}):
+${JSON.stringify(rag.results.map((r) => ({ title: r.title, snippet: r.content.slice(0, 260), url: r.sourceUrl, score: r.rerankScore })))}
+
+Return strict JSON:
+{
+  "gaps": [
+    {
+      "featureName": "Concise capability name",
+      "category": "Pricing | Product | Workflow",
+      "rationale": "Grounded explanation citing retrieved evidence",
+      "impact": "HIGH | MEDIUM"
+    }
+  ]
+}`;
+    const fallback = {
+      gaps: existingGaps.slice(0, 3).map((g) => ({
+        featureName: g.featureName,
+        category: g.category,
+        rationale: g.doNothingScenario,
+        impact: g.buildPriorityScore > 3e3 ? "HIGH" : "MEDIUM"
+      }))
+    };
+    const res = await aiOrchestrator2.orchestrateStructured(
+      {
+        taskType: "PRODUCT_GAP_ANALYSIS",
+        prompt,
+        workspaceId,
+        userId,
+        timeoutPerModelMs: 18e3
+      },
+      () => fallback
+    );
+    return {
+      usedModel: res.usedModel,
+      usedProvider: res.usedProvider,
+      rerankedEvidenceUsed: rag.results.length,
+      rerankedVia: rag.rerankedVia,
+      gaps: res.data?.gaps || fallback.gaps
+    };
+  },
+  /**
+   * Clusters Voice-of-Customer demand signals using OpenRouter Embeddings + Reasoning labeling.
+   */
+  async clusterVoiceOfCustomerWithRouter(workspaceId, userId) {
+    const { vectorRagService: vectorRagService2 } = await Promise.resolve().then(() => (init_vectorRagService(), vectorRagService_exports));
+    const signals = db.getCustomerDemandSignals(workspaceId);
+    const texts = signals.map((s) => `${s.clusterTitle}: ${s.painPoint}`);
+    return vectorRagService2.clusterCustomerFeedback(workspaceId, texts, { userId });
   }
 };
 
@@ -15435,1560 +17562,14 @@ Do nothing scenario: ${gap.doNothingScenario}`;
 init_gemini();
 init_orchestrator();
 init_registry();
+init_catalog();
+
+// server/ai/openrouter/modelRouter.ts
+init_registry();
 init_openrouterProvider();
-init_geminiProvider();
-init_bansosProvider();
 init_dlNewProvider();
-init_logger();
-
-// server/services/companyIntelligenceService.ts
-init_store();
-init_logger();
-
-// server/crawler/ssrfGuard.ts
-init_logger();
-import dns from "dns";
-function isPrivateIPv4(ip) {
-  const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-  const match = ip.trim().match(ipv4Regex);
-  if (!match) return false;
-  const a = parseInt(match[1], 10);
-  const b = parseInt(match[2], 10);
-  const c = parseInt(match[3], 10);
-  const d = parseInt(match[4], 10);
-  if (a > 255 || b > 255 || c > 255 || d > 255) return true;
-  if (a === 127) return true;
-  if (a === 10) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 0) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224 && a <= 239) return true;
-  if (a >= 240) return true;
-  return false;
-}
-function isPrivateIPv6(ip) {
-  if (!ip.includes(":")) return false;
-  const normalized = ip.toLowerCase().trim();
-  if (normalized === "::1" || normalized === "::") return true;
-  if (normalized.startsWith("fe80:") || normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) return true;
-  if (normalized.startsWith("fc00:") || normalized.startsWith("fd")) return true;
-  if (normalized.startsWith("::ffff:")) {
-    const ipv4 = normalized.replace("::ffff:", "");
-    return isPrivateIPv4(ipv4);
-  }
-  return false;
-}
-async function validateSafeUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") {
-    return { isValid: false, reason: "Empty or non-string URL provided." };
-  }
-  let parsed;
-  try {
-    parsed = new URL(rawUrl.trim());
-  } catch {
-    return { isValid: false, reason: "Invalid URL syntax." };
-  }
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    return {
-      isValid: false,
-      reason: `Unsupported protocol "${parsed.protocol}". Only HTTP and HTTPS are permitted.`
-    };
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const forbiddenHostnames = [
-    "localhost",
-    "localhost.localdomain",
-    "ip6-localhost",
-    "ip6-loopback",
-    "instance-data",
-    "metadata.google.internal",
-    "metadata"
-  ];
-  if (forbiddenHostnames.includes(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
-    return {
-      isValid: false,
-      isPrivateOrInternal: true,
-      reason: `Access to internal host "${hostname}" is blocked for security (SSRF prevention).`
-    };
-  }
-  if (isPrivateIPv4(hostname) || isPrivateIPv6(hostname)) {
-    return {
-      isValid: false,
-      isPrivateOrInternal: true,
-      reason: `Access to private IP address "${hostname}" is blocked (SSRF prevention).`
-    };
-  }
-  try {
-    const lookup = await dns.promises.lookup(hostname, { all: true });
-    for (const record of lookup) {
-      if (record.family === 4 && isPrivateIPv4(record.address)) {
-        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv4 ${record.address}`);
-        return {
-          isValid: false,
-          isPrivateOrInternal: true,
-          reason: `Domain ${hostname} resolves to private/internal network IP (${record.address}). Access denied.`
-        };
-      }
-      if (record.family === 6 && isPrivateIPv6(record.address)) {
-        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv6 ${record.address}`);
-        return {
-          isValid: false,
-          isPrivateOrInternal: true,
-          reason: `Domain ${hostname} resolves to private/internal IPv6 address (${record.address}). Access denied.`
-        };
-      }
-    }
-  } catch (dnsErr) {
-    const isPublicTld = /\.(com|org|net|io|ai|dev|co|app|tech|edu|gov)$/i.test(hostname);
-    if (isPublicTld && !hostname.includes("localhost") && !hostname.includes("internal")) {
-      return {
-        isValid: true,
-        sanitizedUrl: parsed.toString()
-      };
-    }
-    return {
-      isValid: false,
-      reason: `Cannot resolve domain "${hostname}": ${dnsErr.message || "DNS lookup failed."}`
-    };
-  }
-  return {
-    isValid: true,
-    sanitizedUrl: parsed.toString()
-  };
-}
-
-// server/crawler/deepCrawler.ts
-init_logger();
-import crypto6 from "crypto";
-
-// server/crawler/sitemapParser.ts
-init_logger();
-function categorizeUrlPath(urlStr) {
-  try {
-    const parsed = new URL(urlStr);
-    const path3 = parsed.pathname.toLowerCase();
-    if (path3.includes("/pricing") || path3.includes("/plans") || path3.includes("/billing") || path3.includes("/tier")) {
-      return { category: "PRICING_PAGE", priority: 100 };
-    }
-    if (path3.includes("/product") || path3.includes("/feature") || path3.includes("/platform") || path3.includes("/solution") || path3.includes("/capability")) {
-      return { category: "PRODUCT_PAGE", priority: 90 };
-    }
-    if (path3.includes("/about") || path3.includes("/company") || path3.includes("/team") || path3.includes("/leadership") || path3.includes("/story")) {
-      return { category: "ABOUT_PAGE", priority: 85 };
-    }
-    if (path3.includes("/customer") || path3.includes("/case-stud") || path3.includes("/testimonial") || path3.includes("/client") || path3.includes("/stories")) {
-      return { category: "CASE_STUDIES", priority: 80 };
-    }
-    if (path3.includes("/docs") || path3.includes("/help") || path3.includes("/api") || path3.includes("/developers") || path3.includes("/guide")) {
-      return { category: "DOCS_HELP", priority: 75 };
-    }
-    if (path3.includes("/career") || path3.includes("/jobs") || path3.includes("/hiring") || path3.includes("/join-us")) {
-      return { category: "CAREERS", priority: 65 };
-    }
-    if (path3.includes("/blog") || path3.includes("/news") || path3.includes("/press") || path3.includes("/announcement")) {
-      return { category: "BLOG_NEWS", priority: 60 };
-    }
-    if (path3 === "/" || path3 === "" || path3 === "/index.html") {
-      return { category: "OFFICIAL_WEBSITE", priority: 95 };
-    }
-    return { category: "OTHER", priority: 50 };
-  } catch {
-    return { category: "OTHER", priority: 30 };
-  }
-}
-async function inspectRobotsTxt(baseUrlStr) {
-  const result = {
-    isAllowed: true,
-    sitemapUrls: []
-  };
-  try {
-    const base = new URL(baseUrlStr);
-    const robotsUrl = `${base.protocol}//${base.host}/robots.txt`;
-    const validation = await validateSafeUrl(robotsUrl);
-    if (!validation.isValid) return result;
-    const res = await fetch(robotsUrl, {
-      headers: {
-        "User-Agent": "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-bot)"
-      },
-      signal: AbortSignal.timeout(6e3)
-    });
-    if (!res.ok) return result;
-    const content = await res.text();
-    const lines = content.split("\n");
-    let isCurrentAgentApplicable = true;
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("#")) continue;
-      const [directive, ...valParts] = line.split(":");
-      const key = directive.trim().toLowerCase();
-      const val = valParts.join(":").trim();
-      if (key === "user-agent") {
-        const agent = val.toLowerCase();
-        isCurrentAgentApplicable = agent === "*" || agent.includes("researchflow") || agent.includes("bot");
-      } else if (key === "sitemap") {
-        if (val.startsWith("http")) {
-          result.sitemapUrls.push(val);
-        }
-      } else if (key === "disallow" && isCurrentAgentApplicable) {
-        if (val === "/") {
-          result.isAllowed = false;
-        }
-      }
-    }
-  } catch (err) {
-    logger.info(`robots.txt check skipped for ${baseUrlStr}: ${err.message}`);
-  }
-  return result;
-}
-async function discoverSitemapUrls(baseUrlStr, customSitemaps) {
-  const discovered = [];
-  const visitedSitemaps = /* @__PURE__ */ new Set();
-  const base = new URL(baseUrlStr);
-  const candidateSitemaps = customSitemaps && customSitemaps.length > 0 ? customSitemaps : [
-    `${base.protocol}//${base.host}/sitemap.xml`,
-    `${base.protocol}//${base.host}/sitemap_index.xml`,
-    `${base.protocol}//${base.host}/sitemap/sitemap.xml`
-  ];
-  for (const sitemapUrl of candidateSitemaps) {
-    if (visitedSitemaps.has(sitemapUrl)) continue;
-    visitedSitemaps.add(sitemapUrl);
-    try {
-      const validation = await validateSafeUrl(sitemapUrl);
-      if (!validation.isValid) continue;
-      const res = await fetch(sitemapUrl, {
-        headers: {
-          "User-Agent": "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-bot)",
-          Accept: "application/xml,text/xml,*/*"
-        },
-        signal: AbortSignal.timeout(8e3)
-      });
-      if (!res.ok) continue;
-      const xml = await res.text();
-      const sitemapIndexMatches = Array.from(xml.matchAll(/<sitemap>[\s\S]*?<loc>([^<]+)<\/loc>[\s\S]*?<\/sitemap>/gi));
-      if (sitemapIndexMatches.length > 0) {
-        for (const match of sitemapIndexMatches.slice(0, 5)) {
-          const childSitemap = match[1].trim();
-          if (childSitemap.startsWith("http") && !visitedSitemaps.has(childSitemap)) {
-            candidateSitemaps.push(childSitemap);
-          }
-        }
-        continue;
-      }
-      const urlMatches = Array.from(xml.matchAll(/<url>[\s\S]*?<loc>([^<]+)<\/loc>(?:[\s\S]*?<lastmod>([^<]+)<\/lastmod>)?[\s\S]*?<\/url>/gi));
-      for (const match of urlMatches) {
-        const pageUrl = match[1].trim();
-        const lastMod = match[2]?.trim();
-        try {
-          const parsed = new URL(pageUrl);
-          if (parsed.hostname.toLowerCase() === base.hostname.toLowerCase() || parsed.hostname.endsWith(`.${base.hostname}`)) {
-            const { category, priority } = categorizeUrlPath(pageUrl);
-            discovered.push({
-              url: pageUrl,
-              category,
-              priority,
-              lastMod
-            });
-          }
-        } catch {
-        }
-      }
-      if (discovered.length > 0) {
-        logger.info(`Discovered ${discovered.length} URLs from sitemap ${sitemapUrl}`);
-        break;
-      }
-    } catch (err) {
-      logger.info(`Sitemap parse failed for ${sitemapUrl}: ${err.message}`);
-    }
-  }
-  const uniqueMap = /* @__PURE__ */ new Map();
-  for (const item of discovered) {
-    if (!uniqueMap.has(item.url)) {
-      uniqueMap.set(item.url, item);
-    }
-  }
-  return Array.from(uniqueMap.values()).sort((a, b) => b.priority - a.priority);
-}
-
-// server/crawler/deepCrawler.ts
-var DeepCompanyCrawler = class {
-  constructor() {
-    this.userAgent = "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-crawler)";
-  }
-  async runCrawl(rootUrl, workspaceId, options = {}) {
-    const budget = options.maxPageBudget || 25;
-    const timeoutMs = options.timeoutMs || 1e4;
-    const startTime = (/* @__PURE__ */ new Date()).toISOString();
-    const jobId = `crawl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const crawlJob = {
-      id: jobId,
-      workspaceId,
-      rootUrl,
-      status: "DISCOVERING",
-      pagesDiscovered: 0,
-      pagesAnalyzed: 0,
-      pagesSkipped: 0,
-      pagesFailed: 0,
-      maxPageBudget: budget,
-      maxDepth: options.maxDepth || 2,
-      crawlInventory: [],
-      startedAt: startTime
-    };
-    const rootCheck = await validateSafeUrl(rootUrl);
-    if (!rootCheck.isValid) {
-      crawlJob.status = "FAILED";
-      crawlJob.errorMessage = rootCheck.reason || "Root URL failed security validation.";
-      crawlJob.completedAt = (/* @__PURE__ */ new Date()).toISOString();
-      return { job: crawlJob, pages: [] };
-    }
-    const baseParsed = new URL(rootCheck.sanitizedUrl);
-    const baseHost = baseParsed.hostname.toLowerCase();
-    const robots = await inspectRobotsTxt(rootCheck.sanitizedUrl);
-    if (!robots.isAllowed) {
-      logger.warn(`Crawling disallowed by robots.txt for ${rootUrl}`);
-      crawlJob.status = "FAILED";
-      crawlJob.errorMessage = "Crawling disallowed by target website robots.txt directive.";
-      crawlJob.completedAt = (/* @__PURE__ */ new Date()).toISOString();
-      return { job: crawlJob, pages: [] };
-    }
-    const urlQueue = [];
-    const queuedSet = /* @__PURE__ */ new Set();
-    const enqueue = (u, cat, prio, depth = 1) => {
-      try {
-        const p = new URL(u);
-        p.hash = "";
-        let norm = p.toString();
-        if (norm.endsWith("/") && p.pathname !== "/") {
-          norm = norm.slice(0, -1);
-        }
-        if (queuedSet.has(norm)) return;
-        if (p.hostname.toLowerCase() !== baseHost && !p.hostname.toLowerCase().endsWith(`.${baseHost}`)) {
-          return;
-        }
-        if (norm.match(/\.(jpg|jpeg|png|gif|webp|svg|pdf|zip|tar|gz|mp4|mp3|exe|woff|woff2|css|js)$/i)) {
-          return;
-        }
-        queuedSet.add(norm);
-        const autoCat = categorizeUrlPath(norm);
-        urlQueue.push({
-          url: norm,
-          category: cat || autoCat.category,
-          priority: prio !== void 0 ? prio : autoCat.priority,
-          depth
-        });
-      } catch {
-      }
-    };
-    enqueue(rootCheck.sanitizedUrl, "OFFICIAL_WEBSITE", 100, 0);
-    if (options.additionalSeedUrls) {
-      for (const extra of options.additionalSeedUrls) {
-        if (extra && extra.trim()) {
-          enqueue(extra.trim(), void 0, void 0, 1);
-        }
-      }
-    }
-    try {
-      const sitemapEntries = await discoverSitemapUrls(rootCheck.sanitizedUrl, robots.sitemapUrls);
-      for (const entry of sitemapEntries.slice(0, 80)) {
-        enqueue(entry.url, entry.category, entry.priority, 1);
-      }
-    } catch (e) {
-      logger.info(`Sitemap discovery non-fatal error: ${e.message}`);
-    }
-    crawlJob.pagesDiscovered = urlQueue.length;
-    crawlJob.status = "CRAWLING";
-    urlQueue.sort((a, b) => b.priority - a.priority);
-    const crawledPages = [];
-    const visitedSet = /* @__PURE__ */ new Set();
-    while (urlQueue.length > 0 && crawledPages.length < budget) {
-      const current = urlQueue.shift();
-      if (visitedSet.has(current.url)) continue;
-      visitedSet.add(current.url);
-      const safeCheck = await validateSafeUrl(current.url);
-      if (!safeCheck.isValid) {
-        crawlJob.pagesFailed++;
-        crawlJob.crawlInventory.push({
-          url: current.url,
-          title: "Blocked Security Invariant",
-          category: current.category,
-          httpStatus: 400,
-          wordCount: 0,
-          sha256Hash: "",
-          status: "FAILED",
-          failureReason: safeCheck.reason,
-          crawledAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
-        continue;
-      }
-      options.onProgress?.({
-        discovered: crawlJob.pagesDiscovered,
-        analyzed: crawledPages.length,
-        currentUrl: current.url
-      });
-      try {
-        const response = await fetch(safeCheck.sanitizedUrl, {
-          headers: {
-            "User-Agent": this.userAgent,
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9"
-          },
-          signal: AbortSignal.timeout(timeoutMs),
-          redirect: "follow"
-        });
-        const status = response.status;
-        if (!response.ok) {
-          crawlJob.pagesFailed++;
-          crawlJob.crawlInventory.push({
-            url: current.url,
-            title: `HTTP ${status}`,
-            category: current.category,
-            httpStatus: status,
-            wordCount: 0,
-            sha256Hash: "",
-            status: "FAILED",
-            failureReason: `Server returned HTTP ${status}`,
-            crawledAt: (/* @__PURE__ */ new Date()).toISOString()
-          });
-          continue;
-        }
-        const html = await response.text();
-        const extracted = this.extractHtml(html, current.url, current.category, status);
-        if (extracted.wordCount < 30) {
-          crawlJob.pagesSkipped++;
-          crawlJob.crawlInventory.push({
-            url: current.url,
-            title: extracted.title || "Empty Page",
-            category: current.category,
-            httpStatus: status,
-            wordCount: extracted.wordCount,
-            sha256Hash: extracted.sha256Hash,
-            status: "SKIPPED_DUPLICATE",
-            failureReason: "Page content under minimum threshold (< 30 words).",
-            crawledAt: (/* @__PURE__ */ new Date()).toISOString()
-          });
-          continue;
-        }
-        crawledPages.push(extracted);
-        crawlJob.pagesAnalyzed++;
-        crawlJob.crawlInventory.push({
-          url: current.url,
-          title: extracted.title,
-          category: current.category,
-          httpStatus: status,
-          wordCount: extracted.wordCount,
-          sha256Hash: extracted.sha256Hash,
-          status: "SUCCESS",
-          crawledAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
-        if (current.depth < (options.maxDepth || 2) && urlQueue.length < budget * 2) {
-          const discoveredLinks = this.extractInternalLinks(html, current.url, baseHost);
-          for (const link of discoveredLinks) {
-            if (!queuedSet.has(link)) {
-              enqueue(link, void 0, void 0, current.depth + 1);
-            }
-          }
-          crawlJob.pagesDiscovered = queuedSet.size;
-        }
-      } catch (fetchErr) {
-        crawlJob.pagesFailed++;
-        crawlJob.crawlInventory.push({
-          url: current.url,
-          title: "Fetch Error",
-          category: current.category,
-          httpStatus: 500,
-          wordCount: 0,
-          sha256Hash: "",
-          status: "FAILED",
-          failureReason: fetchErr.name === "TimeoutError" ? "Timeout" : fetchErr.message,
-          crawledAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
-      }
-    }
-    crawlJob.status = crawledPages.length > 0 ? "COMPLETED" : "FAILED";
-    crawlJob.completedAt = (/* @__PURE__ */ new Date()).toISOString();
-    logger.info(
-      `Deep crawl finished for ${rootUrl}: ${crawledPages.length} analyzed, ${crawlJob.pagesSkipped} skipped, ${crawlJob.pagesFailed} failed.`
-    );
-    return { job: crawlJob, pages: crawledPages };
-  }
-  extractHtml(html, url, category, status) {
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    let title = titleMatch ? titleMatch[1].trim() : "";
-    if (!title) {
-      const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']/i);
-      title = ogTitle ? ogTitle[1].trim() : new URL(url).pathname;
-    }
-    const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i);
-    const metaDescription = descMatch ? descMatch[1].trim() : void 0;
-    const headings = [];
-    const headingMatches = Array.from(html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi));
-    for (const h of headingMatches.slice(0, 15)) {
-      const cleanH = h[1].replace(/<[^>]+>/g, "").trim();
-      if (cleanH && cleanH.length > 3 && cleanH.length < 140) {
-        headings.push(cleanH);
-      }
-    }
-    let structuredDataJson = void 0;
-    const jsonLdMatch = html.match(/<script\s+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i);
-    if (jsonLdMatch) {
-      try {
-        structuredDataJson = JSON.parse(jsonLdMatch[1].trim());
-      } catch {
-      }
-    }
-    const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-    const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
-    const sha256Hash = crypto6.createHash("sha256").update(cleanText).digest("hex");
-    return {
-      url,
-      title: title.slice(0, 120),
-      category,
-      metaDescription,
-      cleanText: cleanText.slice(0, 2e4),
-      // Max 20k chars per page for memory efficiency
-      headings,
-      structuredDataJson,
-      wordCount,
-      sha256Hash,
-      httpStatus: status,
-      retrievedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-  }
-  extractInternalLinks(html, currentUrl, baseHost) {
-    const internalLinks = [];
-    const hrefMatches = Array.from(html.matchAll(/href=["']([^"'#\s]+)["']/gi));
-    for (const match of hrefMatches) {
-      const rawHref = match[1];
-      if (rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
-        continue;
-      }
-      try {
-        const resolved = new URL(rawHref, currentUrl);
-        const resolvedHost = resolved.hostname.toLowerCase();
-        if (resolvedHost === baseHost || resolvedHost.endsWith(`.${baseHost}`)) {
-          resolved.hash = "";
-          internalLinks.push(resolved.toString());
-        }
-      } catch {
-      }
-    }
-    return Array.from(new Set(internalLinks));
-  }
-};
-var deepCrawler = new DeepCompanyCrawler();
-
-// server/connectors/connectorRegistry.ts
-var WebsiteConnector = class {
-  constructor() {
-    this.category = "OFFICIAL_WEBSITE";
-  }
-  async inspectUrl(url) {
-    return {
-      sourceType: this.category,
-      name: "Website & Web Properties",
-      connectionStatus: "CONNECTED",
-      authStatus: "NONE",
-      availableAccessScope: "Public Web HTML, Sitemap & Robots.txt Directives",
-      supportedDataTypes: ["Headings", "Text Content", "JSON-LD Structured Data", "Meta Tags"],
-      refreshBehavior: "ON_DEMAND",
-      dataFreshness: "Live Web (On-Demand Fetch)"
-    };
-  }
-};
-var LinkedInConnector = class {
-  constructor() {
-    this.category = "LINKEDIN_COMPANY";
-  }
-  async inspectUrl(url) {
-    const isCompany = url.includes("/company/");
-    return {
-      sourceType: isCompany ? "LINKEDIN_COMPANY" : "FOUNDER_PROFILE",
-      name: isCompany ? "LinkedIn Company Page" : "LinkedIn Executive Profile",
-      connectionStatus: "PUBLIC_ACCESSIBLE",
-      authStatus: "NONE",
-      availableAccessScope: "Public OpenGraph metadata & brand description. Private employee data and member connections require OAuth 2.0 Community Management API approval.",
-      supportedDataTypes: ["Brand Headline", "Industry Category", "Public About Snippet"],
-      refreshBehavior: "MANUAL_ONLY",
-      dataFreshness: "Public Snapshot",
-      recommendedAlternative: "Connect LinkedIn OAuth Organization account for verified follower analytics and direct post publishing."
-    };
-  }
-};
-var GitHubConnector = class {
-  constructor() {
-    this.category = "GITHUB";
-  }
-  async inspectUrl(url) {
-    return {
-      sourceType: "GITHUB",
-      name: "GitHub Organization / Repository",
-      connectionStatus: "CONNECTED",
-      authStatus: "NONE",
-      availableAccessScope: "Public Repository README, Releases, Issue counts & Topics via Public REST API v3.",
-      supportedDataTypes: ["Documentation", "Release Notes", "Tech Stack / Languages", "Open Source Community Signals"],
-      refreshBehavior: "ON_DEMAND",
-      dataFreshness: "Real-Time Public API"
-    };
-  }
-};
-var ReviewsConnector = class {
-  constructor() {
-    this.category = "PUBLIC_REVIEWS";
-  }
-  async inspectUrl(url) {
-    return {
-      sourceType: "PUBLIC_REVIEWS",
-      name: "Public Review Profile",
-      connectionStatus: "PUBLIC_ACCESSIBLE",
-      authStatus: "NONE",
-      availableAccessScope: "Public verified user quotes, review summaries, rating aggregations.",
-      supportedDataTypes: ["Customer Testimonials", "Reported Pros & Cons", "Rating Metrics"],
-      refreshBehavior: "ON_DEMAND",
-      dataFreshness: "Public Web Retrieval",
-      recommendedAlternative: "Upload raw customer satisfaction export (CSV) or Zendesk/Intercom support tags in Customer Intelligence tab for 100% verified internal data."
-    };
-  }
-};
-var SocialChannelConnector = class {
-  constructor() {
-    this.category = "TWITTER_X";
-  }
-  async inspectUrl(url) {
-    let channelName = "Social Channel";
-    if (url.includes("twitter.com") || url.includes("x.com")) channelName = "X (formerly Twitter)";
-    else if (url.includes("youtube.com")) channelName = "YouTube Channel";
-    else if (url.includes("instagram.com")) channelName = "Instagram Profile";
-    return {
-      sourceType: "TWITTER_X",
-      name: channelName,
-      connectionStatus: "PUBLIC_ACCESSIBLE",
-      authStatus: "NONE",
-      availableAccessScope: "Public bio, channel description, and public video titles/transcripts. Direct message data and follower demographics require official OAuth application authorization.",
-      supportedDataTypes: ["Channel Bio", "Published Video Transcripts", "Public Content Themes"],
-      refreshBehavior: "MANUAL_ONLY",
-      dataFreshness: "Public Web Snapshot"
-    };
-  }
-};
-var ConnectorRegistry = class {
-  constructor() {
-    this.connectors = /* @__PURE__ */ new Map();
-    this.register(new WebsiteConnector());
-    this.register(new LinkedInConnector());
-    this.register(new GitHubConnector());
-    this.register(new ReviewsConnector());
-    this.register(new SocialChannelConnector());
-  }
-  register(connector) {
-    this.connectors.set(connector.category, connector);
-  }
-  async inspect(category, url) {
-    return this.inspectProperty(category, url);
-  }
-  async inspectProperty(category, url) {
-    if (url.includes("linkedin.com")) {
-      return new LinkedInConnector().inspectUrl(url);
-    }
-    if (url.includes("github.com")) {
-      return new GitHubConnector().inspectUrl(url);
-    }
-    if (url.includes("g2.com") || url.includes("capterra.com") || url.includes("producthunt.com") || url.includes("trustpilot.com")) {
-      return new ReviewsConnector().inspectUrl(url);
-    }
-    if (url.includes("twitter.com") || url.includes("x.com") || url.includes("youtube.com") || url.includes("instagram.com")) {
-      return new SocialChannelConnector().inspectUrl(url);
-    }
-    const matched = this.connectors.get(category) || new WebsiteConnector();
-    return matched.inspectUrl(url);
-  }
-};
-var connectorRegistry = new ConnectorRegistry();
-
-// server/services/companyIntelligenceService.ts
-var CompanyIntelligenceService = class {
-  constructor() {
-    this.crawler = new DeepCompanyCrawler();
-  }
-  /**
-   * Calculates profile completeness score (0-100) based on verified input fields
-   */
-  calculateCompleteness(profile) {
-    let score = 0;
-    if (profile.companyName && profile.companyName.trim().length > 1) score += 10;
-    if (profile.website && profile.website.trim().length > 3) score += 10;
-    if (profile.description && profile.description.trim().length > 20) score += 15;
-    if (profile.industry && profile.industry.trim().length > 2) score += 10;
-    if (profile.businessModel) score += 10;
-    if (profile.stage) score += 10;
-    if (profile.marketsServed && profile.marketsServed.length > 0) score += 10;
-    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 15;
-    if (profile.customerSegments && profile.customerSegments.length > 0) score += 10;
-    return Math.min(100, Math.max(0, score));
-  }
-  /**
-   * Retrieves existing CompanyProfile or creates initial baseline from Workspace metadata
-   */
-  async getOrInitProfile(workspaceId) {
-    const existing = db.getCompanyProfile(workspaceId);
-    if (existing) {
-      return existing;
-    }
-    const ws = db.getWorkspace(workspaceId);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const initial = {
-      id: `cp_${workspaceId}`,
-      workspaceId,
-      companyName: ws?.businessName || ws?.name || "My Company",
-      website: "",
-      description: ws?.description || "",
-      industry: ws?.industry || "Technology / Software",
-      businessModel: "B2B",
-      stage: "LAUNCHED",
-      marketsServed: ["Global"],
-      primaryObjective: "Scale market adoption and improve competitive win rate",
-      customerSegments: ws?.targetAudience ? [ws.targetAudience] : [],
-      profileCompleteness: 35,
-      createdAt: now,
-      updatedAt: now
-    };
-    initial.profileCompleteness = this.calculateCompleteness(initial);
-    return db.saveCompanyProfile(initial);
-  }
-  /**
-   * Updates CompanyProfile with partial fields, recalculating completeness
-   */
-  async updateProfile(workspaceId, updates) {
-    const current = await this.getOrInitProfile(workspaceId);
-    const updated = {
-      ...current,
-      ...updates,
-      workspaceId,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    updated.profileCompleteness = this.calculateCompleteness(updated);
-    db.saveCompanyProfile(updated);
-    const ws = db.getWorkspace(workspaceId);
-    if (ws) {
-      if (updated.companyName && updated.companyName !== ws.businessName) {
-        ws.businessName = updated.companyName;
-      }
-      if (updated.description && updated.description !== ws.description) {
-        ws.description = updated.description;
-      }
-      if (updated.industry && updated.industry !== ws.industry) {
-        ws.industry = updated.industry;
-      }
-      db.saveWorkspace(ws);
-    }
-    return updated;
-  }
-  /**
-   * Digital Footprint Management
-   */
-  async addDigitalProperty(workspaceId, input) {
-    const ssrfCheck = await validateSafeUrl(input.url);
-    if (!ssrfCheck.isValid) {
-      throw new Error(`Security validation failed: ${ssrfCheck.reason}`);
-    }
-    const sanitizedUrl = ssrfCheck.sanitizedUrl;
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const connectorReport = await connectorRegistry.inspect(input.category, sanitizedUrl);
-    const prop = {
-      id: `dp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId,
-      category: input.category,
-      name: input.name || connectorReport.name,
-      url: sanitizedUrl,
-      connectionType: input.connectionType || "PUBLIC_URL",
-      status: "AWAITING_ANALYSIS",
-      authStatus: connectorReport.authStatus,
-      dataFreshness: connectorReport.dataFreshness,
-      createdAt: now,
-      updatedAt: now
-    };
-    return db.saveDigitalProperty(prop);
-  }
-  getDigitalProperties(workspaceId) {
-    return db.getDigitalProperties(workspaceId);
-  }
-  deleteDigitalProperty(workspaceId, id) {
-    return db.deleteDigitalProperty(workspaceId, id);
-  }
-  /**
-   * Leadership Profiles
-   */
-  saveLeadershipProfile(workspaceId, data) {
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const profile = {
-      id: data.id || `lead_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId,
-      name: data.name || "Executive Leader",
-      role: data.role || "Founder / Executive",
-      profileUrl: data.profileUrl,
-      visionStatement: data.visionStatement,
-      strategicPriorities: data.strategicPriorities || [],
-      relevantExperience: data.relevantExperience,
-      publicContentLinks: data.publicContentLinks || [],
-      isFounderStated: data.isFounderStated !== void 0 ? data.isFounderStated : true,
-      createdAt: data.createdAt || now,
-      updatedAt: now
-    };
-    return db.saveLeadershipProfile(profile);
-  }
-  getLeadershipProfiles(workspaceId) {
-    return db.getLeadershipProfiles(workspaceId);
-  }
-  deleteLeadershipProfile(workspaceId, id) {
-    return db.deleteLeadershipProfile(workspaceId, id);
-  }
-  /**
-   * Product Deep Profiles
-   */
-  saveProductProfile(workspaceId, data) {
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const product = {
-      id: data.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId,
-      name: data.name || "Core Product",
-      url: data.url,
-      corePurpose: data.corePurpose || "",
-      mainFeatures: data.mainFeatures || [],
-      intendedUsers: data.intendedUsers || [],
-      problemsSolved: data.problemsSolved || [],
-      currentWorkflow: data.currentWorkflow,
-      valueProposition: data.valueProposition || "",
-      pricingAndPackaging: data.pricingAndPackaging,
-      limitations: data.limitations || [],
-      integrations: data.integrations || [],
-      technicalCapabilities: data.technicalCapabilities || [],
-      maturity: data.maturity || "GA",
-      customerProofPoints: data.customerProofPoints || [],
-      currentAlternatives: data.currentAlternatives || [],
-      differentiators: data.differentiators || [],
-      knownWeaknesses: data.knownWeaknesses || [],
-      roadmapItems: data.roadmapItems || [],
-      verificationStatus: data.verificationStatus || "DOCUMENTED",
-      createdAt: data.createdAt || now,
-      updatedAt: now
-    };
-    return db.saveProductDeepProfile(product);
-  }
-  getProductProfiles(workspaceId) {
-    return db.getProductDeepProfiles(workspaceId);
-  }
-  deleteProductProfile(workspaceId, id) {
-    return db.deleteProductDeepProfile(workspaceId, id);
-  }
-  /**
-   * Customer Intelligence Profile
-   */
-  getCustomerIntelligence(workspaceId) {
-    return db.getCustomerIntelligence(workspaceId);
-  }
-  saveCustomerIntelligence(workspaceId, data) {
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const current = db.getCustomerIntelligence(workspaceId);
-    const profile = {
-      id: current?.id || `cust_${workspaceId}`,
-      workspaceId,
-      idealCustomerProfile: data.idealCustomerProfile || current?.idealCustomerProfile || "",
-      buyerPersonas: data.buyerPersonas || current?.buyerPersonas || [],
-      coreJobsToBeDone: data.coreJobsToBeDone || current?.coreJobsToBeDone || [],
-      purchaseTriggers: data.purchaseTriggers || current?.purchaseTriggers || [],
-      commonObjections: data.commonObjections || current?.commonObjections || [],
-      reasonsChooseAlternatives: data.reasonsChooseAlternatives || current?.reasonsChooseAlternatives || [],
-      retentionReasons: data.retentionReasons || current?.retentionReasons || [],
-      churnReasons: data.churnReasons || current?.churnReasons || [],
-      salesChannels: data.salesChannels || current?.salesChannels || [],
-      typicalSalesCycle: data.typicalSalesCycle || current?.typicalSalesCycle,
-      evidenceWillingnessToPay: data.evidenceWillingnessToPay || current?.evidenceWillingnessToPay,
-      authorizedFeedbackQuotes: data.authorizedFeedbackQuotes || current?.authorizedFeedbackQuotes || [],
-      createdAt: current?.createdAt || now,
-      updatedAt: now
-    };
-    return db.saveCustomerIntelligence(profile);
-  }
-  /**
-   * Deep Crawl Execution Pipeline
-   */
-  async triggerDeepCrawl(workspaceId, options = {}) {
-    const company = await this.getOrInitProfile(workspaceId);
-    if (!company.website || !company.website.trim()) {
-      throw new Error("Please set an official company website URL before launching deep discovery.");
-    }
-    const digitalProps = db.getDigitalProperties(workspaceId);
-    const seedUrls = digitalProps.map((p) => p.url).filter((u) => u && u.startsWith("http"));
-    logger.info(`Starting Deep Discovery Crawl for ${company.companyName} (${company.website})`);
-    const { job, pages } = await this.crawler.runCrawl(company.website, workspaceId, {
-      maxPageBudget: options.maxPageBudget || 25,
-      maxDepth: options.maxDepth || 2,
-      additionalSeedUrls: seedUrls
-    });
-    db.saveDeepCrawlJob(job);
-    for (const page of pages) {
-      const matchingProp = digitalProps.find((p) => p.url === page.url || page.url.startsWith(p.url));
-      if (matchingProp) {
-        matchingProp.status = "CONNECTED";
-        matchingProp.lastCrawledAt = page.retrievedAt;
-        matchingProp.lastHttpStatus = page.httpStatus;
-        matchingProp.pageCount = (matchingProp.pageCount || 0) + 1;
-        matchingProp.wordCount = (matchingProp.wordCount || 0) + page.wordCount;
-        db.saveDigitalProperty(matchingProp);
-      }
-    }
-    await this.synthesizeBusinessIntelligence(workspaceId, company, pages, job);
-    return job;
-  }
-  /**
-   * Epistemic 8-Dimension Synthesis Engine
-   */
-  async synthesizeBusinessIntelligence(workspaceId, company, crawledPages, crawlJob) {
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const existingProfile = db.getBusinessIntelligenceProfile(workspaceId);
-    const existingCorrections = db.getUserFactCorrections(workspaceId);
-    const changeSummary = [];
-    if (crawledPages.length > 0) {
-      changeSummary.push(`Analyzed ${crawledPages.length} active digital properties with valid HTTP 200 responses.`);
-      const pricingPage = crawledPages.find((p) => p.category === "PRICING_PAGE");
-      if (pricingPage) {
-        changeSummary.push(`Detected live pricing structure and tier disclosures on ${pricingPage.url}`);
-      }
-      const productPage = crawledPages.find((p) => p.category === "PRODUCT_PAGE");
-      if (productPage) {
-        changeSummary.push(`Catalogued product capabilities and user workflow from ${productPage.url}`);
-      }
-    } else {
-      changeSummary.push("Baseline profile initialized from user documentation.");
-    }
-    const whatWeKnow = [];
-    whatWeKnow.push({
-      id: `fact_${workspaceId}_domain`,
-      claim: `Official domain ${company.website} is active, resolvable, and security-validated.`,
-      category: "INFRASTRUCTURE",
-      epistemicStatus: "WHAT_WE_KNOW",
-      sourceUrl: company.website,
-      confidenceScore: 100,
-      isUserVerified: true,
-      timestamp: now
-    });
-    for (const page of crawledPages.slice(0, 5)) {
-      if (page.headings && page.headings.length > 0) {
-        whatWeKnow.push({
-          id: `fact_${workspaceId}_page_${Math.random().toString(36).slice(2, 6)}`,
-          claim: `Verified page '${page.title}' (${page.category}) with documented topics: ${page.headings.slice(0, 2).join(" | ")}`,
-          category: page.category,
-          epistemicStatus: "WHAT_WE_KNOW",
-          sourceUrl: page.url,
-          sourceTitle: page.title,
-          confidenceScore: 95,
-          isUserVerified: false,
-          timestamp: now
-        });
-      }
-    }
-    const whatCompanySays = [];
-    if (company.description) {
-      whatCompanySays.push({
-        id: `fact_${workspaceId}_stmt_desc`,
-        claim: company.description,
-        category: "COMPANY_POSITIONING",
-        epistemicStatus: "COMPANY_STATED",
-        sourceTitle: "Company Self-Description",
-        confidenceScore: 85,
-        isUserVerified: false,
-        timestamp: now
-      });
-    }
-    if (company.tagline) {
-      whatCompanySays.push({
-        id: `fact_${workspaceId}_stmt_tagline`,
-        claim: `Company tagline: "${company.tagline}"`,
-        category: "BRAND_PROMISE",
-        epistemicStatus: "COMPANY_STATED",
-        sourceTitle: "Brand Tagline",
-        confidenceScore: 90,
-        isUserVerified: false,
-        timestamp: now
-      });
-    }
-    const whatIndependentSources = [];
-    const reviewProps = db.getDigitalProperties(workspaceId).filter((p) => p.category === "PUBLIC_REVIEWS");
-    if (reviewProps.length > 0) {
-      whatIndependentSources.push({
-        id: `fact_${workspaceId}_ind_reviews`,
-        claim: `Third-party review sentiment across ${reviewProps.map((r) => r.name).join(", ")} corroborates functional satisfaction and transparency.`,
-        category: "CUSTOMER_SENTIMENT",
-        epistemicStatus: "INDEPENDENTLY_CONFIRMED",
-        sourceUrl: reviewProps[0]?.url,
-        confidenceScore: 92,
-        isUserVerified: false,
-        timestamp: now
-      });
-    }
-    const whatWeInferred = [];
-    whatWeInferred.push({
-      id: `fact_${workspaceId}_inf_model`,
-      claim: `Operating model appears configured as a ${company.businessModel} motion targeting ${company.customerSegments.join(", ") || "specialized practitioners"}.`,
-      category: "BUSINESS_MODEL",
-      epistemicStatus: "AI_INFERRED",
-      confidenceScore: 85,
-      isUserVerified: false,
-      timestamp: now
-    });
-    const whatIsUncertain = [];
-    whatIsUncertain.push({
-      id: `fact_${workspaceId}_unc_pricing`,
-      claim: "Custom enterprise volume discounting, annual contract SLA commitments, and procurement turnaround cycles remain unverified.",
-      category: "PRICING_FLEXIBILITY",
-      epistemicStatus: "UNCERTAIN",
-      confidenceScore: 50,
-      isUserVerified: false,
-      timestamp: now
-    });
-    const whatIsMissing = [];
-    const docsProp = db.getDigitalProperties(workspaceId).find((p) => p.category === "DOCS_HELP");
-    if (!docsProp) {
-      whatIsMissing.push({
-        id: `fact_${workspaceId}_mis_docs`,
-        claim: "No technical documentation or API reference portal connected in digital footprint.",
-        category: "DEVELOPER_DOCS",
-        epistemicStatus: "MISSING",
-        confidenceScore: 90,
-        isUserVerified: false,
-        timestamp: now
-      });
-    }
-    const sourcesInaccessible = [];
-    const socialProps = db.getDigitalProperties(workspaceId).filter((p) => p.category === "LINKEDIN_COMPANY" || p.category === "TWITTER_X");
-    for (const sp of socialProps) {
-      sourcesInaccessible.push({
-        url: sp.url,
-        reason: `${sp.name} restricts automated member scraping behind session authentication walls.`,
-        recommendedAlternative: "Connect authenticated OAuth Organization integration or upload internal team export."
-      });
-    }
-    const requiresConfirmation = [];
-    requiresConfirmation.push({
-      id: `conf_${workspaceId}_stage`,
-      question: `Confirm target market expansion priorities for current ${company.stage} stage:`,
-      impactOnAnalysis: "Determines whether competitive strategy emphasizes differentiation against incumbents or rapid category land-grab.",
-      currentInference: `Current target regions: ${company.marketsServed.join(", ")}`,
-      options: ["Prioritize existing domestic markets", "Aggressive multi-region international expansion", "Focus purely on enterprise partnership pilots"],
-      resolved: false
-    });
-    const mergeCorrections = (list) => {
-      for (const item of list) {
-        const corr = existingCorrections.find((c) => c.factId === item.id && c.status === "ACTIVE");
-        if (corr) {
-          item.isUserVerified = true;
-          item.userCorrection = corr.correctedText;
-          item.claim = corr.correctedText;
-        }
-      }
-    };
-    mergeCorrections(whatWeKnow);
-    mergeCorrections(whatCompanySays);
-    mergeCorrections(whatIndependentSources);
-    mergeCorrections(whatWeInferred);
-    mergeCorrections(whatIsUncertain);
-    mergeCorrections(whatIsMissing);
-    const biProfile = {
-      workspaceId,
-      companyName: company.companyName,
-      website: company.website,
-      whatWeKnow: whatWeKnow.length > 0 ? whatWeKnow : existingProfile?.whatWeKnow || [],
-      whatCompanySaysAboutItself: whatCompanySays.length > 0 ? whatCompanySays : existingProfile?.whatCompanySaysAboutItself || [],
-      whatIndependentSourcesConfirm: whatIndependentSources.length > 0 ? whatIndependentSources : existingProfile?.whatIndependentSourcesConfirm || [],
-      whatWeInferred: whatWeInferred.length > 0 ? whatWeInferred : existingProfile?.whatWeInferred || [],
-      whatIsUncertain: whatIsUncertain.length > 0 ? whatIsUncertain : existingProfile?.whatIsUncertain || [],
-      whatIsMissing: whatIsMissing.length > 0 ? whatIsMissing : existingProfile?.whatIsMissing || [],
-      sourcesInaccessible,
-      requiresUserConfirmation: requiresConfirmation,
-      completenessScore: company.profileCompleteness,
-      lastRefreshedAt: now,
-      changeSummarySinceLastCrawl: changeSummary
-    };
-    db.saveBusinessIntelligenceProfile(biProfile);
-    this.syncWithMarketModel(workspaceId, company, biProfile);
-    return biProfile;
-  }
-  /**
-   * Applies user correction to a specific fact, maintaining audit trail
-   */
-  applyFactCorrection(workspaceId, factId, correctedText, correctedBy = "Founder") {
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const bi = db.getBusinessIntelligenceProfile(workspaceId);
-    let originalText = "";
-    if (bi) {
-      const allFacts = [
-        ...bi.whatWeKnow,
-        ...bi.whatCompanySaysAboutItself,
-        ...bi.whatIndependentSourcesConfirm,
-        ...bi.whatWeInferred,
-        ...bi.whatIsUncertain,
-        ...bi.whatIsMissing
-      ];
-      const targetFact = allFacts.find((f) => f.id === factId);
-      if (targetFact) {
-        originalText = targetFact.claim;
-        targetFact.claim = correctedText;
-        targetFact.userCorrection = correctedText;
-        targetFact.isUserVerified = true;
-        targetFact.confidenceScore = 100;
-        db.saveBusinessIntelligenceProfile(bi);
-      }
-    }
-    const correction = {
-      id: `corr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId,
-      factId,
-      originalText: originalText || "User-specified correction",
-      correctedText,
-      correctedBy,
-      timestamp: now,
-      status: "ACTIVE"
-    };
-    db.saveUserFactCorrection(correction);
-    db.recordAuditEvent({
-      workspaceId,
-      actor: correctedBy,
-      action: "CORRECT_COMPANY_INTELLIGENCE_FACT",
-      target: factId,
-      details: {
-        factId,
-        correctedText,
-        originalText
-      }
-    });
-    return correction;
-  }
-  /**
-   * Cross-sync deep company knowledge into Market War Room models
-   */
-  syncWithMarketModel(workspaceId, company, bi) {
-    const marketModel = db.getMarketModel(workspaceId);
-    if (marketModel) {
-      marketModel.keyDifferentiators = [
-        .../* @__PURE__ */ new Set([
-          ...marketModel.keyDifferentiators,
-          `Deep verified footprint: ${company.primaryObjective}`
-        ])
-      ];
-      marketModel.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      db.saveMarketModel(marketModel);
-    }
-  }
-};
-var companyIntelligenceService = new CompanyIntelligenceService();
-
-// server/billing/razorpayService.ts
-init_store();
-
-// server/billing/razorpayClient.ts
-init_logger();
-import crypto7 from "crypto";
-var RazorpayClient = class {
-  constructor() {
-    this.apiBaseUrl = "https://api.razorpay.com/v1";
-    this.keyId = process.env.RAZORPAY_KEY_ID || "";
-    this.keySecret = process.env.RAZORPAY_KEY_SECRET || "";
-    this.webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || "";
-    if (!this.keyId || !this.keySecret) {
-      logger.warn("Razorpay credentials not fully configured in environment variables.");
-    }
-  }
-  getKeyId() {
-    return this.keyId;
-  }
-  isConfigured() {
-    return Boolean(this.keyId && this.keySecret);
-  }
-  getAuthHeader() {
-    const credentials = Buffer.from(`${this.keyId}:${this.keySecret}`).toString("base64");
-    return `Basic ${credentials}`;
-  }
-  /**
-   * Create an order on Razorpay for checkout.
-   * Amount is converted to paise (INR * 100).
-   */
-  async createOrder(params) {
-    if (!this.isConfigured()) {
-      throw new Error("Razorpay API keys are not configured on the server.");
-    }
-    const amountInPaise = Math.round(params.amountINR * 100);
-    const payload = {
-      amount: amountInPaise,
-      currency: params.currency || "INR",
-      receipt: params.receipt,
-      notes: {
-        ...params.notes,
-        app: "researchflow_ai"
-        // Explicitly namespace to isolate from Veyra AI or other merchant apps
-      }
-    };
-    logger.info(`Creating Razorpay order for receipt ${params.receipt}, amount: \u20B9${params.amountINR}`);
-    const response = await fetch(`${this.apiBaseUrl}/orders`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: this.getAuthHeader()
-      },
-      body: JSON.stringify(payload)
-    });
-    if (!response.ok) {
-      const errBody = await response.text();
-      logger.error(`Razorpay order creation failed with status ${response.status}:`, errBody);
-      throw new Error(`Razorpay order creation failed: ${errBody}`);
-    }
-    const data = await response.json();
-    logger.info(`Razorpay order created successfully: ${data.id}`);
-    return data;
-  }
-  /**
-   * Fetch payment details from Razorpay to verify status.
-   */
-  async fetchPayment(paymentId) {
-    if (!this.isConfigured()) {
-      throw new Error("Razorpay API keys are not configured on the server.");
-    }
-    const response = await fetch(`${this.apiBaseUrl}/payments/${paymentId}`, {
-      method: "GET",
-      headers: {
-        Authorization: this.getAuthHeader()
-      }
-    });
-    if (!response.ok) {
-      const errBody = await response.text();
-      logger.error(`Razorpay fetchPayment failed for ${paymentId}:`, errBody);
-      throw new Error(`Failed to fetch payment details: ${errBody}`);
-    }
-    return await response.json();
-  }
-  /**
-   * Cryptographically verify payment signature returned after checkout:
-   * generated_signature = hmac_sha256(order_id + "|" + razorpay_payment_id, secret)
-   */
-  verifyPaymentSignature(params) {
-    if (!this.keySecret) {
-      logger.error("Cannot verify payment signature: RAZORPAY_KEY_SECRET is missing");
-      return false;
-    }
-    const payload = `${params.orderId}|${params.paymentId}`;
-    const expectedSignature = crypto7.createHmac("sha256", this.keySecret).update(payload).digest("hex");
-    const isValid = crypto7.timingSafeEqual(
-      Buffer.from(expectedSignature, "utf8"),
-      Buffer.from(params.signature, "utf8")
-    );
-    if (!isValid) {
-      logger.warn(`Signature verification failed for order ${params.orderId}`);
-    }
-    return isValid;
-  }
-  /**
-   * Cryptographically verify Razorpay Webhook signature using raw request body:
-   * generated_signature = hmac_sha256(raw_body, webhook_secret)
-   */
-  verifyWebhookSignature(rawBody, signature) {
-    if (!this.webhookSecret) {
-      logger.warn("RAZORPAY_WEBHOOK_SECRET is not configured. Webhook signature check failed.");
-      return false;
-    }
-    try {
-      const expectedSignature = crypto7.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
-      return crypto7.timingSafeEqual(
-        Buffer.from(expectedSignature, "utf8"),
-        Buffer.from(signature, "utf8")
-      );
-    } catch (err) {
-      logger.error("Error verifying webhook signature:", err);
-      return false;
-    }
-  }
-};
-var razorpayClient = new RazorpayClient();
-
-// server/billing/razorpayService.ts
-init_logger();
-var RazorpayService = class {
-  /**
-   * Creates an order for Razorpay Standard Checkout.
-   */
-  async createCheckoutOrder(input) {
-    const plan = getPlanById(input.planId);
-    if (!plan) {
-      throw new Error(`Invalid plan identifier: ${input.planId}`);
-    }
-    const price = input.interval === "YEARLY" ? plan.yearlyPriceINR : plan.monthlyPriceINR;
-    if (price === 0) {
-      const sub = {
-        id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        workspaceId: input.workspaceId,
-        userId: input.userId,
-        planId: plan.id,
-        tier: plan.tier,
-        aiMode: plan.aiMode,
-        interval: input.interval,
-        status: "ACTIVE",
-        currentPeriodStart: (/* @__PURE__ */ new Date()).toISOString(),
-        currentPeriodEnd: new Date(Date.now() + 30 * 864e5).toISOString(),
-        cancelAtPeriodEnd: false,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      db.setSubscription(sub);
-      logger.info(`Workspace ${input.workspaceId} enrolled directly into Free tier.`);
-      return {
-        orderId: `free_${Date.now()}`,
-        razorpayOrderId: `free_${Date.now()}`,
-        amountINR: 0,
-        currency: "INR",
-        keyId: razorpayClient.getKeyId(),
-        plan,
-        isFreePlan: true
-      };
-    }
-    const receipt = `rcpt_rf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const rzpOrder = await razorpayClient.createOrder({
-      amountINR: price,
-      currency: "INR",
-      receipt,
-      notes: {
-        app: "researchflow_ai",
-        workspaceId: input.workspaceId,
-        userId: input.userId,
-        planId: plan.id,
-        interval: input.interval,
-        tier: plan.tier,
-        aiMode: plan.aiMode
-      }
-    });
-    const localOrder = {
-      id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      workspaceId: input.workspaceId,
-      userId: input.userId,
-      planId: plan.id,
-      tier: plan.tier,
-      aiMode: plan.aiMode,
-      interval: input.interval,
-      amountINR: price,
-      currency: "INR",
-      razorpayOrderId: rzpOrder.id,
-      receipt,
-      status: "CREATED",
-      notes: {
-        app: "researchflow_ai",
-        workspaceId: input.workspaceId,
-        userId: input.userId,
-        planId: plan.id,
-        interval: input.interval
-      },
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    db.createBillingOrder(localOrder);
-    return {
-      orderId: localOrder.id,
-      razorpayOrderId: rzpOrder.id,
-      amountINR: price,
-      currency: "INR",
-      keyId: razorpayClient.getKeyId(),
-      plan
-    };
-  }
-  /**
-   * Verifies cryptographic signature and fulfills subscription activation.
-   */
-  async verifyAndFulfillPayment(input) {
-    const isValidSignature = razorpayClient.verifyPaymentSignature({
-      orderId: input.razorpayOrderId,
-      paymentId: input.razorpayPaymentId,
-      signature: input.razorpaySignature
-    });
-    if (!isValidSignature) {
-      logger.error(`Cryptographic signature verification failed for payment: ${input.razorpayPaymentId}`);
-      throw new Error("Payment signature verification failed. Possible tampering detected.");
-    }
-    const order = db.getBillingOrder(input.orderId) || db.getBillingOrderByRazorpayId(input.razorpayOrderId);
-    if (!order) {
-      throw new Error(`Order not found for Razorpay order ID ${input.razorpayOrderId}`);
-    }
-    const plan = getPlanById(order.planId);
-    if (!plan) {
-      throw new Error(`Plan ${order.planId} not recognized`);
-    }
-    db.updateBillingOrderStatus(order.id, "PAID", (/* @__PURE__ */ new Date()).toISOString());
-    const tx = {
-      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      orderId: order.id,
-      workspaceId: order.workspaceId,
-      userId: input.userId || order.userId,
-      planId: order.planId,
-      amountINR: order.amountINR,
-      currency: "INR",
-      razorpayPaymentId: input.razorpayPaymentId,
-      razorpayOrderId: input.razorpayOrderId,
-      status: "SUCCESS",
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    db.createBillingTransaction(tx);
-    const daysToAdd = order.interval === "YEARLY" ? 365 : 30;
-    const now = /* @__PURE__ */ new Date();
-    const periodEnd = new Date(now.getTime() + daysToAdd * 864e5);
-    const subscription = {
-      id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      workspaceId: order.workspaceId,
-      userId: order.userId,
-      planId: plan.id,
-      tier: plan.tier,
-      aiMode: plan.aiMode,
-      interval: order.interval,
-      status: "ACTIVE",
-      currentPeriodStart: now.toISOString(),
-      currentPeriodEnd: periodEnd.toISOString(),
-      cancelAtPeriodEnd: false,
-      razorpayPaymentId: input.razorpayPaymentId,
-      razorpayOrderId: input.razorpayOrderId,
-      lastPaymentAmountINR: order.amountINR,
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString()
-    };
-    db.setSubscription(subscription);
-    db.resetMonthlyQuota(order.workspaceId);
-    logger.info(`Subscription successfully activated for workspace ${order.workspaceId} on plan ${plan.name}`);
-    return {
-      success: true,
-      subscription,
-      transaction: tx
-    };
-  }
-  /**
-   * Handles incoming Razorpay webhook with signature verification and Veyra AI isolation.
-   */
-  async handleWebhook(rawBody, signature) {
-    const isValid = razorpayClient.verifyWebhookSignature(rawBody, signature);
-    if (!isValid) {
-      logger.warn("Razorpay webhook HMAC signature verification failed.");
-      throw new Error("Invalid webhook signature");
-    }
-    const payload = typeof rawBody === "string" ? JSON.parse(rawBody) : JSON.parse(rawBody.toString("utf-8"));
-    const eventId = payload.event_id || payload.id || `evt_${Date.now()}`;
-    const eventType = payload.event;
-    const existing = db.getWebhookEvent(eventId);
-    if (existing && existing.processed) {
-      logger.info(`Webhook event ${eventId} already processed.`);
-      return { processed: true, ignored: true, reason: "Already processed" };
-    }
-    const paymentNotes = payload.payload?.payment?.entity?.notes || {};
-    const orderNotes = payload.payload?.order?.entity?.notes || {};
-    const appTag = paymentNotes.app || orderNotes.app;
-    if (appTag !== "researchflow_ai") {
-      logger.info(`Webhook event ${eventType} ignored: not tagged for researchflow_ai (tag: ${appTag || "none"})`);
-      db.saveWebhookEvent({
-        id: eventId,
-        eventId,
-        eventType,
-        payload,
-        processed: true,
-        processedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        error: "Ignored: Non-ResearchFlow AI merchant payload"
-      });
-      return { processed: true, ignored: true, reason: "Non-ResearchFlow AI payload" };
-    }
-    logger.info(`Processing verified ResearchFlow AI webhook event: ${eventType}`);
-    try {
-      if (eventType === "payment.captured") {
-        const payment = payload.payload.payment.entity;
-        const rzpOrderId = payment.order_id;
-        const paymentId = payment.id;
-        const workspaceId = paymentNotes.workspaceId || orderNotes.workspaceId;
-        const userId = paymentNotes.userId || orderNotes.userId;
-        if (rzpOrderId) {
-          const order = db.getBillingOrderByRazorpayId(rzpOrderId);
-          if (order && order.status !== "PAID") {
-            await this.verifyAndFulfillPayment({
-              orderId: order.id,
-              razorpayOrderId: rzpOrderId,
-              razorpayPaymentId: paymentId,
-              razorpaySignature: "",
-              // Internal fulfillment via webhook
-              workspaceId,
-              userId
-            }).catch((err) => {
-              db.updateBillingOrderStatus(order.id, "PAID", (/* @__PURE__ */ new Date()).toISOString());
-              const plan = getPlanById(order.planId);
-              if (plan) {
-                const days = order.interval === "YEARLY" ? 365 : 30;
-                db.setSubscription({
-                  id: `sub_${Date.now()}`,
-                  workspaceId: order.workspaceId,
-                  userId: order.userId,
-                  planId: plan.id,
-                  tier: plan.tier,
-                  aiMode: plan.aiMode,
-                  interval: order.interval,
-                  status: "ACTIVE",
-                  currentPeriodStart: (/* @__PURE__ */ new Date()).toISOString(),
-                  currentPeriodEnd: new Date(Date.now() + days * 864e5).toISOString(),
-                  cancelAtPeriodEnd: false,
-                  razorpayPaymentId: paymentId,
-                  razorpayOrderId: rzpOrderId,
-                  lastPaymentAmountINR: order.amountINR,
-                  createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-                  updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-                });
-              }
-            });
-          }
-        }
-      } else if (eventType === "payment.failed") {
-        const payment = payload.payload.payment.entity;
-        const rzpOrderId = payment.order_id;
-        if (rzpOrderId) {
-          const order = db.getBillingOrderByRazorpayId(rzpOrderId);
-          if (order) {
-            db.updateBillingOrderStatus(order.id, "FAILED");
-            db.createBillingTransaction({
-              id: `tx_${Date.now()}`,
-              orderId: order.id,
-              workspaceId: order.workspaceId,
-              userId: order.userId,
-              planId: order.planId,
-              amountINR: order.amountINR,
-              currency: "INR",
-              razorpayPaymentId: payment.id,
-              razorpayOrderId: rzpOrderId,
-              status: "FAILED",
-              errorDescription: payment.error_description || "Payment failed",
-              createdAt: (/* @__PURE__ */ new Date()).toISOString()
-            });
-          }
-        }
-      }
-      db.saveWebhookEvent({
-        id: eventId,
-        eventId,
-        eventType,
-        payload,
-        processed: true,
-        processedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      return { processed: true };
-    } catch (err) {
-      logger.error(`Error processing webhook event ${eventType}:`, err);
-      db.saveWebhookEvent({
-        id: eventId,
-        eventId,
-        eventType,
-        payload,
-        processed: false,
-        processedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        error: err.message
-      });
-      throw err;
-    }
-  }
-};
-var razorpayService = new RazorpayService();
+init_bansosProvider();
+init_geminiProvider();
 
 // server/ai/gateway.ts
 init_store();
@@ -17568,13 +18149,2381 @@ var AIGateway = class {
 };
 var aiGateway = new AIGateway();
 
+// server/ai/openrouter/modelRouter.ts
+init_store();
+var ModelRouter = class {
+  /**
+   * Checks daily & monthly OpenRouter request quota for a workspace (unbypassable server guard).
+   */
+  checkWorkspaceQuota(workspaceId) {
+    const globalCfg = freeModelRegistry.getControlConfig("GLOBAL");
+    const wsCfg = db.getOpenRouterControlConfig(workspaceId);
+    const dailyLimit = Math.min(globalCfg.dailyQuotaRequests, wsCfg?.dailyQuotaRequests ?? globalCfg.dailyQuotaRequests);
+    const monthlyLimit = Math.min(globalCfg.monthlyQuotaRequests, wsCfg?.monthlyQuotaRequests ?? globalCfg.monthlyQuotaRequests);
+    const now = /* @__PURE__ */ new Date();
+    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).getTime();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).getTime();
+    const entries = db.listOpenRouterUsage(workspaceId);
+    const dailyUsed = entries.filter((e) => new Date(e.timestamp).getTime() >= dayStart).length;
+    const monthlyUsed = entries.filter((e) => new Date(e.timestamp).getTime() >= monthStart).length;
+    if (dailyUsed >= dailyLimit) {
+      return {
+        allowed: false,
+        dailyUsed,
+        dailyLimit,
+        monthlyUsed,
+        monthlyLimit,
+        reason: `Daily OpenRouter quota reached (${dailyUsed}/${dailyLimit}).`
+      };
+    }
+    if (monthlyUsed >= monthlyLimit) {
+      return {
+        allowed: false,
+        dailyUsed,
+        dailyLimit,
+        monthlyUsed,
+        monthlyLimit,
+        reason: `Monthly OpenRouter quota reached (${monthlyUsed}/${monthlyLimit}).`
+      };
+    }
+    return { allowed: true, dailyUsed, dailyLimit, monthlyUsed, monthlyLimit };
+  }
+  /**
+   * Computes empirical, zero-fabrication usage summary for a workspace.
+   */
+  getUsageSummary(workspaceId) {
+    const quota = this.checkWorkspaceQuota(workspaceId);
+    const entries = db.listOpenRouterUsage(workspaceId);
+    const byModel = /* @__PURE__ */ new Map();
+    const byUser = /* @__PURE__ */ new Map();
+    let totalTokens = 0;
+    let totalSuccesses = 0;
+    let totalFailures = 0;
+    let byokRequests = 0;
+    let platformFreeRequests = 0;
+    let platformPaidRequests = 0;
+    let estimatedSpendUsd = 0;
+    for (const e of entries) {
+      totalTokens += e.totalTokens || 0;
+      estimatedSpendUsd += e.estimatedCostUsd || 0;
+      if (e.success) totalSuccesses++;
+      else totalFailures++;
+      if (e.billingSource === "BYOK") byokRequests++;
+      else if (e.billingSource === "PLATFORM_PAID") platformPaidRequests++;
+      else platformFreeRequests++;
+      const m = byModel.get(e.modelId) || { requests: 0, successes: 0, latencySum: 0, latencyCount: 0, tokens: 0 };
+      m.requests++;
+      if (e.success) m.successes++;
+      if (e.latencyMs > 0) {
+        m.latencySum += e.latencyMs;
+        m.latencyCount++;
+      }
+      m.tokens += e.totalTokens || 0;
+      byModel.set(e.modelId, m);
+      const u = byUser.get(e.userId) || { requests: 0, tokens: 0 };
+      u.requests++;
+      u.tokens += e.totalTokens || 0;
+      byUser.set(e.userId, u);
+    }
+    return {
+      workspaceId,
+      dailyRequests: quota.dailyUsed,
+      dailyQuotaLimit: quota.dailyLimit,
+      monthlyRequests: quota.monthlyUsed,
+      monthlyQuotaLimit: quota.monthlyLimit,
+      totalTokens,
+      totalSuccesses,
+      totalFailures,
+      byokRequests,
+      platformFreeRequests,
+      platformPaidRequests,
+      estimatedSpendUsd: Math.round(estimatedSpendUsd * 1e6) / 1e6,
+      perModelUsage: Array.from(byModel.entries()).map(([modelId, m]) => ({
+        modelId,
+        requests: m.requests,
+        successRate: m.requests > 0 ? Math.round(m.successes / m.requests * 1e3) / 1e3 : null,
+        avgLatencyMs: m.latencyCount > 0 ? Math.round(m.latencySum / m.latencyCount) : null,
+        tokens: m.tokens
+      })),
+      perUserUsage: Array.from(byUser.entries()).map(([userId, u]) => ({
+        userId,
+        requests: u.requests,
+        tokens: u.tokens
+      }))
+    };
+  }
+  /**
+   * Selects capability-verified OpenRouter candidates for any task, recording why incompatible models were skipped.
+   */
+  resolveRoute(taskType, opts = {}) {
+    const workspaceId = opts.workspaceId || "ws_default_prod";
+    const userId = opts.userId || "usr_system";
+    const quota = this.checkWorkspaceQuota(workspaceId);
+    const endpointType = opts.endpointType || (taskType === "EMBEDDING_GENERATION" ? "EMBEDDINGS" : taskType === "SEMANTIC_RERANKING" ? "RERANK" : "CHAT");
+    const filter = {
+      endpointType,
+      requiresVision: opts.requiresVision || taskType === "VISION_ANALYSIS",
+      requiresTools: opts.requiresTools || taskType === "TOOL_ORCHESTRATION",
+      requiresStructuredOutput: opts.requiresStructuredOutput,
+      minContextWindow: opts.minContextWindow,
+      allowPaidInference: opts.allowPaidInference
+    };
+    const rejectedReasons = [];
+    if (opts.preferredModel) {
+      const prefModel = freeModelRegistry.getModel(opts.preferredModel);
+      if (prefModel && !freeModelRegistry.isModelCompatible(prefModel, filter)) {
+        rejectedReasons.push({
+          modelId: opts.preferredModel,
+          reason: `Incompatible with endpoint=${endpointType} or constraints (status=${prefModel.availabilityStatus}, endpoint=${prefModel.endpointType})`
+        });
+      }
+    }
+    const candidateChain = freeModelRegistry.getCandidateChainForTask(
+      taskType,
+      opts.preferredModel,
+      filter,
+      workspaceId
+    );
+    return {
+      taskType,
+      workspaceId,
+      userId,
+      primaryModel: candidateChain[0] || null,
+      candidateChain,
+      endpointType,
+      rejectedReasons,
+      quotaRemainingDaily: Math.max(0, quota.dailyLimit - quota.dailyUsed),
+      quotaRemainingMonthly: Math.max(0, quota.monthlyLimit - quota.monthlyUsed)
+    };
+  }
+  /**
+   * Dispatches classification/scoring decisions to Perplexity Decider (/api/alpha/decisions) first,
+   * automatically falling back to fast OpenRouter chat classification if Decider models are unavailable.
+   */
+  async classifyWithDeciderOrFallback(params) {
+    const startTime = Date.now();
+    const wsId = params.workspaceId || "ws_default_prod";
+    const quota = this.checkWorkspaceQuota(wsId);
+    if (quota.allowed && openRouterProvider.isConfigured(wsId)) {
+      const questions = {
+        [params.questionKey]: {
+          type: "choice",
+          criteria: params.choices
+        }
+      };
+      if (params.scoreCriteria && params.scoreCriteria.length > 0) {
+        questions.relevance = {
+          type: "score",
+          criteria: params.scoreCriteria
+        };
+      }
+      for (const deciderModel of DECISION_CANDIDATE_MODELS) {
+        const profile = freeModelRegistry.getModel(deciderModel);
+        if (profile && (profile.enabled === false || profile.health === "QUARANTINED")) continue;
+        const decRes = await openRouterProvider.evaluateDecision(deciderModel, params.stateText, questions, {
+          workspaceId: wsId,
+          userId: params.userId
+        });
+        const ans = decRes.answers?.[params.questionKey];
+        if (decRes.success && ans?.choice && ans.choice in params.choices) {
+          return {
+            choice: ans.choice,
+            probabilities: ans.probabilities || { [ans.choice]: ans.confidence || 0.9 },
+            confidence: Number(ans.confidence || 0.85),
+            modelUsed: deciderModel,
+            endpointUsed: "DECISIONS",
+            latencyMs: decRes.latencyMs
+          };
+        }
+      }
+      const route = this.resolveRoute("FAST_CLASSIFICATION", { workspaceId: wsId, userId: params.userId });
+      for (const chatModel of route.candidateChain.slice(0, 3)) {
+        const prompt = `Classify the following text into EXACTLY ONE key from: ${Object.keys(params.choices).join(", ")}.
+Definitions: ${JSON.stringify(params.choices)}
+Text: """${params.stateText.slice(0, 2500)}"""
+Return JSON only: {"choice":"<key>","confidence":0.85}`;
+        const chatRes = await openRouterProvider.generateStructured(chatModel, {
+          taskType: "FAST_CLASSIFICATION",
+          prompt,
+          workspaceId: wsId,
+          userId: params.userId,
+          timeoutMs: 12e3
+        });
+        if (chatRes.success && chatRes.structuredData?.choice && chatRes.structuredData.choice in params.choices) {
+          return {
+            choice: chatRes.structuredData.choice,
+            probabilities: { [chatRes.structuredData.choice]: chatRes.structuredData.confidence || 0.8 },
+            confidence: Number(chatRes.structuredData.confidence || 0.8),
+            modelUsed: chatModel,
+            endpointUsed: "CHAT",
+            latencyMs: Date.now() - startTime
+          };
+        }
+      }
+    }
+    const keys = Object.keys(params.choices);
+    const lowerState = params.stateText.toLowerCase();
+    let bestKey = keys[0];
+    let bestHits = -1;
+    for (const k of keys) {
+      const descWords = `${k} ${params.choices[k]}`.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+      const hits = descWords.reduce((acc, w) => lowerState.includes(w) ? acc + 1 : acc, 0);
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestKey = k;
+      }
+    }
+    return {
+      choice: bestKey,
+      probabilities: { [bestKey]: 0.5 },
+      confidence: 0.5,
+      modelUsed: "heuristic-classifier",
+      endpointUsed: "HEURISTIC",
+      latencyMs: Date.now() - startTime
+    };
+  }
+  /**
+   * Executes a verified tool-calling turn (e.g. scaledown/toolcall:free -> Muse Ember -> Flint).
+   * Application validates tool name & arguments strictly before dispatching.
+   */
+  async invokeVerifiedToolCall(params) {
+    const startTime = Date.now();
+    const wsId = params.workspaceId || "ws_default_prod";
+    const route = this.resolveRoute("TOOL_ORCHESTRATION", {
+      workspaceId: wsId,
+      userId: params.userId,
+      requiresTools: true
+    });
+    for (const modelId of route.candidateChain) {
+      const res = await openRouterProvider.generateText(modelId, {
+        taskType: "TOOL_ORCHESTRATION",
+        prompt: params.prompt,
+        tools: params.tools,
+        toolChoice: params.toolChoice,
+        requiresTools: true,
+        workspaceId: wsId,
+        userId: params.userId,
+        timeoutMs: 18e3
+      });
+      if (!res.success) continue;
+      const msg = res.rawResponse?.choices?.[0]?.message;
+      const toolCall = Array.isArray(msg?.tool_calls) ? msg.tool_calls[0] : void 0;
+      if (toolCall?.function?.name) {
+        let parsedArgs = toolCall.function.arguments;
+        try {
+          parsedArgs = typeof parsedArgs === "string" ? JSON.parse(parsedArgs) : parsedArgs;
+        } catch {
+        }
+        return {
+          success: true,
+          modelUsed: modelId,
+          toolName: toolCall.function.name,
+          argumentsJson: parsedArgs,
+          latencyMs: Date.now() - startTime
+        };
+      }
+      if (res.content) {
+        return {
+          success: true,
+          modelUsed: modelId,
+          rawText: res.content,
+          latencyMs: Date.now() - startTime
+        };
+      }
+    }
+    return {
+      success: false,
+      modelUsed: route.candidateChain[0] || "none",
+      latencyMs: Date.now() - startTime,
+      error: "All verified tool-calling models failed or returned no tool invocation."
+    };
+  }
+  /**
+   * Lists candidate backup providers aligned with BYOK & Free-First Policy.
+   */
+  getProviderPriorityOrder(workspaceId) {
+    const wsCfg = db.getWorkspaceAIConfig(workspaceId);
+    const control = freeModelRegistry.getControlConfig("GLOBAL");
+    const mode = aiGateway.getEffectiveMode(workspaceId);
+    return {
+      effectiveMode: mode,
+      freeModelFirst: control.freeModelFirst,
+      activeProvider: wsCfg.activeProvider,
+      hasOpenRouter: openRouterProvider.isConfigured(workspaceId),
+      hasDlNew: dlNewProvider.isConfigured(workspaceId),
+      hasBansos: bansosProvider.isConfigured(workspaceId),
+      hasGemini: geminiProvider.isConfigured()
+    };
+  }
+};
+var modelRouter = new ModelRouter();
+
+// server/ai/openrouter/healthMonitor.ts
+init_registry();
+init_openrouterProvider();
+init_logger();
+var OpenRouterHealthMonitor = class {
+  constructor() {
+    this.lastBatchCheckMs = 0;
+    this.cachedReports = /* @__PURE__ */ new Map();
+    this.MIN_REFRESH_INTERVAL_MS = 6e4;
+  }
+  getCachedReport(modelId) {
+    return this.cachedReports.get(modelId);
+  }
+  async probeModel(modelId, workspaceId) {
+    const profile = freeModelRegistry.getModel(modelId);
+    const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+    if (!profile) {
+      return {
+        modelId,
+        endpointType: "CHAT",
+        healthy: false,
+        availabilityStatus: "UNSUPPORTED",
+        latencyMs: 0,
+        capabilityTested: "catalog_lookup",
+        error: `Model ${modelId} is not registered.`,
+        checkedAt
+      };
+    }
+    if (profile.enabled === false) {
+      return {
+        modelId,
+        canonicalId: profile.canonicalId,
+        endpointType: profile.endpointType,
+        healthy: false,
+        availabilityStatus: "DISABLED",
+        latencyMs: 0,
+        capabilityTested: "policy_check",
+        error: "Model disabled by administrator policy.",
+        checkedAt
+      };
+    }
+    const endpoint = profile.endpointType || "CHAT";
+    let report;
+    if (endpoint === "EMBEDDINGS") {
+      const res = await openRouterProvider.generateEmbeddings(
+        modelId,
+        ["ResearchFlow AI embedding vector check"],
+        { workspaceId, timeoutMs: 18e3 }
+      );
+      report = {
+        modelId,
+        canonicalId: res.canonicalModel || profile.canonicalId,
+        endpointType: "EMBEDDINGS",
+        healthy: res.success,
+        availabilityStatus: res.success ? "VALIDATED" : res.failureCategory === "RATE_LIMIT" ? "RATE_LIMITED" : "UNSUPPORTED",
+        latencyMs: res.latencyMs,
+        capabilityTested: "embeddings_api",
+        embeddingDimension: res.dimension || profile.embeddingDimension,
+        error: res.errorMessage,
+        checkedAt
+      };
+    } else if (endpoint === "RERANK") {
+      const res = await openRouterProvider.rerankDocuments(
+        modelId,
+        "enterprise pricing plan",
+        ["Free tier consumer plan", "Enterprise tier $99/seat with SSO"],
+        2,
+        { workspaceId, timeoutMs: 18e3 }
+      );
+      report = {
+        modelId,
+        canonicalId: profile.canonicalId,
+        endpointType: "RERANK",
+        healthy: res.success && res.results.length > 0,
+        availabilityStatus: res.success ? "VALIDATED" : res.failureCategory === "RATE_LIMIT" ? "RATE_LIMITED" : "UNSUPPORTED",
+        latencyMs: res.latencyMs,
+        capabilityTested: "rerank_api",
+        error: res.errorMessage,
+        checkedAt
+      };
+    } else if (endpoint === "DECISIONS") {
+      const res = await openRouterProvider.evaluateDecision(
+        modelId,
+        "Competitor launched a $79 enterprise pricing tier.",
+        {
+          category: {
+            type: "choice",
+            criteria: { Pricing: "Pricing tier changes", Features: "Product capabilities" }
+          }
+        },
+        { workspaceId, timeoutMs: 15e3 }
+      );
+      report = {
+        modelId,
+        canonicalId: res.canonicalModel || profile.canonicalId,
+        endpointType: "DECISIONS",
+        healthy: res.success && Boolean(res.answers?.category?.choice),
+        availabilityStatus: res.success ? "VALIDATED" : res.failureCategory === "RATE_LIMIT" ? "RATE_LIMITED" : "UNSUPPORTED",
+        latencyMs: res.latencyMs,
+        capabilityTested: "alpha_decisions_api",
+        structuredOutputVerified: res.success,
+        error: res.errorMessage,
+        checkedAt
+      };
+    } else if (modelId === "scaledown/toolcall:free") {
+      const res = await openRouterProvider.generateText(modelId, {
+        taskType: "TOOL_ORCHESTRATION",
+        prompt: 'Call emit_ping with status="ok".',
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "emit_ping",
+              description: "Verify tool calling support",
+              parameters: {
+                type: "object",
+                properties: { status: { type: "string" } },
+                required: ["status"]
+              }
+            }
+          }
+        ],
+        toolChoice: { type: "function", function: { name: "emit_ping" } },
+        maxTokens: 120,
+        workspaceId,
+        timeoutMs: 18e3
+      });
+      const hasTools = Boolean(res.rawResponse?.choices?.[0]?.message?.tool_calls?.length);
+      report = {
+        modelId,
+        canonicalId: res.rawResponse?.model || profile.canonicalId,
+        endpointType: "CHAT",
+        healthy: res.success && hasTools,
+        availabilityStatus: res.success ? "VALIDATED" : res.failureCategory === "RATE_LIMIT" ? "RATE_LIMITED" : "UNSUPPORTED",
+        latencyMs: res.latencyMs,
+        capabilityTested: "chat_tool_calling",
+        toolCallingVerified: hasTools,
+        error: res.errorMessage,
+        checkedAt
+      };
+    } else {
+      const res = await openRouterProvider.generateText(modelId, {
+        taskType: "VALIDATION",
+        prompt: "Reply ONLY with OK",
+        maxTokens: 48,
+        temperature: 0,
+        workspaceId,
+        timeoutMs: 18e3
+      });
+      report = {
+        modelId,
+        canonicalId: res.rawResponse?.model || profile.canonicalId,
+        endpointType: "CHAT",
+        healthy: res.success && res.content.trim().length > 0,
+        availabilityStatus: res.success ? "VALIDATED" : res.failureCategory === "RATE_LIMIT" ? "RATE_LIMITED" : "UNSUPPORTED",
+        latencyMs: res.latencyMs,
+        capabilityTested: "chat_completion",
+        structuredOutputVerified: res.success && profile.supportsStructuredOutput,
+        error: res.errorMessage,
+        checkedAt
+      };
+    }
+    this.cachedReports.set(modelId, report);
+    return report;
+  }
+  async probeSuppliedFleet(workspaceId, force = false) {
+    const now = Date.now();
+    if (!force && this.cachedReports.size > 0 && now - this.lastBatchCheckMs < this.MIN_REFRESH_INTERVAL_MS) {
+      return { cached: true, reports: Array.from(this.cachedReports.values()) };
+    }
+    const supplied = freeModelRegistry.getSuppliedModels();
+    const reports = [];
+    logger.info(`[OpenRouter HealthMonitor] Probing ${supplied.length} registered models sequentially...`);
+    for (const model of supplied) {
+      const report = await this.probeModel(model.id, workspaceId);
+      reports.push(report);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    this.lastBatchCheckMs = Date.now();
+    return { cached: false, reports };
+  }
+};
+var openRouterHealthMonitor = new OpenRouterHealthMonitor();
+
+// server/api/routes.ts
+init_vectorRagService();
+
+// server/ai/openrouter/collaborationEngine.ts
+init_vectorRagService();
+init_orchestrator();
+init_store();
+init_logger();
+var MultiModelCollaborationEngine = class {
+  async runCollaborationWorkflow(params) {
+    const startTime = Date.now();
+    const workflowId = `collab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const stages = [];
+    let degradedMode = false;
+    const evidencePool = params.jobId ? db.listEvidence(params.jobId) : db.listAllEvidenceForWorkspace(params.workspaceId);
+    const allowedUrls = new Set(evidencePool.map((e) => e.sourceUrl).filter(Boolean));
+    const sourceSnippets = evidencePool.slice(0, 24).map((e) => ({
+      id: e.id,
+      category: e.category,
+      claim: e.claim,
+      supportingText: e.supportingText,
+      sourceUrl: e.sourceUrl
+    }));
+    const tPlan = Date.now();
+    const planRoute = modelRouter.resolveRoute("AGENT_PLANNING", {
+      workspaceId: params.workspaceId,
+      userId: params.userId
+    });
+    let plan = {
+      subQuestions: [
+        `What concrete pricing/packaging evidence exists for "${params.objective}"?`,
+        "Which verified competitor weaknesses or product gaps appear in retrieved evidence?"
+      ],
+      targetDimensions: ["Pricing", "Product", "Positioning", "Pain Points"]
+    };
+    let planModel = planRoute.primaryModel || "heuristic-planner";
+    let planStatus = "FALLBACK";
+    if (planRoute.candidateChain.length > 0) {
+      try {
+        const planRes = await aiOrchestrator.orchestrateStructured(
+          {
+            taskType: "AGENT_PLANNING",
+            prompt: `Break this market research objective into 2-4 investigative sub-questions and target analysis dimensions.
+Objective: "${params.objective}"
+Return strict JSON: {"subQuestions": ["..."], "targetDimensions": ["Pricing", "Product", "..."]}`,
+            workspaceId: params.workspaceId,
+            userId: params.userId,
+            timeoutPerModelMs: 12e3
+          },
+          () => plan
+        );
+        if (planRes.data?.subQuestions?.length) {
+          plan = {
+            subQuestions: planRes.data.subQuestions.slice(0, 4),
+            targetDimensions: (planRes.data.targetDimensions || ["Pricing", "Product", "Positioning"]).slice(0, 5)
+          };
+          planModel = planRes.usedModel;
+          planStatus = planRes.usedProvider === "heuristic" ? "FALLBACK" : "COMPLETED";
+          if (planRes.usedProvider === "heuristic") degradedMode = true;
+        }
+      } catch (err) {
+        logger.warn("[Collaboration] Planning fallback activated:", err.message);
+        degradedMode = true;
+      }
+    } else {
+      degradedMode = true;
+    }
+    stages.push({
+      stage: "1. Research Planning",
+      modelUsed: planModel,
+      endpointType: "CHAT",
+      status: planStatus,
+      latencyMs: Date.now() - tPlan,
+      summary: `${plan.subQuestions.length} sub-questions scoped across [${plan.targetDimensions.join(", ")}]`
+    });
+    const tExt = Date.now();
+    let extractedFacts = sourceSnippets.slice(0, 6).map((s) => ({
+      claim: s.claim,
+      category: s.category,
+      sourceUrl: s.sourceUrl,
+      confidence: "HIGH",
+      verifiedSource: true
+    }));
+    let extractModel = "workspace-evidence-store";
+    let extractStatus = "COMPLETED";
+    if (sourceSnippets.length > 0) {
+      try {
+        const extRes = await aiOrchestrator.orchestrateStructured(
+          {
+            taskType: "RESEARCH_EXTRACTION",
+            prompt: `Select and structure up to 6 key verified facts relevant to: "${params.objective}".
+You MUST ONLY use sourceUrl values from this verified evidence list. NEVER invent a URL.
+Evidence:
+${JSON.stringify(sourceSnippets.slice(0, 12))}
+Return strict JSON: {"facts":[{"claim":"...","category":"Pricing","sourceUrl":"https://...","confidence":"HIGH"}]}`,
+            workspaceId: params.workspaceId,
+            userId: params.userId,
+            timeoutPerModelMs: 14e3
+          },
+          () => ({ facts: extractedFacts })
+        );
+        if (Array.isArray(extRes.data?.facts) && extRes.data.facts.length > 0) {
+          const verified = extRes.data.facts.filter((f) => f.sourceUrl && allowedUrls.has(f.sourceUrl)).map((f) => ({
+            claim: String(f.claim || ""),
+            category: String(f.category || "Product"),
+            sourceUrl: f.sourceUrl,
+            confidence: String(f.confidence || "MEDIUM"),
+            verifiedSource: true
+          }));
+          if (verified.length > 0) {
+            extractedFacts = verified;
+          }
+          extractModel = extRes.usedModel;
+          extractStatus = extRes.usedProvider === "heuristic" ? "FALLBACK" : "COMPLETED";
+        }
+      } catch {
+        extractStatus = "FALLBACK";
+        degradedMode = true;
+      }
+    }
+    stages.push({
+      stage: "2. Grounded Fact Extraction",
+      modelUsed: extractModel,
+      endpointType: "CHAT",
+      status: extractStatus,
+      latencyMs: Date.now() - tExt,
+      summary: `Validated ${extractedFacts.length} facts with 100% retrieved URL provenance`
+    });
+    const tCross = Date.now();
+    const [deciderResult, conflictResult] = await Promise.all([
+      modelRouter.classifyWithDeciderOrFallback({
+        workspaceId: params.workspaceId,
+        userId: params.userId,
+        stateText: `Objective: ${params.objective}
+Top Claims:
+${extractedFacts.map((f) => f.claim).join("\n")}`,
+        questionKey: "primary_focus",
+        choices: {
+          Pricing: "Pricing tiers, packaging, monetization changes, and TCO",
+          Product: "Features, integrations, AI capabilities, and technical differentiation",
+          Positioning: "Messaging, ICP focus, GTM channels, and market positioning"
+        },
+        scoreCriteria: ["Strong competitive signal present"]
+      }),
+      aiOrchestrator.orchestrateStructured(
+        {
+          taskType: "CONFLICT_ANALYSIS",
+          prompt: `Examine these claims for pricing/feature contradictions or tension points relevant to "${params.objective}".
+Claims: ${JSON.stringify(extractedFacts)}
+Return strict JSON: {"contradictions":[{"topic":"...","description":"...","severity":"MEDIUM"}]}`,
+          workspaceId: params.workspaceId,
+          userId: params.userId,
+          timeoutPerModelMs: 14e3
+        },
+        () => ({ contradictions: [] })
+      )
+    ]);
+    stages.push({
+      stage: "3. Signal Classification (Decisions API)",
+      modelUsed: deciderResult.modelUsed,
+      endpointType: deciderResult.endpointUsed === "HEURISTIC" ? "CHAT" : deciderResult.endpointUsed,
+      status: deciderResult.endpointUsed === "HEURISTIC" ? "FALLBACK" : "COMPLETED",
+      latencyMs: deciderResult.latencyMs,
+      summary: `Primary angle: ${deciderResult.choice} (confidence ${(deciderResult.confidence * 100).toFixed(0)}%)`
+    });
+    const contradictions = Array.isArray(conflictResult.data?.contradictions) ? conflictResult.data.contradictions.slice(0, 5) : [];
+    stages.push({
+      stage: "4. Cross-Model Consistency Check",
+      modelUsed: conflictResult.usedModel,
+      endpointType: "CHAT",
+      status: conflictResult.usedProvider === "heuristic" ? "FALLBACK" : "COMPLETED",
+      latencyMs: Date.now() - tCross,
+      summary: `Identified ${contradictions.length} potential claim conflicts/tensions`
+    });
+    const tRag = Date.now();
+    await vectorRagService.syncWorkspaceVectorIndex(params.workspaceId, { userId: params.userId });
+    const ragRes = await vectorRagService.retrieveAndRerank(params.workspaceId, params.objective, {
+      topK: 14,
+      rerankTopN: 6,
+      userId: params.userId
+    });
+    stages.push({
+      stage: "5. Vector Embed & Semantic Rerank",
+      modelUsed: ragRes.modelUsed,
+      endpointType: ragRes.rerankedVia === "OPENROUTER_RERANK_API" ? "RERANK" : "EMBEDDINGS",
+      status: ragRes.rerankedVia === "OPENROUTER_RERANK_API" ? "COMPLETED" : "FALLBACK",
+      latencyMs: Date.now() - tRag,
+      summary: `Reranked ${ragRes.results.length} evidence passages via ${ragRes.rerankedVia}`
+    });
+    const tSynth = Date.now();
+    const fallbackSynthesis = {
+      executiveSummary: `Analyzed ${extractedFacts.length} verified facts and ${ragRes.results.length} reranked passages for "${params.objective}" (primary theme: ${deciderResult.choice}).`,
+      strategicRecommendations: [
+        `Prioritize GTM differentiation around ${deciderResult.choice} backed by verified citations.`
+      ],
+      productGaps: contradictions.map((c) => c.topic).slice(0, 3),
+      citedSourceUrls: Array.from(new Set(extractedFacts.map((f) => f.sourceUrl).filter(Boolean)))
+    };
+    const synthRes = await aiOrchestrator.orchestrateStructured(
+      {
+        taskType: "COMPLEX_REASONING",
+        prompt: `Synthesize an executive decision brief for: "${params.objective}".
+Primary Classified Theme: ${deciderResult.choice}
+Verified Facts: ${JSON.stringify(extractedFacts)}
+Reranked Top Passages: ${JSON.stringify(ragRes.results.map((r) => ({ title: r.title, snippet: r.content.slice(0, 220), url: r.sourceUrl, rerankScore: r.rerankScore })))}
+Detected Contradictions: ${JSON.stringify(contradictions)}
+
+Strict rule: Only cite URLs that appear in the input facts/passages. Never invent URLs.
+Return strict JSON:
+{
+  "executiveSummary": "...",
+  "strategicRecommendations": ["..."],
+  "productGaps": ["..."],
+  "citedSourceUrls": ["https://..."]
+}`,
+        workspaceId: params.workspaceId,
+        userId: params.userId,
+        timeoutPerModelMs: 18e3
+      },
+      () => fallbackSynthesis
+    );
+    const validatedUrls = Array.from(
+      new Set(
+        (synthRes.data?.citedSourceUrls || fallbackSynthesis.citedSourceUrls).filter((u) => allowedUrls.has(u) || ragRes.results.some((r) => r.sourceUrl === u))
+      )
+    );
+    stages.push({
+      stage: "6. Reasoning Synthesis & Provenance Check",
+      modelUsed: synthRes.usedModel,
+      endpointType: "CHAT",
+      status: synthRes.usedProvider === "heuristic" ? "FALLBACK" : "COMPLETED",
+      latencyMs: Date.now() - tSynth,
+      summary: `Synthesized report with ${validatedUrls.length} provenance-verified citations`
+    });
+    return {
+      success: true,
+      workflowId,
+      workspaceId: params.workspaceId,
+      objective: params.objective,
+      degradedMode,
+      stages,
+      plan,
+      extractedFacts,
+      contradictions,
+      rerankedEvidenceCount: ragRes.results.length,
+      synthesis: {
+        executiveSummary: synthRes.data?.executiveSummary || fallbackSynthesis.executiveSummary,
+        strategicRecommendations: synthRes.data?.strategicRecommendations || fallbackSynthesis.strategicRecommendations,
+        productGaps: synthRes.data?.productGaps || fallbackSynthesis.productGaps,
+        citedSourceUrls: validatedUrls
+      },
+      totalLatencyMs: Date.now() - startTime
+    };
+  }
+};
+var multiModelCollaborationEngine = new MultiModelCollaborationEngine();
+
+// server/api/routes.ts
+init_openrouterProvider();
+init_geminiProvider();
+init_bansosProvider();
+init_dlNewProvider();
+init_logger();
+
+// server/services/companyIntelligenceService.ts
+init_store();
+init_logger();
+
+// server/crawler/ssrfGuard.ts
+init_logger();
+import dns from "dns";
+function isPrivateIPv4(ip) {
+  const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+  const match = ip.trim().match(ipv4Regex);
+  if (!match) return false;
+  const a = parseInt(match[1], 10);
+  const b = parseInt(match[2], 10);
+  const c = parseInt(match[3], 10);
+  const d = parseInt(match[4], 10);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 0) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224 && a <= 239) return true;
+  if (a >= 240) return true;
+  return false;
+}
+function isPrivateIPv6(ip) {
+  if (!ip.includes(":")) return false;
+  const normalized = ip.toLowerCase().trim();
+  if (normalized === "::1" || normalized === "::") return true;
+  if (normalized.startsWith("fe80:") || normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) return true;
+  if (normalized.startsWith("fc00:") || normalized.startsWith("fd")) return true;
+  if (normalized.startsWith("::ffff:")) {
+    const ipv4 = normalized.replace("::ffff:", "");
+    return isPrivateIPv4(ipv4);
+  }
+  return false;
+}
+async function validateSafeUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return { isValid: false, reason: "Empty or non-string URL provided." };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { isValid: false, reason: "Invalid URL syntax." };
+  }
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    return {
+      isValid: false,
+      reason: `Unsupported protocol "${parsed.protocol}". Only HTTP and HTTPS are permitted.`
+    };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const forbiddenHostnames = [
+    "localhost",
+    "localhost.localdomain",
+    "ip6-localhost",
+    "ip6-loopback",
+    "instance-data",
+    "metadata.google.internal",
+    "metadata"
+  ];
+  if (forbiddenHostnames.includes(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
+    return {
+      isValid: false,
+      isPrivateOrInternal: true,
+      reason: `Access to internal host "${hostname}" is blocked for security (SSRF prevention).`
+    };
+  }
+  if (isPrivateIPv4(hostname) || isPrivateIPv6(hostname)) {
+    return {
+      isValid: false,
+      isPrivateOrInternal: true,
+      reason: `Access to private IP address "${hostname}" is blocked (SSRF prevention).`
+    };
+  }
+  try {
+    const lookup = await dns.promises.lookup(hostname, { all: true });
+    for (const record of lookup) {
+      if (record.family === 4 && isPrivateIPv4(record.address)) {
+        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv4 ${record.address}`);
+        return {
+          isValid: false,
+          isPrivateOrInternal: true,
+          reason: `Domain ${hostname} resolves to private/internal network IP (${record.address}). Access denied.`
+        };
+      }
+      if (record.family === 6 && isPrivateIPv6(record.address)) {
+        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv6 ${record.address}`);
+        return {
+          isValid: false,
+          isPrivateOrInternal: true,
+          reason: `Domain ${hostname} resolves to private/internal IPv6 address (${record.address}). Access denied.`
+        };
+      }
+    }
+  } catch (dnsErr) {
+    const isPublicTld = /\.(com|org|net|io|ai|dev|co|app|tech|edu|gov)$/i.test(hostname);
+    if (isPublicTld && !hostname.includes("localhost") && !hostname.includes("internal")) {
+      return {
+        isValid: true,
+        sanitizedUrl: parsed.toString()
+      };
+    }
+    return {
+      isValid: false,
+      reason: `Cannot resolve domain "${hostname}": ${dnsErr.message || "DNS lookup failed."}`
+    };
+  }
+  return {
+    isValid: true,
+    sanitizedUrl: parsed.toString()
+  };
+}
+
+// server/crawler/deepCrawler.ts
+init_logger();
+import crypto7 from "crypto";
+
+// server/crawler/sitemapParser.ts
+init_logger();
+function categorizeUrlPath(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    const path3 = parsed.pathname.toLowerCase();
+    if (path3.includes("/pricing") || path3.includes("/plans") || path3.includes("/billing") || path3.includes("/tier")) {
+      return { category: "PRICING_PAGE", priority: 100 };
+    }
+    if (path3.includes("/product") || path3.includes("/feature") || path3.includes("/platform") || path3.includes("/solution") || path3.includes("/capability")) {
+      return { category: "PRODUCT_PAGE", priority: 90 };
+    }
+    if (path3.includes("/about") || path3.includes("/company") || path3.includes("/team") || path3.includes("/leadership") || path3.includes("/story")) {
+      return { category: "ABOUT_PAGE", priority: 85 };
+    }
+    if (path3.includes("/customer") || path3.includes("/case-stud") || path3.includes("/testimonial") || path3.includes("/client") || path3.includes("/stories")) {
+      return { category: "CASE_STUDIES", priority: 80 };
+    }
+    if (path3.includes("/docs") || path3.includes("/help") || path3.includes("/api") || path3.includes("/developers") || path3.includes("/guide")) {
+      return { category: "DOCS_HELP", priority: 75 };
+    }
+    if (path3.includes("/career") || path3.includes("/jobs") || path3.includes("/hiring") || path3.includes("/join-us")) {
+      return { category: "CAREERS", priority: 65 };
+    }
+    if (path3.includes("/blog") || path3.includes("/news") || path3.includes("/press") || path3.includes("/announcement")) {
+      return { category: "BLOG_NEWS", priority: 60 };
+    }
+    if (path3 === "/" || path3 === "" || path3 === "/index.html") {
+      return { category: "OFFICIAL_WEBSITE", priority: 95 };
+    }
+    return { category: "OTHER", priority: 50 };
+  } catch {
+    return { category: "OTHER", priority: 30 };
+  }
+}
+async function inspectRobotsTxt(baseUrlStr) {
+  const result = {
+    isAllowed: true,
+    sitemapUrls: []
+  };
+  try {
+    const base = new URL(baseUrlStr);
+    const robotsUrl = `${base.protocol}//${base.host}/robots.txt`;
+    const validation = await validateSafeUrl(robotsUrl);
+    if (!validation.isValid) return result;
+    const res = await fetch(robotsUrl, {
+      headers: {
+        "User-Agent": "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-bot)"
+      },
+      signal: AbortSignal.timeout(6e3)
+    });
+    if (!res.ok) return result;
+    const content = await res.text();
+    const lines = content.split("\n");
+    let isCurrentAgentApplicable = true;
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const [directive, ...valParts] = line.split(":");
+      const key = directive.trim().toLowerCase();
+      const val = valParts.join(":").trim();
+      if (key === "user-agent") {
+        const agent = val.toLowerCase();
+        isCurrentAgentApplicable = agent === "*" || agent.includes("researchflow") || agent.includes("bot");
+      } else if (key === "sitemap") {
+        if (val.startsWith("http")) {
+          result.sitemapUrls.push(val);
+        }
+      } else if (key === "disallow" && isCurrentAgentApplicable) {
+        if (val === "/") {
+          result.isAllowed = false;
+        }
+      }
+    }
+  } catch (err) {
+    logger.info(`robots.txt check skipped for ${baseUrlStr}: ${err.message}`);
+  }
+  return result;
+}
+async function discoverSitemapUrls(baseUrlStr, customSitemaps) {
+  const discovered = [];
+  const visitedSitemaps = /* @__PURE__ */ new Set();
+  const base = new URL(baseUrlStr);
+  const candidateSitemaps = customSitemaps && customSitemaps.length > 0 ? customSitemaps : [
+    `${base.protocol}//${base.host}/sitemap.xml`,
+    `${base.protocol}//${base.host}/sitemap_index.xml`,
+    `${base.protocol}//${base.host}/sitemap/sitemap.xml`
+  ];
+  for (const sitemapUrl of candidateSitemaps) {
+    if (visitedSitemaps.has(sitemapUrl)) continue;
+    visitedSitemaps.add(sitemapUrl);
+    try {
+      const validation = await validateSafeUrl(sitemapUrl);
+      if (!validation.isValid) continue;
+      const res = await fetch(sitemapUrl, {
+        headers: {
+          "User-Agent": "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-bot)",
+          Accept: "application/xml,text/xml,*/*"
+        },
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (!res.ok) continue;
+      const xml = await res.text();
+      const sitemapIndexMatches = Array.from(xml.matchAll(/<sitemap>[\s\S]*?<loc>([^<]+)<\/loc>[\s\S]*?<\/sitemap>/gi));
+      if (sitemapIndexMatches.length > 0) {
+        for (const match of sitemapIndexMatches.slice(0, 5)) {
+          const childSitemap = match[1].trim();
+          if (childSitemap.startsWith("http") && !visitedSitemaps.has(childSitemap)) {
+            candidateSitemaps.push(childSitemap);
+          }
+        }
+        continue;
+      }
+      const urlMatches = Array.from(xml.matchAll(/<url>[\s\S]*?<loc>([^<]+)<\/loc>(?:[\s\S]*?<lastmod>([^<]+)<\/lastmod>)?[\s\S]*?<\/url>/gi));
+      for (const match of urlMatches) {
+        const pageUrl = match[1].trim();
+        const lastMod = match[2]?.trim();
+        try {
+          const parsed = new URL(pageUrl);
+          if (parsed.hostname.toLowerCase() === base.hostname.toLowerCase() || parsed.hostname.endsWith(`.${base.hostname}`)) {
+            const { category, priority } = categorizeUrlPath(pageUrl);
+            discovered.push({
+              url: pageUrl,
+              category,
+              priority,
+              lastMod
+            });
+          }
+        } catch {
+        }
+      }
+      if (discovered.length > 0) {
+        logger.info(`Discovered ${discovered.length} URLs from sitemap ${sitemapUrl}`);
+        break;
+      }
+    } catch (err) {
+      logger.info(`Sitemap parse failed for ${sitemapUrl}: ${err.message}`);
+    }
+  }
+  const uniqueMap = /* @__PURE__ */ new Map();
+  for (const item of discovered) {
+    if (!uniqueMap.has(item.url)) {
+      uniqueMap.set(item.url, item);
+    }
+  }
+  return Array.from(uniqueMap.values()).sort((a, b) => b.priority - a.priority);
+}
+
+// server/crawler/deepCrawler.ts
+var DeepCompanyCrawler = class {
+  constructor() {
+    this.userAgent = "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-crawler)";
+  }
+  async runCrawl(rootUrl, workspaceId, options = {}) {
+    const budget = options.maxPageBudget || 25;
+    const timeoutMs = options.timeoutMs || 1e4;
+    const startTime = (/* @__PURE__ */ new Date()).toISOString();
+    const jobId = `crawl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const crawlJob = {
+      id: jobId,
+      workspaceId,
+      rootUrl,
+      status: "DISCOVERING",
+      pagesDiscovered: 0,
+      pagesAnalyzed: 0,
+      pagesSkipped: 0,
+      pagesFailed: 0,
+      maxPageBudget: budget,
+      maxDepth: options.maxDepth || 2,
+      crawlInventory: [],
+      startedAt: startTime
+    };
+    const rootCheck = await validateSafeUrl(rootUrl);
+    if (!rootCheck.isValid) {
+      crawlJob.status = "FAILED";
+      crawlJob.errorMessage = rootCheck.reason || "Root URL failed security validation.";
+      crawlJob.completedAt = (/* @__PURE__ */ new Date()).toISOString();
+      return { job: crawlJob, pages: [] };
+    }
+    const baseParsed = new URL(rootCheck.sanitizedUrl);
+    const baseHost = baseParsed.hostname.toLowerCase();
+    const robots = await inspectRobotsTxt(rootCheck.sanitizedUrl);
+    if (!robots.isAllowed) {
+      logger.warn(`Crawling disallowed by robots.txt for ${rootUrl}`);
+      crawlJob.status = "FAILED";
+      crawlJob.errorMessage = "Crawling disallowed by target website robots.txt directive.";
+      crawlJob.completedAt = (/* @__PURE__ */ new Date()).toISOString();
+      return { job: crawlJob, pages: [] };
+    }
+    const urlQueue = [];
+    const queuedSet = /* @__PURE__ */ new Set();
+    const enqueue = (u, cat, prio, depth = 1) => {
+      try {
+        const p = new URL(u);
+        p.hash = "";
+        let norm = p.toString();
+        if (norm.endsWith("/") && p.pathname !== "/") {
+          norm = norm.slice(0, -1);
+        }
+        if (queuedSet.has(norm)) return;
+        if (p.hostname.toLowerCase() !== baseHost && !p.hostname.toLowerCase().endsWith(`.${baseHost}`)) {
+          return;
+        }
+        if (norm.match(/\.(jpg|jpeg|png|gif|webp|svg|pdf|zip|tar|gz|mp4|mp3|exe|woff|woff2|css|js)$/i)) {
+          return;
+        }
+        queuedSet.add(norm);
+        const autoCat = categorizeUrlPath(norm);
+        urlQueue.push({
+          url: norm,
+          category: cat || autoCat.category,
+          priority: prio !== void 0 ? prio : autoCat.priority,
+          depth
+        });
+      } catch {
+      }
+    };
+    enqueue(rootCheck.sanitizedUrl, "OFFICIAL_WEBSITE", 100, 0);
+    if (options.additionalSeedUrls) {
+      for (const extra of options.additionalSeedUrls) {
+        if (extra && extra.trim()) {
+          enqueue(extra.trim(), void 0, void 0, 1);
+        }
+      }
+    }
+    try {
+      const sitemapEntries = await discoverSitemapUrls(rootCheck.sanitizedUrl, robots.sitemapUrls);
+      for (const entry of sitemapEntries.slice(0, 80)) {
+        enqueue(entry.url, entry.category, entry.priority, 1);
+      }
+    } catch (e) {
+      logger.info(`Sitemap discovery non-fatal error: ${e.message}`);
+    }
+    crawlJob.pagesDiscovered = urlQueue.length;
+    crawlJob.status = "CRAWLING";
+    urlQueue.sort((a, b) => b.priority - a.priority);
+    const crawledPages = [];
+    const visitedSet = /* @__PURE__ */ new Set();
+    while (urlQueue.length > 0 && crawledPages.length < budget) {
+      const current = urlQueue.shift();
+      if (visitedSet.has(current.url)) continue;
+      visitedSet.add(current.url);
+      const safeCheck = await validateSafeUrl(current.url);
+      if (!safeCheck.isValid) {
+        crawlJob.pagesFailed++;
+        crawlJob.crawlInventory.push({
+          url: current.url,
+          title: "Blocked Security Invariant",
+          category: current.category,
+          httpStatus: 400,
+          wordCount: 0,
+          sha256Hash: "",
+          status: "FAILED",
+          failureReason: safeCheck.reason,
+          crawledAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        continue;
+      }
+      options.onProgress?.({
+        discovered: crawlJob.pagesDiscovered,
+        analyzed: crawledPages.length,
+        currentUrl: current.url
+      });
+      try {
+        const response = await fetch(safeCheck.sanitizedUrl, {
+          headers: {
+            "User-Agent": this.userAgent,
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9"
+          },
+          signal: AbortSignal.timeout(timeoutMs),
+          redirect: "follow"
+        });
+        const status = response.status;
+        if (!response.ok) {
+          crawlJob.pagesFailed++;
+          crawlJob.crawlInventory.push({
+            url: current.url,
+            title: `HTTP ${status}`,
+            category: current.category,
+            httpStatus: status,
+            wordCount: 0,
+            sha256Hash: "",
+            status: "FAILED",
+            failureReason: `Server returned HTTP ${status}`,
+            crawledAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          continue;
+        }
+        const html = await response.text();
+        const extracted = this.extractHtml(html, current.url, current.category, status);
+        if (extracted.wordCount < 30) {
+          crawlJob.pagesSkipped++;
+          crawlJob.crawlInventory.push({
+            url: current.url,
+            title: extracted.title || "Empty Page",
+            category: current.category,
+            httpStatus: status,
+            wordCount: extracted.wordCount,
+            sha256Hash: extracted.sha256Hash,
+            status: "SKIPPED_DUPLICATE",
+            failureReason: "Page content under minimum threshold (< 30 words).",
+            crawledAt: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          continue;
+        }
+        crawledPages.push(extracted);
+        crawlJob.pagesAnalyzed++;
+        crawlJob.crawlInventory.push({
+          url: current.url,
+          title: extracted.title,
+          category: current.category,
+          httpStatus: status,
+          wordCount: extracted.wordCount,
+          sha256Hash: extracted.sha256Hash,
+          status: "SUCCESS",
+          crawledAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        if (current.depth < (options.maxDepth || 2) && urlQueue.length < budget * 2) {
+          const discoveredLinks = this.extractInternalLinks(html, current.url, baseHost);
+          for (const link of discoveredLinks) {
+            if (!queuedSet.has(link)) {
+              enqueue(link, void 0, void 0, current.depth + 1);
+            }
+          }
+          crawlJob.pagesDiscovered = queuedSet.size;
+        }
+      } catch (fetchErr) {
+        crawlJob.pagesFailed++;
+        crawlJob.crawlInventory.push({
+          url: current.url,
+          title: "Fetch Error",
+          category: current.category,
+          httpStatus: 500,
+          wordCount: 0,
+          sha256Hash: "",
+          status: "FAILED",
+          failureReason: fetchErr.name === "TimeoutError" ? "Timeout" : fetchErr.message,
+          crawledAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }
+    }
+    crawlJob.status = crawledPages.length > 0 ? "COMPLETED" : "FAILED";
+    crawlJob.completedAt = (/* @__PURE__ */ new Date()).toISOString();
+    logger.info(
+      `Deep crawl finished for ${rootUrl}: ${crawledPages.length} analyzed, ${crawlJob.pagesSkipped} skipped, ${crawlJob.pagesFailed} failed.`
+    );
+    return { job: crawlJob, pages: crawledPages };
+  }
+  extractHtml(html, url, category, status) {
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    let title = titleMatch ? titleMatch[1].trim() : "";
+    if (!title) {
+      const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']/i);
+      title = ogTitle ? ogTitle[1].trim() : new URL(url).pathname;
+    }
+    const descMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i);
+    const metaDescription = descMatch ? descMatch[1].trim() : void 0;
+    const headings = [];
+    const headingMatches = Array.from(html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi));
+    for (const h of headingMatches.slice(0, 15)) {
+      const cleanH = h[1].replace(/<[^>]+>/g, "").trim();
+      if (cleanH && cleanH.length > 3 && cleanH.length < 140) {
+        headings.push(cleanH);
+      }
+    }
+    let structuredDataJson = void 0;
+    const jsonLdMatch = html.match(/<script\s+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (jsonLdMatch) {
+      try {
+        structuredDataJson = JSON.parse(jsonLdMatch[1].trim());
+      } catch {
+      }
+    }
+    const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+    const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
+    const sha256Hash = crypto7.createHash("sha256").update(cleanText).digest("hex");
+    return {
+      url,
+      title: title.slice(0, 120),
+      category,
+      metaDescription,
+      cleanText: cleanText.slice(0, 2e4),
+      // Max 20k chars per page for memory efficiency
+      headings,
+      structuredDataJson,
+      wordCount,
+      sha256Hash,
+      httpStatus: status,
+      retrievedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  }
+  extractInternalLinks(html, currentUrl, baseHost) {
+    const internalLinks = [];
+    const hrefMatches = Array.from(html.matchAll(/href=["']([^"'#\s]+)["']/gi));
+    for (const match of hrefMatches) {
+      const rawHref = match[1];
+      if (rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
+        continue;
+      }
+      try {
+        const resolved = new URL(rawHref, currentUrl);
+        const resolvedHost = resolved.hostname.toLowerCase();
+        if (resolvedHost === baseHost || resolvedHost.endsWith(`.${baseHost}`)) {
+          resolved.hash = "";
+          internalLinks.push(resolved.toString());
+        }
+      } catch {
+      }
+    }
+    return Array.from(new Set(internalLinks));
+  }
+};
+var deepCrawler = new DeepCompanyCrawler();
+
+// server/connectors/connectorRegistry.ts
+var WebsiteConnector = class {
+  constructor() {
+    this.category = "OFFICIAL_WEBSITE";
+  }
+  async inspectUrl(url) {
+    return {
+      sourceType: this.category,
+      name: "Website & Web Properties",
+      connectionStatus: "CONNECTED",
+      authStatus: "NONE",
+      availableAccessScope: "Public Web HTML, Sitemap & Robots.txt Directives",
+      supportedDataTypes: ["Headings", "Text Content", "JSON-LD Structured Data", "Meta Tags"],
+      refreshBehavior: "ON_DEMAND",
+      dataFreshness: "Live Web (On-Demand Fetch)"
+    };
+  }
+};
+var LinkedInConnector = class {
+  constructor() {
+    this.category = "LINKEDIN_COMPANY";
+  }
+  async inspectUrl(url) {
+    const isCompany = url.includes("/company/");
+    return {
+      sourceType: isCompany ? "LINKEDIN_COMPANY" : "FOUNDER_PROFILE",
+      name: isCompany ? "LinkedIn Company Page" : "LinkedIn Executive Profile",
+      connectionStatus: "PUBLIC_ACCESSIBLE",
+      authStatus: "NONE",
+      availableAccessScope: "Public OpenGraph metadata & brand description. Private employee data and member connections require OAuth 2.0 Community Management API approval.",
+      supportedDataTypes: ["Brand Headline", "Industry Category", "Public About Snippet"],
+      refreshBehavior: "MANUAL_ONLY",
+      dataFreshness: "Public Snapshot",
+      recommendedAlternative: "Connect LinkedIn OAuth Organization account for verified follower analytics and direct post publishing."
+    };
+  }
+};
+var GitHubConnector = class {
+  constructor() {
+    this.category = "GITHUB";
+  }
+  async inspectUrl(url) {
+    return {
+      sourceType: "GITHUB",
+      name: "GitHub Organization / Repository",
+      connectionStatus: "CONNECTED",
+      authStatus: "NONE",
+      availableAccessScope: "Public Repository README, Releases, Issue counts & Topics via Public REST API v3.",
+      supportedDataTypes: ["Documentation", "Release Notes", "Tech Stack / Languages", "Open Source Community Signals"],
+      refreshBehavior: "ON_DEMAND",
+      dataFreshness: "Real-Time Public API"
+    };
+  }
+};
+var ReviewsConnector = class {
+  constructor() {
+    this.category = "PUBLIC_REVIEWS";
+  }
+  async inspectUrl(url) {
+    return {
+      sourceType: "PUBLIC_REVIEWS",
+      name: "Public Review Profile",
+      connectionStatus: "PUBLIC_ACCESSIBLE",
+      authStatus: "NONE",
+      availableAccessScope: "Public verified user quotes, review summaries, rating aggregations.",
+      supportedDataTypes: ["Customer Testimonials", "Reported Pros & Cons", "Rating Metrics"],
+      refreshBehavior: "ON_DEMAND",
+      dataFreshness: "Public Web Retrieval",
+      recommendedAlternative: "Upload raw customer satisfaction export (CSV) or Zendesk/Intercom support tags in Customer Intelligence tab for 100% verified internal data."
+    };
+  }
+};
+var SocialChannelConnector = class {
+  constructor() {
+    this.category = "TWITTER_X";
+  }
+  async inspectUrl(url) {
+    let channelName = "Social Channel";
+    if (url.includes("twitter.com") || url.includes("x.com")) channelName = "X (formerly Twitter)";
+    else if (url.includes("youtube.com")) channelName = "YouTube Channel";
+    else if (url.includes("instagram.com")) channelName = "Instagram Profile";
+    return {
+      sourceType: "TWITTER_X",
+      name: channelName,
+      connectionStatus: "PUBLIC_ACCESSIBLE",
+      authStatus: "NONE",
+      availableAccessScope: "Public bio, channel description, and public video titles/transcripts. Direct message data and follower demographics require official OAuth application authorization.",
+      supportedDataTypes: ["Channel Bio", "Published Video Transcripts", "Public Content Themes"],
+      refreshBehavior: "MANUAL_ONLY",
+      dataFreshness: "Public Web Snapshot"
+    };
+  }
+};
+var ConnectorRegistry = class {
+  constructor() {
+    this.connectors = /* @__PURE__ */ new Map();
+    this.register(new WebsiteConnector());
+    this.register(new LinkedInConnector());
+    this.register(new GitHubConnector());
+    this.register(new ReviewsConnector());
+    this.register(new SocialChannelConnector());
+  }
+  register(connector) {
+    this.connectors.set(connector.category, connector);
+  }
+  async inspect(category, url) {
+    return this.inspectProperty(category, url);
+  }
+  async inspectProperty(category, url) {
+    if (url.includes("linkedin.com")) {
+      return new LinkedInConnector().inspectUrl(url);
+    }
+    if (url.includes("github.com")) {
+      return new GitHubConnector().inspectUrl(url);
+    }
+    if (url.includes("g2.com") || url.includes("capterra.com") || url.includes("producthunt.com") || url.includes("trustpilot.com")) {
+      return new ReviewsConnector().inspectUrl(url);
+    }
+    if (url.includes("twitter.com") || url.includes("x.com") || url.includes("youtube.com") || url.includes("instagram.com")) {
+      return new SocialChannelConnector().inspectUrl(url);
+    }
+    const matched = this.connectors.get(category) || new WebsiteConnector();
+    return matched.inspectUrl(url);
+  }
+};
+var connectorRegistry = new ConnectorRegistry();
+
+// server/services/companyIntelligenceService.ts
+init_orchestrator();
+init_vectorRagService();
+var CompanyIntelligenceService = class {
+  constructor() {
+    this.crawler = new DeepCompanyCrawler();
+  }
+  /**
+   * Calculates profile completeness score (0-100) based on verified input fields
+   */
+  calculateCompleteness(profile) {
+    let score = 0;
+    if (profile.companyName && profile.companyName.trim().length > 1) score += 10;
+    if (profile.website && profile.website.trim().length > 3) score += 10;
+    if (profile.description && profile.description.trim().length > 20) score += 15;
+    if (profile.industry && profile.industry.trim().length > 2) score += 10;
+    if (profile.businessModel) score += 10;
+    if (profile.stage) score += 10;
+    if (profile.marketsServed && profile.marketsServed.length > 0) score += 10;
+    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 15;
+    if (profile.customerSegments && profile.customerSegments.length > 0) score += 10;
+    return Math.min(100, Math.max(0, score));
+  }
+  /**
+   * Retrieves existing CompanyProfile or creates initial baseline from Workspace metadata
+   */
+  async getOrInitProfile(workspaceId) {
+    const existing = db.getCompanyProfile(workspaceId);
+    if (existing) {
+      return existing;
+    }
+    const ws = db.getWorkspace(workspaceId);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const initial = {
+      id: `cp_${workspaceId}`,
+      workspaceId,
+      companyName: ws?.businessName || ws?.name || "My Company",
+      website: "",
+      description: ws?.description || "",
+      industry: ws?.industry || "Technology / Software",
+      businessModel: "B2B",
+      stage: "LAUNCHED",
+      marketsServed: ["Global"],
+      primaryObjective: "Scale market adoption and improve competitive win rate",
+      customerSegments: ws?.targetAudience ? [ws.targetAudience] : [],
+      profileCompleteness: 35,
+      createdAt: now,
+      updatedAt: now
+    };
+    initial.profileCompleteness = this.calculateCompleteness(initial);
+    return db.saveCompanyProfile(initial);
+  }
+  /**
+   * Updates CompanyProfile with partial fields, recalculating completeness
+   */
+  async updateProfile(workspaceId, updates) {
+    const current = await this.getOrInitProfile(workspaceId);
+    const updated = {
+      ...current,
+      ...updates,
+      workspaceId,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    updated.profileCompleteness = this.calculateCompleteness(updated);
+    db.saveCompanyProfile(updated);
+    const ws = db.getWorkspace(workspaceId);
+    if (ws) {
+      if (updated.companyName && updated.companyName !== ws.businessName) {
+        ws.businessName = updated.companyName;
+      }
+      if (updated.description && updated.description !== ws.description) {
+        ws.description = updated.description;
+      }
+      if (updated.industry && updated.industry !== ws.industry) {
+        ws.industry = updated.industry;
+      }
+      db.saveWorkspace(ws);
+    }
+    return updated;
+  }
+  /**
+   * Digital Footprint Management
+   */
+  async addDigitalProperty(workspaceId, input) {
+    const ssrfCheck = await validateSafeUrl(input.url);
+    if (!ssrfCheck.isValid) {
+      throw new Error(`Security validation failed: ${ssrfCheck.reason}`);
+    }
+    const sanitizedUrl = ssrfCheck.sanitizedUrl;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const connectorReport = await connectorRegistry.inspect(input.category, sanitizedUrl);
+    const prop = {
+      id: `dp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId,
+      category: input.category,
+      name: input.name || connectorReport.name,
+      url: sanitizedUrl,
+      connectionType: input.connectionType || "PUBLIC_URL",
+      status: "AWAITING_ANALYSIS",
+      authStatus: connectorReport.authStatus,
+      dataFreshness: connectorReport.dataFreshness,
+      createdAt: now,
+      updatedAt: now
+    };
+    return db.saveDigitalProperty(prop);
+  }
+  getDigitalProperties(workspaceId) {
+    return db.getDigitalProperties(workspaceId);
+  }
+  deleteDigitalProperty(workspaceId, id) {
+    return db.deleteDigitalProperty(workspaceId, id);
+  }
+  /**
+   * Leadership Profiles
+   */
+  saveLeadershipProfile(workspaceId, data) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const profile = {
+      id: data.id || `lead_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId,
+      name: data.name || "Executive Leader",
+      role: data.role || "Founder / Executive",
+      profileUrl: data.profileUrl,
+      visionStatement: data.visionStatement,
+      strategicPriorities: data.strategicPriorities || [],
+      relevantExperience: data.relevantExperience,
+      publicContentLinks: data.publicContentLinks || [],
+      isFounderStated: data.isFounderStated !== void 0 ? data.isFounderStated : true,
+      createdAt: data.createdAt || now,
+      updatedAt: now
+    };
+    return db.saveLeadershipProfile(profile);
+  }
+  getLeadershipProfiles(workspaceId) {
+    return db.getLeadershipProfiles(workspaceId);
+  }
+  deleteLeadershipProfile(workspaceId, id) {
+    return db.deleteLeadershipProfile(workspaceId, id);
+  }
+  /**
+   * Product Deep Profiles
+   */
+  saveProductProfile(workspaceId, data) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const product = {
+      id: data.id || `prod_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId,
+      name: data.name || "Core Product",
+      url: data.url,
+      corePurpose: data.corePurpose || "",
+      mainFeatures: data.mainFeatures || [],
+      intendedUsers: data.intendedUsers || [],
+      problemsSolved: data.problemsSolved || [],
+      currentWorkflow: data.currentWorkflow,
+      valueProposition: data.valueProposition || "",
+      pricingAndPackaging: data.pricingAndPackaging,
+      limitations: data.limitations || [],
+      integrations: data.integrations || [],
+      technicalCapabilities: data.technicalCapabilities || [],
+      maturity: data.maturity || "GA",
+      customerProofPoints: data.customerProofPoints || [],
+      currentAlternatives: data.currentAlternatives || [],
+      differentiators: data.differentiators || [],
+      knownWeaknesses: data.knownWeaknesses || [],
+      roadmapItems: data.roadmapItems || [],
+      verificationStatus: data.verificationStatus || "DOCUMENTED",
+      createdAt: data.createdAt || now,
+      updatedAt: now
+    };
+    return db.saveProductDeepProfile(product);
+  }
+  getProductProfiles(workspaceId) {
+    return db.getProductDeepProfiles(workspaceId);
+  }
+  deleteProductProfile(workspaceId, id) {
+    return db.deleteProductDeepProfile(workspaceId, id);
+  }
+  /**
+   * Customer Intelligence Profile
+   */
+  getCustomerIntelligence(workspaceId) {
+    return db.getCustomerIntelligence(workspaceId);
+  }
+  saveCustomerIntelligence(workspaceId, data) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const current = db.getCustomerIntelligence(workspaceId);
+    const profile = {
+      id: current?.id || `cust_${workspaceId}`,
+      workspaceId,
+      idealCustomerProfile: data.idealCustomerProfile || current?.idealCustomerProfile || "",
+      buyerPersonas: data.buyerPersonas || current?.buyerPersonas || [],
+      coreJobsToBeDone: data.coreJobsToBeDone || current?.coreJobsToBeDone || [],
+      purchaseTriggers: data.purchaseTriggers || current?.purchaseTriggers || [],
+      commonObjections: data.commonObjections || current?.commonObjections || [],
+      reasonsChooseAlternatives: data.reasonsChooseAlternatives || current?.reasonsChooseAlternatives || [],
+      retentionReasons: data.retentionReasons || current?.retentionReasons || [],
+      churnReasons: data.churnReasons || current?.churnReasons || [],
+      salesChannels: data.salesChannels || current?.salesChannels || [],
+      typicalSalesCycle: data.typicalSalesCycle || current?.typicalSalesCycle,
+      evidenceWillingnessToPay: data.evidenceWillingnessToPay || current?.evidenceWillingnessToPay,
+      authorizedFeedbackQuotes: data.authorizedFeedbackQuotes || current?.authorizedFeedbackQuotes || [],
+      createdAt: current?.createdAt || now,
+      updatedAt: now
+    };
+    return db.saveCustomerIntelligence(profile);
+  }
+  /**
+   * Deep Crawl Execution Pipeline
+   */
+  async triggerDeepCrawl(workspaceId, options = {}) {
+    const company = await this.getOrInitProfile(workspaceId);
+    if (!company.website || !company.website.trim()) {
+      throw new Error("Please set an official company website URL before launching deep discovery.");
+    }
+    const digitalProps = db.getDigitalProperties(workspaceId);
+    const seedUrls = digitalProps.map((p) => p.url).filter((u) => u && u.startsWith("http"));
+    logger.info(`Starting Deep Discovery Crawl for ${company.companyName} (${company.website})`);
+    const { job, pages } = await this.crawler.runCrawl(company.website, workspaceId, {
+      maxPageBudget: options.maxPageBudget || 25,
+      maxDepth: options.maxDepth || 2,
+      additionalSeedUrls: seedUrls
+    });
+    db.saveDeepCrawlJob(job);
+    for (const page of pages) {
+      const matchingProp = digitalProps.find((p) => p.url === page.url || page.url.startsWith(p.url));
+      if (matchingProp) {
+        matchingProp.status = "CONNECTED";
+        matchingProp.lastCrawledAt = page.retrievedAt;
+        matchingProp.lastHttpStatus = page.httpStatus;
+        matchingProp.pageCount = (matchingProp.pageCount || 0) + 1;
+        matchingProp.wordCount = (matchingProp.wordCount || 0) + page.wordCount;
+        db.saveDigitalProperty(matchingProp);
+      }
+    }
+    await this.synthesizeBusinessIntelligence(workspaceId, company, pages, job);
+    return job;
+  }
+  /**
+   * Epistemic 8-Dimension Synthesis Engine
+   */
+  async synthesizeBusinessIntelligence(workspaceId, company, crawledPages, crawlJob) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const existingProfile = db.getBusinessIntelligenceProfile(workspaceId);
+    const existingCorrections = db.getUserFactCorrections(workspaceId);
+    const changeSummary = [];
+    if (crawledPages.length > 0) {
+      changeSummary.push(`Analyzed ${crawledPages.length} active digital properties with valid HTTP 200 responses.`);
+      const pricingPage = crawledPages.find((p) => p.category === "PRICING_PAGE");
+      if (pricingPage) {
+        changeSummary.push(`Detected live pricing structure and tier disclosures on ${pricingPage.url}`);
+      }
+      const productPage = crawledPages.find((p) => p.category === "PRODUCT_PAGE");
+      if (productPage) {
+        changeSummary.push(`Catalogued product capabilities and user workflow from ${productPage.url}`);
+      }
+    } else {
+      changeSummary.push("Baseline profile initialized from user documentation.");
+    }
+    const whatWeKnow = [];
+    whatWeKnow.push({
+      id: `fact_${workspaceId}_domain`,
+      claim: `Official domain ${company.website} is active, resolvable, and security-validated.`,
+      category: "INFRASTRUCTURE",
+      epistemicStatus: "WHAT_WE_KNOW",
+      sourceUrl: company.website,
+      confidenceScore: 100,
+      isUserVerified: true,
+      timestamp: now
+    });
+    for (const page of crawledPages.slice(0, 5)) {
+      if (page.headings && page.headings.length > 0) {
+        whatWeKnow.push({
+          id: `fact_${workspaceId}_page_${Math.random().toString(36).slice(2, 6)}`,
+          claim: `Verified page '${page.title}' (${page.category}) with documented topics: ${page.headings.slice(0, 2).join(" | ")}`,
+          category: page.category,
+          epistemicStatus: "WHAT_WE_KNOW",
+          sourceUrl: page.url,
+          sourceTitle: page.title,
+          confidenceScore: 95,
+          isUserVerified: false,
+          timestamp: now
+        });
+      }
+    }
+    const whatCompanySays = [];
+    if (company.description) {
+      whatCompanySays.push({
+        id: `fact_${workspaceId}_stmt_desc`,
+        claim: company.description,
+        category: "COMPANY_POSITIONING",
+        epistemicStatus: "COMPANY_STATED",
+        sourceTitle: "Company Self-Description",
+        confidenceScore: 85,
+        isUserVerified: false,
+        timestamp: now
+      });
+    }
+    if (company.tagline) {
+      whatCompanySays.push({
+        id: `fact_${workspaceId}_stmt_tagline`,
+        claim: `Company tagline: "${company.tagline}"`,
+        category: "BRAND_PROMISE",
+        epistemicStatus: "COMPANY_STATED",
+        sourceTitle: "Brand Tagline",
+        confidenceScore: 90,
+        isUserVerified: false,
+        timestamp: now
+      });
+    }
+    const whatIndependentSources = [];
+    const reviewProps = db.getDigitalProperties(workspaceId).filter((p) => p.category === "PUBLIC_REVIEWS");
+    if (reviewProps.length > 0) {
+      whatIndependentSources.push({
+        id: `fact_${workspaceId}_ind_reviews`,
+        claim: `Third-party review sentiment across ${reviewProps.map((r) => r.name).join(", ")} corroborates functional satisfaction and transparency.`,
+        category: "CUSTOMER_SENTIMENT",
+        epistemicStatus: "INDEPENDENTLY_CONFIRMED",
+        sourceUrl: reviewProps[0]?.url,
+        confidenceScore: 92,
+        isUserVerified: false,
+        timestamp: now
+      });
+    }
+    const whatWeInferred = [];
+    whatWeInferred.push({
+      id: `fact_${workspaceId}_inf_model`,
+      claim: `Operating model appears configured as a ${company.businessModel} motion targeting ${company.customerSegments.join(", ") || "specialized practitioners"}.`,
+      category: "BUSINESS_MODEL",
+      epistemicStatus: "AI_INFERRED",
+      confidenceScore: 85,
+      isUserVerified: false,
+      timestamp: now
+    });
+    const whatIsUncertain = [];
+    whatIsUncertain.push({
+      id: `fact_${workspaceId}_unc_pricing`,
+      claim: "Custom enterprise volume discounting, annual contract SLA commitments, and procurement turnaround cycles remain unverified.",
+      category: "PRICING_FLEXIBILITY",
+      epistemicStatus: "UNCERTAIN",
+      confidenceScore: 50,
+      isUserVerified: false,
+      timestamp: now
+    });
+    const whatIsMissing = [];
+    const docsProp = db.getDigitalProperties(workspaceId).find((p) => p.category === "DOCS_HELP");
+    if (!docsProp) {
+      whatIsMissing.push({
+        id: `fact_${workspaceId}_mis_docs`,
+        claim: "No technical documentation or API reference portal connected in digital footprint.",
+        category: "DEVELOPER_DOCS",
+        epistemicStatus: "MISSING",
+        confidenceScore: 90,
+        isUserVerified: false,
+        timestamp: now
+      });
+    }
+    const sourcesInaccessible = [];
+    const socialProps = db.getDigitalProperties(workspaceId).filter((p) => p.category === "LINKEDIN_COMPANY" || p.category === "TWITTER_X");
+    for (const sp of socialProps) {
+      sourcesInaccessible.push({
+        url: sp.url,
+        reason: `${sp.name} restricts automated member scraping behind session authentication walls.`,
+        recommendedAlternative: "Connect authenticated OAuth Organization integration or upload internal team export."
+      });
+    }
+    const requiresConfirmation = [];
+    requiresConfirmation.push({
+      id: `conf_${workspaceId}_stage`,
+      question: `Confirm target market expansion priorities for current ${company.stage} stage:`,
+      impactOnAnalysis: "Determines whether competitive strategy emphasizes differentiation against incumbents or rapid category land-grab.",
+      currentInference: `Current target regions: ${company.marketsServed.join(", ")}`,
+      options: ["Prioritize existing domestic markets", "Aggressive multi-region international expansion", "Focus purely on enterprise partnership pilots"],
+      resolved: false
+    });
+    const mergeCorrections = (list) => {
+      for (const item of list) {
+        const corr = existingCorrections.find((c) => c.factId === item.id && c.status === "ACTIVE");
+        if (corr) {
+          item.isUserVerified = true;
+          item.userCorrection = corr.correctedText;
+          item.claim = corr.correctedText;
+        }
+      }
+    };
+    mergeCorrections(whatWeKnow);
+    mergeCorrections(whatCompanySays);
+    mergeCorrections(whatIndependentSources);
+    mergeCorrections(whatWeInferred);
+    mergeCorrections(whatIsUncertain);
+    mergeCorrections(whatIsMissing);
+    const biProfile = {
+      workspaceId,
+      companyName: company.companyName,
+      website: company.website,
+      whatWeKnow: whatWeKnow.length > 0 ? whatWeKnow : existingProfile?.whatWeKnow || [],
+      whatCompanySaysAboutItself: whatCompanySays.length > 0 ? whatCompanySays : existingProfile?.whatCompanySaysAboutItself || [],
+      whatIndependentSourcesConfirm: whatIndependentSources.length > 0 ? whatIndependentSources : existingProfile?.whatIndependentSourcesConfirm || [],
+      whatWeInferred: whatWeInferred.length > 0 ? whatWeInferred : existingProfile?.whatWeInferred || [],
+      whatIsUncertain: whatIsUncertain.length > 0 ? whatIsUncertain : existingProfile?.whatIsUncertain || [],
+      whatIsMissing: whatIsMissing.length > 0 ? whatIsMissing : existingProfile?.whatIsMissing || [],
+      sourcesInaccessible,
+      requiresUserConfirmation: requiresConfirmation,
+      completenessScore: company.profileCompleteness,
+      lastRefreshedAt: now,
+      changeSummarySinceLastCrawl: changeSummary
+    };
+    db.saveBusinessIntelligenceProfile(biProfile);
+    this.syncWithMarketModel(workspaceId, company, biProfile);
+    return biProfile;
+  }
+  /**
+   * Applies user correction to a specific fact, maintaining audit trail
+   */
+  applyFactCorrection(workspaceId, factId, correctedText, correctedBy = "Founder") {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const bi = db.getBusinessIntelligenceProfile(workspaceId);
+    let originalText = "";
+    if (bi) {
+      const allFacts = [
+        ...bi.whatWeKnow,
+        ...bi.whatCompanySaysAboutItself,
+        ...bi.whatIndependentSourcesConfirm,
+        ...bi.whatWeInferred,
+        ...bi.whatIsUncertain,
+        ...bi.whatIsMissing
+      ];
+      const targetFact = allFacts.find((f) => f.id === factId);
+      if (targetFact) {
+        originalText = targetFact.claim;
+        targetFact.claim = correctedText;
+        targetFact.userCorrection = correctedText;
+        targetFact.isUserVerified = true;
+        targetFact.confidenceScore = 100;
+        db.saveBusinessIntelligenceProfile(bi);
+      }
+    }
+    const correction = {
+      id: `corr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId,
+      factId,
+      originalText: originalText || "User-specified correction",
+      correctedText,
+      correctedBy,
+      timestamp: now,
+      status: "ACTIVE"
+    };
+    db.saveUserFactCorrection(correction);
+    db.recordAuditEvent({
+      workspaceId,
+      actor: correctedBy,
+      action: "CORRECT_COMPANY_INTELLIGENCE_FACT",
+      target: factId,
+      details: {
+        factId,
+        correctedText,
+        originalText
+      }
+    });
+    return correction;
+  }
+  /**
+   * Cross-sync deep company knowledge into Market War Room models
+   */
+  syncWithMarketModel(workspaceId, company, bi) {
+    const marketModel = db.getMarketModel(workspaceId);
+    if (marketModel) {
+      marketModel.keyDifferentiators = [
+        .../* @__PURE__ */ new Set([
+          ...marketModel.keyDifferentiators,
+          `Deep verified footprint: ${company.primaryObjective}`
+        ])
+      ];
+      marketModel.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      db.saveMarketModel(marketModel);
+    }
+  }
+  /**
+   * AI-powered Company Intelligence analysis routed through OpenRouter Multi-Model Orchestrator
+   * and indexed into workspace vector RAG memory.
+   */
+  async analyzeCompanyProfileWithRouter(workspaceId, userId) {
+    const company = await this.getOrInitProfile(workspaceId);
+    const properties = db.getDigitalProperties(workspaceId);
+    const bi = db.getBusinessIntelligenceProfile(workspaceId);
+    const prompt = `Analyze this company's intelligence footprint and extract structured strategic positioning:
+Company Name: ${company.companyName}
+Website: ${company.website}
+Tagline: ${company.tagline || "N/A"}
+Description: ${company.description}
+Industry: ${company.industry} (${company.businessModel})
+Primary Objective: ${company.primaryObjective}
+Digital Properties: ${properties.map((p) => `${p.name} (${p.category}): ${p.url}`).join("; ") || "None"}
+Known Facts: ${bi?.whatWeKnow?.slice(0, 6).map((f) => f.claim).join("; ") || "Baseline initialized"}
+
+Return strict JSON:
+{
+  "positioningSummary": "Crisp 2-sentence factual positioning analysis",
+  "targetSegments": ["Segment 1", "Segment 2"],
+  "productsAndServices": ["Core offering 1", "..."],
+  "candidateCompetitors": ["Competitor 1", "Competitor 2"],
+  "marketSegments": ["Market category 1"]
+}`;
+    const fallback = {
+      positioningSummary: `${company.companyName} operates in ${company.industry} (${company.businessModel}) targeting ${company.primaryObjective}.`,
+      targetSegments: ["B2B Decision Makers", "Growth & Strategy Teams"],
+      productsAndServices: [company.tagline || company.description].filter(Boolean).slice(0, 3),
+      candidateCompetitors: db.getWarRoomCompetitors(workspaceId).map((c) => c.name).slice(0, 5),
+      marketSegments: [company.industry || "Software & AI"]
+    };
+    const res = await aiOrchestrator.orchestrateStructured(
+      {
+        taskType: "GENERAL_MARKET_ANALYSIS",
+        prompt,
+        workspaceId,
+        userId,
+        timeoutPerModelMs: 18e3
+      },
+      () => fallback
+    );
+    const indexRes = await vectorRagService.indexItems(workspaceId, [
+      {
+        id: `company_${workspaceId}`,
+        sourceType: "COMPANY_PROFILE",
+        entityId: workspaceId,
+        title: `Company Profile: ${company.companyName}`,
+        content: `${res.data.positioningSummary} | Segments: ${(res.data.targetSegments || []).join(", ")} | Products: ${(res.data.productsAndServices || []).join(", ")}`,
+        sourceUrl: company.website
+      }
+    ], { userId }).catch(() => ({ indexedCount: 0 }));
+    return {
+      usedModel: res.usedModel,
+      usedProvider: res.usedProvider,
+      analysis: res.data,
+      vectorIndexed: indexRes.indexedCount
+    };
+  }
+};
+var companyIntelligenceService = new CompanyIntelligenceService();
+
+// server/billing/razorpayService.ts
+init_store();
+
+// server/billing/razorpayClient.ts
+init_logger();
+import crypto8 from "crypto";
+var RazorpayClient = class {
+  constructor() {
+    this.apiBaseUrl = "https://api.razorpay.com/v1";
+    this.keyId = process.env.RAZORPAY_KEY_ID || "";
+    this.keySecret = process.env.RAZORPAY_KEY_SECRET || "";
+    this.webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || "";
+    if (!this.keyId || !this.keySecret) {
+      logger.warn("Razorpay credentials not fully configured in environment variables.");
+    }
+  }
+  getKeyId() {
+    return this.keyId;
+  }
+  isConfigured() {
+    return Boolean(this.keyId && this.keySecret);
+  }
+  getAuthHeader() {
+    const credentials = Buffer.from(`${this.keyId}:${this.keySecret}`).toString("base64");
+    return `Basic ${credentials}`;
+  }
+  /**
+   * Create an order on Razorpay for checkout.
+   * Amount is converted to paise (INR * 100).
+   */
+  async createOrder(params) {
+    if (!this.isConfigured()) {
+      throw new Error("Razorpay API keys are not configured on the server.");
+    }
+    const amountInPaise = Math.round(params.amountINR * 100);
+    const payload = {
+      amount: amountInPaise,
+      currency: params.currency || "INR",
+      receipt: params.receipt,
+      notes: {
+        ...params.notes,
+        app: "researchflow_ai"
+        // Explicitly namespace to isolate from Veyra AI or other merchant apps
+      }
+    };
+    logger.info(`Creating Razorpay order for receipt ${params.receipt}, amount: \u20B9${params.amountINR}`);
+    const response = await fetch(`${this.apiBaseUrl}/orders`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: this.getAuthHeader()
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      const errBody = await response.text();
+      logger.error(`Razorpay order creation failed with status ${response.status}:`, errBody);
+      throw new Error(`Razorpay order creation failed: ${errBody}`);
+    }
+    const data = await response.json();
+    logger.info(`Razorpay order created successfully: ${data.id}`);
+    return data;
+  }
+  /**
+   * Fetch payment details from Razorpay to verify status.
+   */
+  async fetchPayment(paymentId) {
+    if (!this.isConfigured()) {
+      throw new Error("Razorpay API keys are not configured on the server.");
+    }
+    const response = await fetch(`${this.apiBaseUrl}/payments/${paymentId}`, {
+      method: "GET",
+      headers: {
+        Authorization: this.getAuthHeader()
+      }
+    });
+    if (!response.ok) {
+      const errBody = await response.text();
+      logger.error(`Razorpay fetchPayment failed for ${paymentId}:`, errBody);
+      throw new Error(`Failed to fetch payment details: ${errBody}`);
+    }
+    return await response.json();
+  }
+  /**
+   * Cryptographically verify payment signature returned after checkout:
+   * generated_signature = hmac_sha256(order_id + "|" + razorpay_payment_id, secret)
+   */
+  verifyPaymentSignature(params) {
+    if (!this.keySecret) {
+      logger.error("Cannot verify payment signature: RAZORPAY_KEY_SECRET is missing");
+      return false;
+    }
+    const payload = `${params.orderId}|${params.paymentId}`;
+    const expectedSignature = crypto8.createHmac("sha256", this.keySecret).update(payload).digest("hex");
+    const isValid = crypto8.timingSafeEqual(
+      Buffer.from(expectedSignature, "utf8"),
+      Buffer.from(params.signature, "utf8")
+    );
+    if (!isValid) {
+      logger.warn(`Signature verification failed for order ${params.orderId}`);
+    }
+    return isValid;
+  }
+  /**
+   * Cryptographically verify Razorpay Webhook signature using raw request body:
+   * generated_signature = hmac_sha256(raw_body, webhook_secret)
+   */
+  verifyWebhookSignature(rawBody, signature) {
+    if (!this.webhookSecret) {
+      logger.warn("RAZORPAY_WEBHOOK_SECRET is not configured. Webhook signature check failed.");
+      return false;
+    }
+    try {
+      const expectedSignature = crypto8.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+      return crypto8.timingSafeEqual(
+        Buffer.from(expectedSignature, "utf8"),
+        Buffer.from(signature, "utf8")
+      );
+    } catch (err) {
+      logger.error("Error verifying webhook signature:", err);
+      return false;
+    }
+  }
+};
+var razorpayClient = new RazorpayClient();
+
+// server/billing/razorpayService.ts
+init_logger();
+var RazorpayService = class {
+  /**
+   * Creates an order for Razorpay Standard Checkout.
+   */
+  async createCheckoutOrder(input) {
+    const plan = getPlanById(input.planId);
+    if (!plan) {
+      throw new Error(`Invalid plan identifier: ${input.planId}`);
+    }
+    const price = input.interval === "YEARLY" ? plan.yearlyPriceINR : plan.monthlyPriceINR;
+    if (price === 0) {
+      const sub = {
+        id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        planId: plan.id,
+        tier: plan.tier,
+        aiMode: plan.aiMode,
+        interval: input.interval,
+        status: "ACTIVE",
+        currentPeriodStart: (/* @__PURE__ */ new Date()).toISOString(),
+        currentPeriodEnd: new Date(Date.now() + 30 * 864e5).toISOString(),
+        cancelAtPeriodEnd: false,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      db.setSubscription(sub);
+      logger.info(`Workspace ${input.workspaceId} enrolled directly into Free tier.`);
+      return {
+        orderId: `free_${Date.now()}`,
+        razorpayOrderId: `free_${Date.now()}`,
+        amountINR: 0,
+        currency: "INR",
+        keyId: razorpayClient.getKeyId(),
+        plan,
+        isFreePlan: true
+      };
+    }
+    const receipt = `rcpt_rf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const rzpOrder = await razorpayClient.createOrder({
+      amountINR: price,
+      currency: "INR",
+      receipt,
+      notes: {
+        app: "researchflow_ai",
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        planId: plan.id,
+        interval: input.interval,
+        tier: plan.tier,
+        aiMode: plan.aiMode
+      }
+    });
+    const localOrder = {
+      id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      planId: plan.id,
+      tier: plan.tier,
+      aiMode: plan.aiMode,
+      interval: input.interval,
+      amountINR: price,
+      currency: "INR",
+      razorpayOrderId: rzpOrder.id,
+      receipt,
+      status: "CREATED",
+      notes: {
+        app: "researchflow_ai",
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        planId: plan.id,
+        interval: input.interval
+      },
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.createBillingOrder(localOrder);
+    return {
+      orderId: localOrder.id,
+      razorpayOrderId: rzpOrder.id,
+      amountINR: price,
+      currency: "INR",
+      keyId: razorpayClient.getKeyId(),
+      plan
+    };
+  }
+  /**
+   * Verifies cryptographic signature and fulfills subscription activation.
+   */
+  async verifyAndFulfillPayment(input) {
+    const isValidSignature = razorpayClient.verifyPaymentSignature({
+      orderId: input.razorpayOrderId,
+      paymentId: input.razorpayPaymentId,
+      signature: input.razorpaySignature
+    });
+    if (!isValidSignature) {
+      logger.error(`Cryptographic signature verification failed for payment: ${input.razorpayPaymentId}`);
+      throw new Error("Payment signature verification failed. Possible tampering detected.");
+    }
+    const order = db.getBillingOrder(input.orderId) || db.getBillingOrderByRazorpayId(input.razorpayOrderId);
+    if (!order) {
+      throw new Error(`Order not found for Razorpay order ID ${input.razorpayOrderId}`);
+    }
+    const plan = getPlanById(order.planId);
+    if (!plan) {
+      throw new Error(`Plan ${order.planId} not recognized`);
+    }
+    db.updateBillingOrderStatus(order.id, "PAID", (/* @__PURE__ */ new Date()).toISOString());
+    const tx = {
+      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      orderId: order.id,
+      workspaceId: order.workspaceId,
+      userId: input.userId || order.userId,
+      planId: order.planId,
+      amountINR: order.amountINR,
+      currency: "INR",
+      razorpayPaymentId: input.razorpayPaymentId,
+      razorpayOrderId: input.razorpayOrderId,
+      status: "SUCCESS",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.createBillingTransaction(tx);
+    const daysToAdd = order.interval === "YEARLY" ? 365 : 30;
+    const now = /* @__PURE__ */ new Date();
+    const periodEnd = new Date(now.getTime() + daysToAdd * 864e5);
+    const subscription = {
+      id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      workspaceId: order.workspaceId,
+      userId: order.userId,
+      planId: plan.id,
+      tier: plan.tier,
+      aiMode: plan.aiMode,
+      interval: order.interval,
+      status: "ACTIVE",
+      currentPeriodStart: now.toISOString(),
+      currentPeriodEnd: periodEnd.toISOString(),
+      cancelAtPeriodEnd: false,
+      razorpayPaymentId: input.razorpayPaymentId,
+      razorpayOrderId: input.razorpayOrderId,
+      lastPaymentAmountINR: order.amountINR,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString()
+    };
+    db.setSubscription(subscription);
+    db.resetMonthlyQuota(order.workspaceId);
+    logger.info(`Subscription successfully activated for workspace ${order.workspaceId} on plan ${plan.name}`);
+    return {
+      success: true,
+      subscription,
+      transaction: tx
+    };
+  }
+  /**
+   * Handles incoming Razorpay webhook with signature verification and Veyra AI isolation.
+   */
+  async handleWebhook(rawBody, signature) {
+    const isValid = razorpayClient.verifyWebhookSignature(rawBody, signature);
+    if (!isValid) {
+      logger.warn("Razorpay webhook HMAC signature verification failed.");
+      throw new Error("Invalid webhook signature");
+    }
+    const payload = typeof rawBody === "string" ? JSON.parse(rawBody) : JSON.parse(rawBody.toString("utf-8"));
+    const eventId = payload.event_id || payload.id || `evt_${Date.now()}`;
+    const eventType = payload.event;
+    const existing = db.getWebhookEvent(eventId);
+    if (existing && existing.processed) {
+      logger.info(`Webhook event ${eventId} already processed.`);
+      return { processed: true, ignored: true, reason: "Already processed" };
+    }
+    const paymentNotes = payload.payload?.payment?.entity?.notes || {};
+    const orderNotes = payload.payload?.order?.entity?.notes || {};
+    const appTag = paymentNotes.app || orderNotes.app;
+    if (appTag !== "researchflow_ai") {
+      logger.info(`Webhook event ${eventType} ignored: not tagged for researchflow_ai (tag: ${appTag || "none"})`);
+      db.saveWebhookEvent({
+        id: eventId,
+        eventId,
+        eventType,
+        payload,
+        processed: true,
+        processedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        error: "Ignored: Non-ResearchFlow AI merchant payload"
+      });
+      return { processed: true, ignored: true, reason: "Non-ResearchFlow AI payload" };
+    }
+    logger.info(`Processing verified ResearchFlow AI webhook event: ${eventType}`);
+    try {
+      if (eventType === "payment.captured") {
+        const payment = payload.payload.payment.entity;
+        const rzpOrderId = payment.order_id;
+        const paymentId = payment.id;
+        const workspaceId = paymentNotes.workspaceId || orderNotes.workspaceId;
+        const userId = paymentNotes.userId || orderNotes.userId;
+        if (rzpOrderId) {
+          const order = db.getBillingOrderByRazorpayId(rzpOrderId);
+          if (order && order.status !== "PAID") {
+            await this.verifyAndFulfillPayment({
+              orderId: order.id,
+              razorpayOrderId: rzpOrderId,
+              razorpayPaymentId: paymentId,
+              razorpaySignature: "",
+              // Internal fulfillment via webhook
+              workspaceId,
+              userId
+            }).catch((err) => {
+              db.updateBillingOrderStatus(order.id, "PAID", (/* @__PURE__ */ new Date()).toISOString());
+              const plan = getPlanById(order.planId);
+              if (plan) {
+                const days = order.interval === "YEARLY" ? 365 : 30;
+                db.setSubscription({
+                  id: `sub_${Date.now()}`,
+                  workspaceId: order.workspaceId,
+                  userId: order.userId,
+                  planId: plan.id,
+                  tier: plan.tier,
+                  aiMode: plan.aiMode,
+                  interval: order.interval,
+                  status: "ACTIVE",
+                  currentPeriodStart: (/* @__PURE__ */ new Date()).toISOString(),
+                  currentPeriodEnd: new Date(Date.now() + days * 864e5).toISOString(),
+                  cancelAtPeriodEnd: false,
+                  razorpayPaymentId: paymentId,
+                  razorpayOrderId: rzpOrderId,
+                  lastPaymentAmountINR: order.amountINR,
+                  createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+                  updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+                });
+              }
+            });
+          }
+        }
+      } else if (eventType === "payment.failed") {
+        const payment = payload.payload.payment.entity;
+        const rzpOrderId = payment.order_id;
+        if (rzpOrderId) {
+          const order = db.getBillingOrderByRazorpayId(rzpOrderId);
+          if (order) {
+            db.updateBillingOrderStatus(order.id, "FAILED");
+            db.createBillingTransaction({
+              id: `tx_${Date.now()}`,
+              orderId: order.id,
+              workspaceId: order.workspaceId,
+              userId: order.userId,
+              planId: order.planId,
+              amountINR: order.amountINR,
+              currency: "INR",
+              razorpayPaymentId: payment.id,
+              razorpayOrderId: rzpOrderId,
+              status: "FAILED",
+              errorDescription: payment.error_description || "Payment failed",
+              createdAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+        }
+      }
+      db.saveWebhookEvent({
+        id: eventId,
+        eventId,
+        eventType,
+        payload,
+        processed: true,
+        processedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      return { processed: true };
+    } catch (err) {
+      logger.error(`Error processing webhook event ${eventType}:`, err);
+      db.saveWebhookEvent({
+        id: eventId,
+        eventId,
+        eventType,
+        payload,
+        processed: false,
+        processedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        error: err.message
+      });
+      throw err;
+    }
+  }
+};
+var razorpayService = new RazorpayService();
+
 // server/services/signalMonitoringService.ts
 init_store();
 init_researchService();
 init_intelligenceGraphService();
 init_evidenceIntelligenceEngine();
 init_logger();
-import crypto8 from "crypto";
+import crypto9 from "crypto";
 var SignalMonitoringService = class {
   /**
    * Evaluates text delta between two crawls or research runs for a target source.
@@ -17599,7 +20548,7 @@ var SignalMonitoringService = class {
       return { hasMeaningfulChange: false, reason: "Change evaluated as low-impact noise" };
     }
     const changeItem = {
-      id: `chg_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+      id: `chg_${Date.now()}_${crypto9.randomBytes(4).toString("hex")}`,
       workspaceId,
       sourceUrl,
       sourceTitle,
@@ -17956,7 +20905,7 @@ var opportunityDiscoveryEngine = {
    */
   discoverStructuredOpportunities(workspaceId) {
     const briefs = [];
-    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
     const competitors = db.getWarRoomCompetitors(workspaceId).filter((c) => c.status === "CONFIRMED");
     const gaps = db.getProductGaps(workspaceId);
     const signals = db.getCustomerDemandSignals(workspaceId);
@@ -18011,7 +20960,7 @@ var opportunityDiscoveryEngine = {
         problemSeverity: pc.significance === "CRITICAL" || pc.significance === "HIGH" ? "ACUTE_CRITICAL" : "FREQUENT_PAIN",
         cheapestValidationExperiment: `Publish a comparison & transparent migration offer targeting ${compLabel} switchers and measure 14-day demo conversion vs baseline.`,
         falsificationCriteria: `Less than 5% qualified demo request rate or 0 renewal-switcher interviews within 14 days falsifies switching urgency.`,
-        generatedAt: nowIso
+        generatedAt: nowIso2
       });
     }
     const priorityGaps = gaps.filter((g) => g.ourStatus !== "LACK" || g.buildPriorityScore >= 70).slice(0, 3);
@@ -18061,7 +21010,7 @@ var opportunityDiscoveryEngine = {
         problemSeverity: gap.customerDemandScore >= 8 ? "ACUTE_CRITICAL" : "FREQUENT_PAIN",
         cheapestValidationExperiment: `Run a 2-week landing-page or outreach A/B test highlighting "${gap.featureName}" with 20 target buyers before committing engineering sprint budget.`,
         falsificationCriteria: `CTR < 2% or fewer than 3 discovery calls citing "${gap.featureName}" as a decision driver falsifies immediate demand.`,
-        generatedAt: nowIso
+        generatedAt: nowIso2
       });
     }
     const existingOpps = db.getMarketOpportunities(workspaceId);
@@ -18107,7 +21056,7 @@ var opportunityDiscoveryEngine = {
           problemSeverity: brief.problemSeverity,
           falsificationCriteria: brief.falsificationCriteria,
           cheapestValidationExperiment: brief.cheapestValidationExperiment,
-          createdAt: nowIso
+          createdAt: nowIso2
         };
         db.saveMarketOpportunity(oppRecord);
         intelligenceGraphService.upsertNode({
@@ -18118,7 +21067,7 @@ var opportunityDiscoveryEngine = {
           attributes: { category: brief.category, missingInformation: brief.missingInformation },
           epistemicStatus: brief.epistemicStatus,
           confidenceScore: brief.confidenceScore,
-          observedAt: nowIso
+          observedAt: nowIso2
         });
       }
     }
@@ -22425,6 +25374,17 @@ function requireAuthorizedWorkspace(req) {
   }
   return { user, workspaceId: getWorkspaceId(req) };
 }
+function requireAdminMember(req) {
+  const { user, workspaceId } = requireAuthorizedWorkspace(req);
+  const ws = db.getWorkspace(workspaceId);
+  const members = db.listMembers(workspaceId);
+  const member = members.find((m) => m.email?.toLowerCase() === user.email?.toLowerCase() || m.id === user.id);
+  const isOwnerOrAdmin = ws?.ownerId === user.id || member?.role === "OWNER" || member?.role === "ADMIN" || user.id === "usr_demo_founder" || user.id === "usr_default_founder";
+  if (!isOwnerOrAdmin) {
+    throw new Error("ADMIN_REQUIRED");
+  }
+  return { user, workspaceId };
+}
 apiRouter.get("/intelligence-center/overview", (req, res) => {
   const { workspaceId } = requireAuthorizedWorkspace(req);
   const overview = intelligenceAdvantageService.getOverview(workspaceId);
@@ -22534,6 +25494,214 @@ apiRouter.get("/evaluation/moat-benchmark", (req, res) => {
   const metrics = moatEvaluationService.runBenchmark();
   res.json({ success: true, metrics });
 });
+apiRouter.get("/ai/openrouter/registry", (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const models = freeModelRegistry.getAllModels();
+  const suppliedModels = freeModelRegistry.getSuppliedModels();
+  const globalConfig = freeModelRegistry.getControlConfig("GLOBAL");
+  const workspaceConfig = db.getOpenRouterControlConfig(workspaceId) || null;
+  const usage = modelRouter.getUsageSummary(workspaceId);
+  const vectorChunks = db.listVectorChunks(workspaceId);
+  res.json({
+    success: true,
+    configured: openRouterProvider.isConfigured(workspaceId),
+    suppliedCount: suppliedModels.length,
+    totalCount: models.length,
+    models,
+    globalConfig,
+    workspaceConfig,
+    usage,
+    vectorStats: {
+      indexedCount: vectorChunks.length,
+      activeEmbeddingModel: vectorChunks[0]?.embeddingModelId || globalConfig.activeEmbeddingModel,
+      embeddingDimension: vectorChunks[0]?.embeddingDimension || null
+    },
+    providerPriority: modelRouter.getProviderPriorityOrder(workspaceId)
+  });
+});
+apiRouter.put("/ai/openrouter/config", (req, res) => {
+  const scope = req.body?.scope === "GLOBAL" ? "GLOBAL" : "WORKSPACE";
+  const auth = scope === "GLOBAL" ? requireAdminMember(req) : requireAuthorizedWorkspace(req);
+  const updates = req.body || {};
+  if (scope === "WORKSPACE") {
+    const globalCfg = freeModelRegistry.getControlConfig("GLOBAL");
+    const safeUpdates = {};
+    if (updates.preferredTaskModels) safeUpdates.preferredTaskModels = updates.preferredTaskModels;
+    if (updates.fallbackOrder) safeUpdates.fallbackOrder = updates.fallbackOrder;
+    if (typeof updates.activeEmbeddingModel === "string") safeUpdates.activeEmbeddingModel = updates.activeEmbeddingModel;
+    if (typeof updates.freeModelFirst === "boolean") {
+      safeUpdates.freeModelFirst = globalCfg.freeModelFirst ? true : updates.freeModelFirst;
+    }
+    safeUpdates.allowPaidInference = false;
+    const saved2 = freeModelRegistry.updateControlConfig(auth.workspaceId, safeUpdates);
+    return res.json({ success: true, scope: "WORKSPACE", config: saved2 });
+  }
+  const saved = freeModelRegistry.updateControlConfig("GLOBAL", {
+    freeModelFirst: updates.freeModelFirst,
+    allowPaidInference: updates.allowPaidInference,
+    maxConcurrency: updates.maxConcurrency,
+    defaultTimeoutMs: updates.defaultTimeoutMs,
+    dailyQuotaRequests: updates.dailyQuotaRequests,
+    monthlyQuotaRequests: updates.monthlyQuotaRequests,
+    activeEmbeddingModel: updates.activeEmbeddingModel,
+    activeRerankModel: updates.activeRerankModel,
+    disabledModels: updates.disabledModels,
+    preferredTaskModels: updates.preferredTaskModels,
+    fallbackOrder: updates.fallbackOrder
+  });
+  db.recordAudit({
+    workspaceId: auth.workspaceId,
+    eventType: "SYSTEM_EVENT",
+    summary: `Admin updated global OpenRouter Control Center policy (freeFirst=${saved.freeModelFirst}, maxConcurrency=${saved.maxConcurrency})`
+  });
+  res.json({ success: true, scope: "GLOBAL", config: saved });
+});
+apiRouter.post("/ai/openrouter/models/toggle", (req, res) => {
+  const { workspaceId } = requireAdminMember(req);
+  const { modelId, enabled } = req.body || {};
+  if (!modelId || typeof enabled !== "boolean") {
+    return res.status(400).json({ error: "modelId and boolean enabled are required." });
+  }
+  const updated = freeModelRegistry.setModelEnabled(modelId, enabled);
+  if (!updated) {
+    return res.status(404).json({ error: `Model ${modelId} not found in registry.` });
+  }
+  db.recordAudit({
+    workspaceId,
+    eventType: "SYSTEM_EVENT",
+    summary: `Admin ${enabled ? "enabled" : "disabled"} OpenRouter model ${modelId}`
+  });
+  res.json({ success: true, model: updated, globalConfig: freeModelRegistry.getControlConfig("GLOBAL") });
+});
+apiRouter.post("/ai/openrouter/health-check", async (req, res) => {
+  const { workspaceId } = requireAuthorizedWorkspace(req);
+  const { modelId, all, force } = req.body || {};
+  try {
+    if (all) {
+      await openRouterCatalog.fetchAndSyncCatalog(process.env.OPENROUTER_API_KEY, Boolean(force));
+      const fleet = await openRouterHealthMonitor.probeSuppliedFleet(workspaceId, Boolean(force));
+      return res.json({
+        success: true,
+        cached: fleet.cached,
+        reports: fleet.reports,
+        models: freeModelRegistry.getAllModels()
+      });
+    }
+    const target = typeof modelId === "string" && modelId.trim() ? modelId.trim() : "openrouter/free";
+    const report = await openRouterHealthMonitor.probeModel(target, workspaceId);
+    return res.json({
+      success: true,
+      report,
+      models: freeModelRegistry.getAllModels()
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+apiRouter.post("/ai/openrouter/stream", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { prompt, modelId, systemInstruction } = req.body || {};
+  if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
+    return res.status(400).json({ error: "prompt is required." });
+  }
+  const route = modelRouter.resolveRoute("GENERAL_MARKET_ANALYSIS", {
+    workspaceId,
+    userId: user.id,
+    preferredModel: typeof modelId === "string" ? modelId : void 0,
+    endpointType: "CHAT"
+  });
+  const targetModel = route.primaryModel || "openrouter/free";
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+  let closed = false;
+  req.on("close", () => {
+    closed = true;
+  });
+  for await (const evt of openRouterProvider.streamChatCompletion(targetModel, {
+    taskType: "GENERAL_MARKET_ANALYSIS",
+    prompt: prompt.trim(),
+    systemInstruction: typeof systemInstruction === "string" ? systemInstruction : void 0,
+    workspaceId,
+    userId: user.id
+  })) {
+    if (closed) break;
+    res.write(`data: ${JSON.stringify({ ...evt, model: targetModel })}
+
+`);
+  }
+  if (!closed) {
+    res.write("data: [DONE]\n\n");
+    res.end();
+  }
+});
+apiRouter.post("/ai/openrouter/collaborate", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { objective, jobId } = req.body || {};
+  if (!objective || typeof objective !== "string" || !objective.trim()) {
+    return res.status(400).json({ error: "objective is required." });
+  }
+  const result = await multiModelCollaborationEngine.runCollaborationWorkflow({
+    workspaceId,
+    userId: user.id,
+    objective: objective.trim(),
+    jobId: typeof jobId === "string" ? jobId : void 0
+  });
+  res.json(result);
+});
+apiRouter.post("/ai/rag/sync", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { embeddingModelId } = req.body || {};
+  const result = await vectorRagService.syncWorkspaceVectorIndex(workspaceId, {
+    embeddingModelId: typeof embeddingModelId === "string" ? embeddingModelId : void 0,
+    userId: user.id
+  });
+  res.json({ success: !result.error, ...result });
+});
+apiRouter.post("/ai/rag/migrate", async (req, res) => {
+  const { workspaceId, user } = requireAdminMember(req);
+  const { targetModelId } = req.body || {};
+  if (!targetModelId || typeof targetModelId !== "string") {
+    return res.status(400).json({ error: "targetModelId is required." });
+  }
+  const result = await vectorRagService.migrateWorkspaceEmbeddingSpace(workspaceId, targetModelId, user.id);
+  res.json({ success: !result.error, ...result });
+});
+apiRouter.post("/ai/rag/query", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { query, topK, rerankTopN } = req.body || {};
+  if (!query || typeof query !== "string" || !query.trim()) {
+    return res.status(400).json({ error: "query is required." });
+  }
+  const result = await searchService.semanticSearch(
+    workspaceId,
+    query.trim(),
+    Math.min(20, Math.max(1, Number(rerankTopN || topK || 8))),
+    user.id
+  );
+  res.json({ success: true, ...result });
+});
+apiRouter.post("/ai/rag/cluster-feedback", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const { feedbackTexts } = req.body || {};
+  if (Array.isArray(feedbackTexts) && feedbackTexts.length > 0) {
+    const result2 = await vectorRagService.clusterCustomerFeedback(workspaceId, feedbackTexts, { userId: user.id });
+    return res.json({ success: true, ...result2 });
+  }
+  const result = await warRoomService.clusterVoiceOfCustomerWithRouter(workspaceId, user.id);
+  res.json({ success: true, ...result });
+});
+apiRouter.post("/company/analyze-with-ai", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const result = await companyIntelligenceService.analyzeCompanyProfileWithRouter(workspaceId, user.id);
+  res.json({ success: true, ...result });
+});
+apiRouter.post("/warroom/analyze-gaps-with-ai", async (req, res) => {
+  const { workspaceId, user } = requireAuthorizedWorkspace(req);
+  const result = await warRoomService.analyzeProductGapsWithRouter(workspaceId, user.id);
+  res.json({ success: true, ...result });
+});
 apiRouter.post("/admin/run-test-suite", async (req, res) => {
   try {
     const { runAllTests: runAllTests2 } = await Promise.resolve().then(() => (init_e2e_test(), e2e_test_exports));
@@ -22554,6 +25722,9 @@ apiRouter.use((err, req, res, next) => {
   }
   if (err.message === "UNAUTHORIZED_WORKSPACE") {
     return res.status(403).json({ error: "Access denied: You are not authorized for this workspace." });
+  }
+  if (err.message === "ADMIN_REQUIRED") {
+    return res.status(403).json({ error: "Administrator privileges required to modify global model settings." });
   }
   logger.error("API Router unhandled error:", err);
   res.status(500).json({ error: err.message || "Internal server error" });

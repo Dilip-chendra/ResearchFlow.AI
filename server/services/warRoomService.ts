@@ -1364,4 +1364,74 @@ export const warRoomService = {
 
     return { recommendation: rec, task };
   },
+
+  /**
+   * Evidence-grounded Product Gap Radar analysis using RAG + ModelRouter (COMPLEX_REASONING / PRODUCT_GAP_ANALYSIS).
+   */
+  async analyzeProductGapsWithRouter(workspaceId: string, userId?: string) {
+    const { aiOrchestrator } = await import('../ai/orchestrator');
+    const { vectorRagService } = await import('../ai/openrouter/vectorRagService');
+    const existingGaps = db.getProductGaps(workspaceId);
+    const competitors = db.getWarRoomCompetitors(workspaceId);
+    const rag = await vectorRagService.retrieveAndRerank(
+      workspaceId,
+      'competitor feature gaps customer complaints pricing limitations',
+      { topK: 12, rerankTopN: 6, userId }
+    );
+
+    const prompt = `Analyze these verified evidence passages and identify top strategic product gaps / differentiation opportunities.
+Competitors tracked: ${competitors.map(c => c.name).join(', ') || 'Market Incumbents'}
+Retrieved & Reranked Evidence (${rag.rerankedVia}):
+${JSON.stringify(rag.results.map(r => ({ title: r.title, snippet: r.content.slice(0, 260), url: r.sourceUrl, score: r.rerankScore })))}
+
+Return strict JSON:
+{
+  "gaps": [
+    {
+      "featureName": "Concise capability name",
+      "category": "Pricing | Product | Workflow",
+      "rationale": "Grounded explanation citing retrieved evidence",
+      "impact": "HIGH | MEDIUM"
+    }
+  ]
+}`;
+
+    const fallback = {
+      gaps: existingGaps.slice(0, 3).map(g => ({
+        featureName: g.featureName,
+        category: g.category,
+        rationale: g.doNothingScenario,
+        impact: g.buildPriorityScore > 3000 ? 'HIGH' : 'MEDIUM',
+      })),
+    };
+
+    const res = await aiOrchestrator.orchestrateStructured<typeof fallback>(
+      {
+        taskType: 'PRODUCT_GAP_ANALYSIS',
+        prompt,
+        workspaceId,
+        userId,
+        timeoutPerModelMs: 18000,
+      },
+      () => fallback
+    );
+
+    return {
+      usedModel: res.usedModel,
+      usedProvider: res.usedProvider,
+      rerankedEvidenceUsed: rag.results.length,
+      rerankedVia: rag.rerankedVia,
+      gaps: res.data?.gaps || fallback.gaps,
+    };
+  },
+
+  /**
+   * Clusters Voice-of-Customer demand signals using OpenRouter Embeddings + Reasoning labeling.
+   */
+  async clusterVoiceOfCustomerWithRouter(workspaceId: string, userId?: string) {
+    const { vectorRagService } = await import('../ai/openrouter/vectorRagService');
+    const signals = db.getCustomerDemandSignals(workspaceId);
+    const texts = signals.map(s => `${s.clusterTitle}: ${s.painPoint}`);
+    return vectorRagService.clusterCustomerFeedback(workspaceId, texts, { userId });
+  },
 };
