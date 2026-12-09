@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo, BrandSymbol } from '../brand/BrandLogo';
 import { Button } from '../ui/Button';
+import { DEFAULT_PUBLIC_PLANS, formatINR } from '../../../shared/publicPlans';
 
 export type PublicPageRoute =
   | 'landing'
@@ -46,9 +47,9 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
   const [contactSubmitted, setContactSubmitted] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex flex-col">
+    <div className="rf-editorial min-h-screen flex flex-col">
       {/* Shared Public Subpage Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0]">
+      <header className="sticky top-0 z-30 bg-[#F6F4EF]/95 backdrop-blur-sm border-b border-[#DDD9CE]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-4 sm:gap-6 min-w-0">
             <button
@@ -58,10 +59,10 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
               aria-label="Return to ResearchFlow AI Home"
             >
               <span className="sm:hidden">
-                <BrandSymbol size={24} variant="light" />
+                <BrandLogo size="xs" variant="editorial" showBadge={false} />
               </span>
               <span className="hidden sm:inline-flex">
-                <BrandLogo size="sm" variant="light" />
+                <BrandLogo size="sm" variant="editorial" />
               </span>
             </button>
             <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium text-[#475569]">
@@ -156,79 +157,57 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
         {route === 'pricing' && (
           <div className="space-y-8">
             <div className="space-y-3">
-              <h1 className="text-3xl sm:text-4xl font-bold text-[#0F172A]">Transparent Pricing</h1>
-              <p className="text-base text-[#475569] prose-measure">
-                Start inside a private workspace on the Community Free tier or bring your own API keys (BYOK) when scaling usage.
+              <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Transparent Pricing</h1>
+              <p className="text-base text-[#57564F] prose-measure">
+                Plans mirror our live billing catalog in INR—choose Managed AI credits or Bring Your Own Key (BYOK) plans with direct provider billing.
               </p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {[
-                {
-                  name: 'Free Community',
-                  price: '$0',
-                  cadence: '/month',
-                  points: [
-                    '2 monthly research runs',
-                    '5 competitor crawls',
-                    'Private isolated workspace',
-                    'Full evidence citations & conflict detection',
-                  ],
-                },
-                {
-                  name: 'Growth Pro',
-                  price: '$49',
-                  cadence: '/month',
-                  highlight: true,
-                  points: [
-                    '50 monthly research runs',
-                    '100 competitor page crawls',
-                    'Market War Room & Temporal Memory',
-                    'Bring Your Own Key (BYOK) routing',
-                  ],
-                },
-                {
-                  name: 'Business Scale',
-                  price: '$149',
-                  cadence: '/month',
-                  points: [
-                    '500 monthly research runs',
-                    '500 competitor crawls & scheduled radar',
-                    'Priority multi-model failover',
-                    'Executive export & audit ledger',
-                  ],
-                },
-              ].map((tier) => (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {DEFAULT_PUBLIC_PLANS.map((plan) => (
                 <div
-                  key={tier.name}
-                  className={`bg-white rounded-xl p-6 flex flex-col justify-between border ${
-                    tier.highlight ? 'border-[#1D4ED8] shadow-md' : 'border-[#E2E8F0]'
+                  key={plan.id}
+                  className={`bg-white rounded-lg p-6 flex flex-col justify-between border ${
+                    plan.highlighted ? 'border-[#0B5D4B] ring-1 ring-[#0B5D4B]/20' : 'border-[#DDD9CE]'
                   }`}
                 >
-                  <div className="space-y-4">
-                    <div>
-                      <h2 className="text-base font-bold text-[#0F172A]">{tier.name}</h2>
-                      <div className="mt-2 flex items-baseline gap-1">
-                        <span className="text-3xl font-extrabold text-[#0F172A] tabular-nums">{tier.price}</span>
-                        <span className="text-xs text-[#475569]">{tier.cadence}</span>
-                      </div>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-bold text-[#111210]">{plan.name}</h2>
+                      {plan.badge && (
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F4EF] text-[#57564F] uppercase">
+                          {plan.badge}
+                        </span>
+                      )}
                     </div>
-                    <ul className="space-y-2.5 text-sm text-[#475569]">
-                      {tier.points.map((pt) => (
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-3xl font-extrabold text-[#111210] tabular-nums">
+                        {formatINR(plan.monthlyPriceINR)}
+                      </span>
+                      <span className="text-xs text-[#57564F]">
+                        /month {plan.yearlyPriceINR > 0 ? `(${formatINR(plan.yearlyPriceINR)}/yr)` : ''}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#57564F]">{plan.description}</p>
+                    <ul className="space-y-2 text-xs text-[#111210] pt-2 border-t border-[#DDD9CE]">
+                      {plan.features.map((pt) => (
                         <li key={pt} className="flex items-start gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#0B5D4B] shrink-0 mt-0.5" />
                           <span>{pt}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
-                  <Button
-                    variant={tier.highlight ? 'primary' : 'outline'}
-                    size="md"
+                  <button
+                    type="button"
                     onClick={onGetStarted}
-                    className="w-full mt-6"
+                    className={`mt-6 w-full min-h-[42px] rounded-md text-xs font-semibold cursor-pointer ${
+                      plan.highlighted
+                        ? 'bg-[#0B5D4B] hover:bg-[#084739] text-white'
+                        : 'bg-[#F6F4EF] hover:bg-[#EDEAE1] text-[#111210] border border-[#DDD9CE]'
+                    }`}
                   >
-                    Start Free Workspace
-                  </Button>
+                    Start researching
+                  </button>
                 </div>
               ))}
             </div>

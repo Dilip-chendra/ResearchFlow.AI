@@ -115,6 +115,38 @@
   }
 }
 
+/* Scoped Editorial Brand System for Public Experience (higher cascade weight than base font helpers) */
+.rf-editorial {
+  --ed-paper: #F6F4EF;
+  --ed-paper-deep: #EDEAE1;
+  --ed-ink: #111210;
+  --ed-muted: #57564F;
+  --ed-surface: #FFFFFF;
+  --ed-rule: #DDD9CE;
+  --ed-veridian: #0B5D4B;
+  --ed-veridian-hover: #084739;
+  --ed-brass: #B68B2E;
+  --ed-amber: #B45309;
+  --ed-amber-wash: #FDF6E9;
+  background-color: var(--ed-paper);
+  color: var(--ed-ink);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.rf-editorial .ed-display {
+  font-family: 'Newsreader', Georgia, serif !important;
+  letter-spacing: -0.025em;
+  font-optical-sizing: auto;
+}
+
+.rf-editorial .ed-rule-b {
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.rf-editorial .ed-rule-t {
+  border-top: 1px solid var(--ed-rule);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

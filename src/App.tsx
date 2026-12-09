@@ -4,15 +4,17 @@ import { queryClient } from './lib/queryClient';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
-import { AuthView, AuthMode } from './components/auth/AuthView';
 import { LandingPage } from './components/landing/LandingPage';
-import { PublicSubPage, PublicPageRoute } from './components/landing/PublicPages';
+import type { PublicPageRoute } from './components/landing/PublicPages';
+import type { AuthMode } from './components/auth/AuthView';
 import { BrandSymbol } from './components/brand/BrandLogo';
 import { SkeletonBlock } from './components/ui/States';
 import { X, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 
 import { titleManager } from './lib/titleManager';
 
+const AuthView = lazy(() => import('./components/auth/AuthView').then((m) => ({ default: m.AuthView })));
+const PublicSubPage = lazy(() => import('./components/landing/PublicPages').then((m) => ({ default: m.PublicSubPage })));
 const OverviewDashboard = lazy(() => import('./components/overview/OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
 
 const WarRoomView = lazy(() => import('./components/warroom/WarRoomView').then((m) => ({ default: m.WarRoomView })));
@@ -190,10 +192,12 @@ const MainApp: React.FC = () => {
             }}
             onNavigate={navigatePublic}
           />
-          <PricingModal
-            isOpen={isPricingModalOpen}
-            onClose={() => setIsPricingModalOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <PricingModal
+              isOpen={isPricingModalOpen}
+              onClose={() => setIsPricingModalOpen(false)}
+            />
+          </Suspense>
           <ToastContainer />
         </>
       );
@@ -202,16 +206,18 @@ const MainApp: React.FC = () => {
     if (publicView === 'auth') {
       return (
         <>
-          <AuthView
-            initialMode={authMode}
-            onBackToLanding={() => {
-              navigatePublic('landing');
-            }}
-          />
-          <PricingModal
-            isOpen={isPricingModalOpen}
-            onClose={() => setIsPricingModalOpen(false)}
-          />
+          <Suspense fallback={<div className="min-h-screen bg-[#F6F4EF]" />}>
+            <AuthView
+              initialMode={authMode}
+              onBackToLanding={() => {
+                navigatePublic('landing');
+              }}
+            />
+            <PricingModal
+              isOpen={isPricingModalOpen}
+              onClose={() => setIsPricingModalOpen(false)}
+            />
+          </Suspense>
           <ToastContainer />
         </>
       );
@@ -219,20 +225,22 @@ const MainApp: React.FC = () => {
 
     return (
       <>
-        <PublicSubPage
-          route={publicView}
-          onNavigate={navigatePublic}
-          onSignIn={() => {
-            setAuthMode('login');
-            setPublicView('auth');
-            window.scrollTo({ top: 0, behavior: 'instant' as any });
-          }}
-          onGetStarted={() => {
-            setAuthMode('signup');
-            setPublicView('auth');
-            window.scrollTo({ top: 0, behavior: 'instant' as any });
-          }}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[#F6F4EF]" />}>
+          <PublicSubPage
+            route={publicView}
+            onNavigate={navigatePublic}
+            onSignIn={() => {
+              setAuthMode('login');
+              setPublicView('auth');
+              window.scrollTo({ top: 0, behavior: 'instant' as any });
+            }}
+            onGetStarted={() => {
+              setAuthMode('signup');
+              setPublicView('auth');
+              window.scrollTo({ top: 0, behavior: 'instant' as any });
+            }}
+          />
+        </Suspense>
         <Suspense fallback={null}>
           <PricingModal
             isOpen={isPricingModalOpen}

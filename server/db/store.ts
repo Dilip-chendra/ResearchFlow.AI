@@ -1787,6 +1787,7 @@ export class PersistentDatabaseStore {
       ...baseWs,
       id: sessWsId,
       name: `${baseWs.name} (Session Sandbox)`,
+      isDemo: true,
       createdAt: nowIso,
       updatedAt: nowIso,
     };

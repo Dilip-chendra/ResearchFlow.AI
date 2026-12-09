@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export interface BrandSymbolProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | number;
-  variant?: 'dark' | 'light' | 'monochrome' | 'white' | 'gold';
+  variant?: 'dark' | 'light' | 'monochrome' | 'white' | 'gold' | 'editorial';
   animated?: boolean;
   className?: string;
 }
@@ -13,6 +13,7 @@ export const BrandSymbol: React.FC<BrandSymbolProps> = ({
   animated = false,
   className = '',
 }) => {
+  const uid = useId().replace(/:/g, '');
   const sizeMap: Record<string, number> = {
     xs: 18,
     sm: 24,
@@ -25,6 +26,7 @@ export const BrandSymbol: React.FC<BrandSymbolProps> = ({
 
   const isGold = variant === 'gold';
   const isLight = variant === 'light';
+  const isEditorial = variant === 'editorial';
   const isMono = variant === 'monochrome';
   const isWhite = variant === 'white';
 
@@ -33,20 +35,24 @@ export const BrandSymbol: React.FC<BrandSymbolProps> = ({
     : isMono
     ? 'currentColor'
     : isGold
-    ? 'url(#rf-symbol-gold-grad)'
+    ? `url(#rf-symbol-gold-${uid})`
+    : isEditorial
+    ? `url(#rf-symbol-editorial-${uid})`
     : isLight
-    ? 'url(#rf-symbol-light-grad)'
-    : 'url(#rf-symbol-dark-grad)';
+    ? `url(#rf-symbol-light-${uid})`
+    : `url(#rf-symbol-dark-${uid})`;
 
   const thrustFill = isWhite
     ? '#FFFFFF'
     : isMono
     ? 'currentColor'
     : isGold
-    ? 'url(#rf-thrust-gold-grad)'
+    ? `url(#rf-thrust-gold-${uid})`
+    : isEditorial
+    ? `url(#rf-thrust-editorial-${uid})`
     : isLight
-    ? 'url(#rf-thrust-light-grad)'
-    : 'url(#rf-thrust-dark-grad)';
+    ? `url(#rf-thrust-light-${uid})`
+    : `url(#rf-thrust-dark-${uid})`;
 
   return (
     <svg
@@ -59,36 +65,45 @@ export const BrandSymbol: React.FC<BrandSymbolProps> = ({
       aria-label="ResearchFlow Symbol"
     >
       <defs>
-        <linearGradient id="rf-symbol-gold-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={`rf-symbol-gold-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#FFF3B0" />
           <stop offset="50%" stopColor="#F5D77F" />
           <stop offset="100%" stopColor="#D4AF37" />
         </linearGradient>
-        <linearGradient id="rf-thrust-gold-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={`rf-thrust-gold-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#F5D77F" />
           <stop offset="60%" stopColor="#D4AF37" />
           <stop offset="100%" stopColor="#B38728" />
         </linearGradient>
 
-        <linearGradient id="rf-symbol-dark-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={`rf-symbol-editorial-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#111210" />
+          <stop offset="100%" stopColor="#0B5D4B" />
+        </linearGradient>
+        <linearGradient id={`rf-thrust-editorial-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#0B5D4B" />
+          <stop offset="100%" stopColor="#B68B2E" />
+        </linearGradient>
+
+        <linearGradient id={`rf-symbol-dark-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#38BDF8" />
           <stop offset="40%" stopColor="#60A5FA" />
           <stop offset="80%" stopColor="#6366F1" />
           <stop offset="100%" stopColor="#4F46E5" />
         </linearGradient>
-        <linearGradient id="rf-thrust-dark-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={`rf-thrust-dark-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#6366F1" />
           <stop offset="60%" stopColor="#4F46E5" />
           <stop offset="100%" stopColor="#06B6D4" />
         </linearGradient>
 
-        <linearGradient id="rf-symbol-light-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={`rf-symbol-light-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#0284C7" />
           <stop offset="40%" stopColor="#2563EB" />
           <stop offset="80%" stopColor="#4F46E5" />
           <stop offset="100%" stopColor="#3730A3" />
         </linearGradient>
-        <linearGradient id="rf-thrust-light-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={`rf-thrust-light-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#4F46E5" />
           <stop offset="60%" stopColor="#4338CA" />
           <stop offset="100%" stopColor="#0D9488" />
@@ -120,7 +135,7 @@ export const BrandSymbol: React.FC<BrandSymbolProps> = ({
 
 export interface BrandLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-  variant?: 'dark' | 'light' | 'monochrome' | 'gold';
+  variant?: 'dark' | 'light' | 'monochrome' | 'gold' | 'editorial';
   showBadge?: boolean;
   showTagline?: boolean;
   animated?: boolean;
@@ -136,6 +151,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   className = '',
 }) => {
   const isLight = variant === 'light';
+  const isEditorial = variant === 'editorial';
   const isGold = variant === 'gold';
 
   const fontSizes: Record<string, string> = {
@@ -172,6 +188,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
               className={
                 isGold
                   ? 'text-transparent'
+                  : isEditorial
+                  ? 'text-[#111210]'
                   : isLight
                   ? 'text-slate-900 drop-shadow-2xs transition-colors'
                   : 'text-white drop-shadow-2xs transition-colors'
@@ -183,6 +201,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
               className={
                 isGold
                   ? 'ml-px font-black text-transparent'
+                  : isEditorial
+                  ? 'text-[#0B5D4B] font-black ml-px'
                   : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent font-black ml-px'
               }
             >
@@ -198,6 +218,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
               } ${
                 isGold
                   ? 'border border-amber-400/40 bg-amber-400/15 text-[#F5D77F] font-bold shadow-[0_0_8px_rgba(212,175,55,0.3)]'
+                  : isEditorial
+                  ? 'bg-[#0B5D4B]/10 text-[#0B5D4B] border border-[#0B5D4B]/25 font-bold'
                   : isLight
                   ? 'bg-gradient-to-r from-blue-50/90 via-indigo-50 to-violet-50 text-indigo-700 border border-indigo-200/90 shadow-indigo-500/10'
                   : 'bg-gradient-to-r from-indigo-950/90 via-blue-950/90 to-purple-950/90 text-indigo-300 border border-indigo-500/40 shadow-indigo-500/20'
@@ -207,6 +229,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   isGold
                     ? 'bg-amber-400 shadow-[0_0_6px_rgba(212,175,55,0.8)]'
+                    : isEditorial
+                    ? 'bg-[#0B5D4B]'
                     : 'bg-gradient-to-r from-blue-500 to-indigo-500 animate-pulse'
                 }`}
               />

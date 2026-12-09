@@ -160,6 +160,7 @@ export interface Workspace {
   industry?: string;
   targetAudience?: string;
   ownerId: string;
+  isDemo?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

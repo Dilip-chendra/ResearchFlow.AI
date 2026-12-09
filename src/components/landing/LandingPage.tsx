@@ -1,21 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState, Suspense, lazy } from 'react';
 import {
-  ShieldCheck,
-  AlertTriangle,
-  CheckCircle2,
   ArrowRight,
-  Lock,
-  Layers,
-  GitBranch,
+  AlertTriangle,
+  Check,
   ChevronDown,
   ChevronUp,
+  ShieldCheck,
 } from 'lucide-react';
-import { LandingNav } from './LandingNav';
-import { IntelligenceFlowDemo } from './IntelligenceFlowDemo';
-import { BrandLogo } from '../brand/BrandLogo';
-import { Button } from '../ui/Button';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { BrandLogo } from '../brand/BrandLogo';
+import { LandingNav } from './LandingNav';
+import { DEFAULT_PUBLIC_PLANS, formatINR, SharedAIMode } from '../../../shared/publicPlans';
 import type { PublicPageRoute } from './PublicPages';
+
+const NoiseToIntelligenceStage = lazy(() =>
+  import('./NoiseToIntelligenceStage').then((m) => ({ default: m.NoiseToIntelligenceStage }))
+);
+const ProductShowcaseSection = lazy(() =>
+  import('./ProductShowcaseSection').then((m) => ({ default: m.ProductShowcaseSection }))
+);
 
 interface LandingPageProps {
   onGetStarted: () => void;
@@ -23,43 +26,53 @@ interface LandingPageProps {
   onNavigate?: (route: PublicPageRoute) => void;
 }
 
-const COMPETITOR_EXAMPLES = [
+const ROLE_WORKFLOWS = [
   {
-    id: 'comp-sso',
-    competitor: 'Sample Competitor A — Identity & Compliance Tiering',
-    sourceUrl: 'sample-competitor.example/pricing & help.sample-competitor.example/sso',
-    claimA: 'Pricing page lists SAML SSO & RBAC exclusively in Enterprise at $79/seat/mo (10-seat minimum).',
-    claimB: 'Legacy FAQ article still describes SAML SSO as available on Growth ($39/seat/mo).',
-    resolutionLabel: 'Flagged as Conflicting Evidence — awaiting secondary capture or human confirmation',
-    recommendedMove: 'Highlight inclusive RBAC & predictable workspace pricing in switcher comparison briefs.',
+    role: 'Founders',
+    question: 'Where are competitors squeezing buyers right now?',
+    workflow:
+      'Compare competitor pricing pages and user friction points side-by-side without hiring an analyst to stitch spreadsheets together.',
+    output: 'Prioritized War Room opportunities & clear strategic bets',
   },
   {
-    id: 'comp-ai',
-    competitor: 'Sample Competitor B — AI Quota & Token Overages',
-    sourceUrl: 'vendor-b.example/plans & docs.vendor-b.example/limits',
-    claimA: 'Homepage advertises "Unlimited AI Briefs" for Marketing Teams ($99/mo).',
-    claimB: 'API documentation specifies hard throttle at 150,000 tokens/month before overage billing.',
-    resolutionLabel: 'Flagged as Contradiction + Packaging Fine Print',
-    recommendedMove: 'Emphasize transparent Bring Your Own Key (BYOK) routing and real-time token metering.',
+    role: 'Product Strategists',
+    question: 'Which feature gaps reflect real buyer complaints vs. noise?',
+    workflow:
+      'Separate verbatim source evidence from speculative synthesis so roadmap decisions rest on traceably backed signals.',
+    output: 'Evidence-weighted gap radar & tracked Decision Ledger',
+  },
+  {
+    role: 'Growth & PMM',
+    question: 'How do we ship sharp positioning without generic AI fluff?',
+    workflow:
+      'Ground comparison pages, landing copy, and channel outreach directly in verified packaging shifts and documented weaknesses.',
+    output: 'Channel campaign briefs linked straight to Kanban tasks',
+  },
+  {
+    role: 'Market Researchers',
+    question: 'What actually changed since last quarter?',
+    workflow:
+      'Preserve historical competitor captures instead of overwriting past baselines, flagging unresolved conflicts transparently.',
+    output: 'Searchable Evidence Library & longitudinal market memory',
   },
 ];
 
 const FAQS = [
   {
-    q: 'How is ResearchFlow AI different from asking ChatGPT or Claude for market research?',
-    a: 'General chat tools generate plausible summaries without persistent provenance or workspace memory. ResearchFlow retrieves public pages cleanly, separates verbatim source quotes from AI interpretations, flags contradicting sources side-by-side, links approved decisions to campaigns and Kanban tasks, and stores outcomes for future runs.',
+    q: 'How is ResearchFlow AI different from prompting ChatGPT or Claude?',
+    a: 'General chat assistants produce a fluent paragraph that blends assumptions with facts and forgets everything next week. ResearchFlow retrieves primary web pages, attaches verbatim quotations to origin URLs, preserves contradicting claims side-by-side instead of picking one guess, and pushes decisions directly into campaigns, tasks, and workspace memory.',
   },
   {
-    q: 'Does ResearchFlow invent customer data, scores, or statistics?',
-    a: 'No. If no sources are connected or a company profile is uninitialized, ResearchFlow displays 0% rather than placeholder defaults. SHA-256 checksums track page capture integrity only and are never labeled as factual truth without corroboration or user confirmation.',
+    q: 'Does ResearchFlow guarantee that retrieved claims are factually true?',
+    a: 'No automated tool guarantees truth alone. ResearchFlow distinguishes raw retrieved text, source-supported quotations, content integrity digests (proving a page did not drift after capture), conflicting observations, and human-confirmed facts so your team always sees what needs verification.',
   },
   {
-    q: 'How is workspace data isolated between accounts and visitors?',
-    a: 'Every user workspace requires cryptographic session authentication, explicit workspace authorization checks, PostgreSQL Row-Level Security (RLS) policies on Neon, and private cache scoping. Interactive Demo Mode spins up ephemeral per-visitor sandboxes.',
+    q: 'Can we inspect how the product works before creating an account?',
+    a: 'Yes. Selecting Explore the product or the Demo Sandbox provisions an isolated temporary sandbox workspace preloaded with an illustrative market case—kept completely separate from private customer workspaces.',
   },
   {
-    q: 'Can we use our own AI provider keys (BYOK)?',
-    a: 'Yes. Workspaces support encrypted server-side BYOK keys for OpenRouter, Google Gemini, dl.new, and BANSOS.GRATIS with automatic fallback and circuit breakers.',
+    q: 'Can teams bring their own AI API keys (BYOK)?',
+    a: 'Yes. Plans support Managed AI credits as well as Bring Your Own Key (BYOK) plans starting at ₹399/month where keys stay encrypted server-side across OpenAI, Anthropic, Google Gemini, OpenRouter, and compatible providers.',
   },
 ];
 
@@ -69,249 +82,392 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onNavigate,
 }) => {
   const { enterDemoMode } = useWorkspace();
-  const [selectedExampleIdx, setSelectedExampleIdx] = useState(0);
+
+  const [aiMode, setAiMode] = useState<SharedAIMode>('MANAGED');
+  const [annualBilling, setAnnualBilling] = useState<boolean>(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as any });
   }, []);
 
-  const activeExample = COMPETITOR_EXAMPLES[selectedExampleIdx];
+  const visiblePlans = DEFAULT_PUBLIC_PLANS.filter((p) =>
+    p.tier === 'FREE' ? true : p.aiMode === aiMode
+  );
+
+  const scrollToProduct = () => {
+    const el = document.getElementById('signature-transform');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex flex-col">
+    <div className="rf-editorial min-h-screen flex flex-col overflow-x-clip">
       <LandingNav onSignIn={onSignIn} onGetStarted={onGetStarted} onNavigate={onNavigate} />
 
-      {/* 1. OBSIDIAN HERO + SIGNATURE INTELLIGENCE FLOW WALKTHROUGH */}
-      <section className="bg-[#0A0B0F] text-white border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-16 sm:pt-16 sm:pb-20 space-y-12">
-          <div className="max-w-3xl space-y-6">
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.1]">
-              Turn live market evidence into verified decisions and executed work.
+      {/* 01 · OPENING STATEMENT & AUTHENTIC HERO SPECIMEN */}
+      <section
+        className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-10 pt-10 pb-16 sm:pt-16 sm:pb-24"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* Left Typography & Outcome Core (6 cols) */}
+          <div className="lg:col-span-6 space-y-6">
+            <h1 className="rf-hero-stagger ed-display text-[42px] sm:text-[58px] lg:text-[64px] font-normal text-[#111210] leading-[1.03]">
+              Know your market. Know your{' '}
+              <span className="italic text-[#0B5D4B]">next move.</span>
             </h1>
-            <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-              ResearchFlow AI captures primary competitor sources, flags conflicting claims instead of guessing, links strategic decisions to campaigns and Kanban tasks, and compounds workspace memory over time.
+
+            <p className="rf-hero-stagger text-base sm:text-[18px] text-[#57564F] leading-[1.6] max-w-xl">
+              ResearchFlow AI turns fragmented market research, competitor activity, and source evidence into intelligence you can act on.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button
-                variant="primary"
-                size="lg"
+
+            <div className="rf-hero-stagger flex flex-wrap items-center gap-3.5 pt-2">
+              <button
+                type="button"
+                id="btn-hero-start-researching"
                 onClick={onGetStarted}
-                rightIcon={<ArrowRight className="w-4 h-4" />}
+                className="min-h-[48px] px-6 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-sm font-semibold inline-flex items-center gap-2 transition-transform active:scale-[0.97] cursor-pointer"
               >
-                Create Private Workspace
-              </Button>
+                <span>Start researching</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                id="btn-hero-explore-product"
+                onClick={scrollToProduct}
+                className="min-h-[48px] px-5 rounded-md border border-[#111210]/20 bg-white hover:bg-[#EDEAE1] text-[#111210] text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                Explore the product
+              </button>
+            </div>
+
+            <div className="rf-hero-stagger pt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#57564F]">
               <button
                 type="button"
                 onClick={() => enterDemoMode()}
-                className="h-11 px-5 rounded-lg bg-[#12141C] hover:bg-[#1B1F2B] border border-white/15 text-sm font-semibold text-white transition-colors cursor-pointer active:scale-[0.97]"
+                className="font-semibold text-[#111210] underline underline-offset-4 hover:text-[#0B5D4B] cursor-pointer min-h-[36px]"
               >
-                Explore Demo Sandbox
+                Open isolated live sandbox
               </button>
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="h-11 px-4 text-sm font-medium text-slate-300 hover:text-white cursor-pointer"
-              >
-                Sign In
-              </button>
+              <span aria-hidden="true">·</span>
+              <span>Free tier starts at ₹0/month with zero credit card required</span>
             </div>
-            <p className="text-xs text-slate-400">
-              Isolated tenant workspaces · Ephemeral per-session demo sandbox · Free Community tier included
-            </p>
           </div>
 
-          <div id="intelligence-flow" className="scroll-mt-20">
-            <IntelligenceFlowDemo onTryInteractive={() => enterDemoMode()} />
+          {/* Right: Layered Editorial Evidence-to-Action Artifact (6 cols) */}
+          <div className="rf-hero-stagger lg:col-span-6 relative">
+            <div className="relative bg-white border border-[#DDD9CE] rounded-lg p-5 sm:p-6 shadow-[0_24px_60px_-18px_rgba(17,18,16,0.12)] space-y-4">
+              {/* Top Specimen Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#DDD9CE]">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[#0B5D4B]" aria-hidden="true" />
+                  <span className="font-mono text-[11px] font-semibold text-[#111210]">
+                    EVIDENCE DOSSIER · SAMPLE WORKSPACE
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-[#57564F]">
+                  Captured Dec 8 · 2 opposing sources
+                </span>
+              </div>
+
+              {/* Layer 1: Primary Extracted Quote */}
+              <div className="p-4 rounded-md bg-[#F6F4EF] border border-[#DDD9CE] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono text-[#57564F]">
+                  <span className="truncate">competitor.example/pricing</span>
+                  <span className="text-[#0B5D4B] font-semibold whitespace-nowrap">PRIMARY QUOTE</span>
+                </div>
+                <blockquote className="text-sm text-[#111210] font-medium leading-relaxed border-l-2 border-[#0B5D4B] pl-3">
+                  “SAML SSO and workspace audit logs are exclusive to Enterprise ($79/seat, 10-seat minimum).”
+                </blockquote>
+              </div>
+
+              {/* Layer 2: Explicit Conflict Callout */}
+              <div className="p-3.5 rounded-md bg-[#FDF6E9] border border-[#B45309]/40 flex items-start gap-3">
+                <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <div className="font-semibold text-[#78350F]">
+                    Contradiction preserved — not averaged away
+                  </div>
+                  <p className="text-[#92400E] leading-relaxed">
+                    Help center documentation still lists SSO under $39 Growth plans. Flagged for team confirmation before publishing comparison brief.
+                  </p>
+                </div>
+              </div>
+
+              {/* Calibrated provenance connector */}
+              <div className="flex items-center gap-3 px-2">
+                <div className="h-5 w-px bg-[#DDD9CE] ml-2" aria-hidden="true" />
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#57564F]">
+                  Resolves into War Room Opportunity &rarr; Execution
+                </span>
+              </div>
+
+              {/* Layer 3: Grounded Next Move */}
+              <div className="p-4 rounded-md bg-[#111210] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#B68B2E]">
+                    Recommended Action Task
+                  </div>
+                  <div className="text-sm font-semibold">
+                    Position predictable team security against $790/mo Enterprise floor
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => enterDemoMode()}
+                  className="px-3.5 py-2 rounded bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                >
+                  Open Brief
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* 2. INTERACTIVE COMPETITOR CONFLICT ARENA */}
-      <section id="conflict-detection" className="py-16 sm:py-20 px-4 sm:px-6 max-w-6xl mx-auto w-full scroll-mt-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-5 space-y-4">
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A]">
-              Surfaces contradictions instead of picking a guess
+      {/* 02 · RESEARCH FRAGMENTATION PROBLEM (Asymmetric Editorial Spread) */}
+      <section
+        id="problem-spread"
+        className="border-t border-[#DDD9CE] bg-white py-20 sm:py-24 px-4 sm:px-6 lg:px-10 scroll-mt-16"
+      >
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+          <div className="lg:col-span-5 space-y-5">
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#57564F]">
+              Why Standard AI Summarizers Fail Decisions
+            </div>
+            <h2 className="ed-display text-3xl sm:text-[42px] font-normal text-[#111210] leading-[1.08]">
+              Fluency without provenance hides the{' '}
+              <span className="italic">riskiest edge cases.</span>
             </h2>
-            <p className="text-sm sm:text-base text-[#475569] leading-relaxed">
-              When two competitor pages disagree on pricing, security gates, or usage limits, ordinary AI summaries silently average or pick one. ResearchFlow preserves both observations verbatim, distinguishes capture checksums from factual truth, and waits for corroboration or team confirmation.
+            <p className="text-sm sm:text-base text-[#57564F] leading-relaxed">
+              When two competitor pages disagree on pricing, limits, or packaging, ordinary research prompts quietly smooth over the mismatch with confident prose—and forget everything the moment you close the tab.
             </p>
-            <div className="flex flex-col gap-2 pt-2">
-              {COMPETITOR_EXAMPLES.map((ex, idx) => (
+          </div>
+
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6">
+            {/* Contrast Column A */}
+            <div className="p-6 rounded-lg bg-[#F6F4EF] border border-[#DDD9CE] space-y-4">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#57564F]">
+                Typical AI Summary
+              </div>
+              <p className="ed-display italic text-lg text-[#57564F] leading-relaxed border-l-2 border-[#DDD9CE] pl-3.5">
+                “Competitor X offers SSO on mid-tier plans around $49/month with standard enterprise analytics.”
+              </p>
+              <ul className="space-y-2 text-xs text-[#57564F] pt-2 border-t border-[#DDD9CE]">
+                <li>• Silently averages conflicting pricing tiers</li>
+                <li>• Zero link to exact supporting sentence</li>
+                <li>• Disappears after the conversation ends</li>
+              </ul>
+            </div>
+
+            {/* Contrast Column B */}
+            <div className="p-6 rounded-lg bg-[#111210] text-[#F6F4EF] space-y-4">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#B68B2E]">
+                ResearchFlow Evidence Model
+              </div>
+              <p className="text-sm text-white leading-relaxed border-l-2 border-[#0B5D4B] pl-3.5">
+                Retains both verbatim claims ($79 Enterprise floor vs. $39 legacy FAQ), marks status as conflicting until verified, and updates your living market record.
+              </p>
+              <ul className="space-y-2 text-xs text-[#D6D3CD] pt-2 border-t border-white/12">
+                <li>• Primary quotes linked to retrieved pages</li>
+                <li>• Uncertainty visible before teams ship copy</li>
+                <li>• Historical pricing &amp; product diffs preserved</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 03 · SIGNATURE 5-SCENE GSAP SCROLL EXPERIENCE (Lazy-loaded cleanly below fold) */}
+      <Suspense fallback={<div className="min-h-[420px] bg-[#111210]" />}>
+        <NoiseToIntelligenceStage
+          onStartResearching={onGetStarted}
+          onExploreDemo={() => enterDemoMode()}
+        />
+      </Suspense>
+
+      {/* 04 · THE PRODUCT IN ACTION (Interactive Workspace Specimens) */}
+      <Suspense fallback={<div className="min-h-[380px] bg-[#F6F4EF]" />}>
+        <ProductShowcaseSection
+          onStartResearching={onGetStarted}
+          onExploreDemo={() => enterDemoMode()}
+        />
+      </Suspense>
+
+      {/* 05 · OUTCOMES & WHO IT IS FOR (Editorial Role Matrix — Zero Icon Tiles) */}
+      <section className="border-y border-[#DDD9CE] bg-white py-20 sm:py-24 px-4 sm:px-6 lg:px-10">
+        <div className="max-w-7xl mx-auto space-y-12">
+          <div className="max-w-2xl space-y-3">
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#57564F]">
+              Built for Decision Owners
+            </div>
+            <h2 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210] leading-[1.08]">
+              From solitary research notes to shared organizational memory.
+            </h2>
+          </div>
+
+          <div className="divide-y divide-[#DDD9CE] border-y border-[#DDD9CE]">
+            {ROLE_WORKFLOWS.map((item) => (
+              <div
+                key={item.role}
+                className="py-6 sm:py-7 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start"
+              >
+                <div className="md:col-span-3">
+                  <h3 className="text-base sm:text-lg font-bold text-[#111210]">{item.role}</h3>
+                  <p className="text-xs text-[#0B5D4B] font-medium mt-1">{item.question}</p>
+                </div>
+                <div className="md:col-span-6 text-sm text-[#57564F] leading-relaxed">
+                  {item.workflow}
+                </div>
+                <div className="md:col-span-3 md:text-right">
+                  <span className="inline-block text-xs font-semibold text-[#111210] bg-[#F6F4EF] border border-[#DDD9CE] px-3 py-1.5 rounded">
+                    {item.output}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 06 · TRANSPARENT PRICING (Single Source of Truth: shared/publicPlans.ts) */}
+      <section
+        id="pricing"
+        className="py-20 sm:py-28 px-4 sm:px-6 lg:px-10 max-w-7xl mx-auto w-full scroll-mt-16"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-10">
+          <div className="space-y-2.5 max-w-xl">
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#57564F]">
+              Authoritative Workspace Plans
+            </div>
+            <h2 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210] leading-[1.08]">
+              Choose Managed AI or bring your own API keys.
+            </h2>
+          </div>
+
+          {/* Interactive Managed vs BYOK + Monthly vs Annual Controls */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className="inline-flex p-1 rounded-md bg-[#EDEAE1] border border-[#DDD9CE]"
+              role="group"
+              aria-label="Select AI key mode"
+            >
+              {(['MANAGED', 'BYOK'] as const).map((mode) => (
                 <button
-                  key={ex.id}
+                  key={mode}
                   type="button"
-                  onClick={() => setSelectedExampleIdx(idx)}
-                  className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
-                    selectedExampleIdx === idx
-                      ? 'bg-white border-[#1D4ED8] shadow-xs text-[#0F172A]'
-                      : 'bg-white/60 border-[#E2E8F0] text-[#475569] hover:bg-white'
+                  onClick={() => setAiMode(mode)}
+                  className={`px-3.5 py-2 rounded text-xs font-semibold transition-colors cursor-pointer min-h-[38px] ${
+                    aiMode === mode
+                      ? 'bg-[#111210] text-white'
+                      : 'text-[#57564F] hover:text-[#111210]'
                   }`}
                 >
-                  <div className="text-sm font-semibold">{ex.competitor}</div>
-                  <div className="text-xs font-mono text-[#64748B] mt-0.5 truncate">{ex.sourceUrl}</div>
+                  {mode === 'MANAGED' ? 'Managed AI' : 'BYOK (Direct Keys)'}
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#E2E8F0]">
-              <span className="text-xs font-mono text-[#475569]">{activeExample.sourceUrl}</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {activeExample.resolutionLabel}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
-                <div className="text-xs font-semibold text-[#0F172A]">Observation A (Primary Page)</div>
-                <p className="text-sm text-[#334155] leading-relaxed">{activeExample.claimA}</p>
-              </div>
-              <div className="p-4 rounded-lg bg-amber-50/50 border border-amber-200 space-y-1.5">
-                <div className="text-xs font-semibold text-amber-900">Observation B (Conflicting Source)</div>
-                <p className="text-sm text-amber-950 leading-relaxed">{activeExample.claimB}</p>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] flex items-start gap-3">
-              <CheckCircle2 className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <div className="text-xs font-semibold text-[#1E3A8A]">Actionable Strategic Output</div>
-                <p className="text-sm text-[#1E40AF]">{activeExample.recommendedMove}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. CORE INFRASTRUCTURE ARCHITECTURE */}
-      <section id="security-architecture" className="bg-white border-y border-[#E2E8F0] py-16 sm:py-20 px-4 sm:px-6 scroll-mt-16">
-        <div className="max-w-6xl mx-auto space-y-10">
-          <div className="max-w-2xl space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A]">
-              Built as connected market intelligence infrastructure
-            </h2>
-            <p className="text-sm sm:text-base text-[#475569] leading-relaxed">
-              Every module shares canonical workspace entities so insights flow cleanly into campaigns, tasks, and historical memory without copy-pasting JSON or losing citations.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-xl border border-[#E2E8F0] bg-[#F7F8FA] space-y-2.5">
-              <Layers className="w-5 h-5 text-[#1D4ED8]" />
-              <h3 className="text-base font-bold text-[#0F172A]">11-Stage Bounded Research</h3>
-              <p className="text-sm text-[#475569] leading-relaxed">
-                Concurrent Cheerio HTML extraction, Zod schema validation, bounded per-stage timeouts, and checkpointed recovery prevent stalled jobs.
-              </p>
-            </div>
-            <div className="p-6 rounded-xl border border-[#E2E8F0] bg-[#F7F8FA] space-y-2.5">
-              <GitBranch className="w-5 h-5 text-[#1D4ED8]" />
-              <h3 className="text-base font-bold text-[#0F172A]">Temporal & Decision Memory</h3>
-              <p className="text-sm text-[#475569] leading-relaxed">
-                Tracks competitor changes over time, stores user-confirmed facts cleanly, and connects executed Kanban tasks to recorded business outcomes.
-              </p>
-            </div>
-            <div className="p-6 rounded-xl border border-[#E2E8F0] bg-[#F7F8FA] space-y-2.5">
-              <Lock className="w-5 h-5 text-[#059669]" />
-              <h3 className="text-base font-bold text-[#0F172A]">Tenant & SSRF Isolation</h3>
-              <p className="text-sm text-[#475569] leading-relaxed">
-                Enforces fail-closed auth, Neon PostgreSQL Row-Level Security policies, redirect-checked SSRF validation, and encrypted server-side BYOK keys.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. TRANSPARENT PRICING */}
-      <section id="pricing" className="py-16 sm:py-20 px-4 sm:px-6 max-w-6xl mx-auto w-full scroll-mt-16">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
-          <div className="space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A]">Simple plans aligned to usage</h2>
-            <p className="text-sm sm:text-base text-[#475569]">
-              Start free inside an isolated workspace or connect your own AI keys on Pro tiers.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate?.('pricing')}
-            className="text-sm font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
-          >
-            Compare full plan limits
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {[
-            {
-              name: 'Free Community',
-              price: '$0',
-              summary: 'For individual evaluation & early product validation.',
-              bullets: ['2 research runs / month', '5 competitor crawls', 'Full evidence trace & conflict detection'],
-            },
-            {
-              name: 'Growth Pro',
-              price: '$49',
-              featured: true,
-              summary: 'For founders & GTM teams running active competitive cycles.',
-              bullets: ['50 research runs / month', 'Market War Room & Temporal Memory', 'Encrypted BYOK key routing'],
-            },
-            {
-              name: 'Business Scale',
-              price: '$149',
-              summary: 'For multi-product organizations needing high throughput.',
-              bullets: ['500 research runs / month', 'Automated change radar alerts', 'Executive exports & audit logs'],
-            },
-          ].map((plan) => (
-            <div
-              key={plan.name}
-              className={`bg-white rounded-xl p-6 flex flex-col justify-between border ${
-                plan.featured ? 'border-[#1D4ED8] shadow-md' : 'border-[#E2E8F0]'
-              }`}
+            <button
+              type="button"
+              onClick={() => setAnnualBilling((v) => !v)}
+              className="px-3.5 py-2 rounded-md bg-white border border-[#DDD9CE] text-xs font-semibold text-[#111210] hover:bg-[#EDEAE1] cursor-pointer min-h-[42px]"
             >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold text-[#0F172A]">{plan.name}</h3>
-                  {plan.featured && (
-                    <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] text-[11px] font-semibold">
-                      Recommended
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-extrabold text-[#0F172A] tabular-nums">{plan.price}</span>
-                  <span className="text-xs text-[#475569]">/month</span>
-                </div>
-                <p className="text-xs text-[#475569] leading-relaxed">{plan.summary}</p>
-                <ul className="space-y-2 text-sm text-[#334155]">
-                  {plan.bullets.map((b) => (
-                    <li key={b} className="flex items-start gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
-                      <span>{b}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <Button
-                variant={plan.featured ? 'primary' : 'outline'}
-                size="md"
-                onClick={onGetStarted}
-                className="w-full mt-6"
-              >
-                Get Started
-              </Button>
-            </div>
-          ))}
+              {annualBilling ? 'Billing: Annual (Save 2 months)' : 'Billing: Monthly'}
+            </button>
+          </div>
         </div>
-      </section>
 
-      {/* 5. FAQ */}
-      <section className="bg-white border-t border-[#E2E8F0] py-16 px-4 sm:px-6">
-        <div className="max-w-3xl mx-auto space-y-6">
-          <h2 className="text-2xl font-bold text-[#0F172A]">Frequently Asked Questions</h2>
-          <div className="divide-y divide-[#E2E8F0] border border-[#E2E8F0] rounded-xl bg-white overflow-hidden">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          {visiblePlans.map((plan) => {
+            const displayPrice = annualBilling
+              ? Math.round(plan.yearlyPriceINR / 12)
+              : plan.monthlyPriceINR;
+            return (
+              <div
+                key={plan.id}
+                className={`rounded-lg p-6 flex flex-col justify-between bg-white border ${
+                  plan.highlighted
+                    ? 'border-[#0B5D4B] ring-1 ring-[#0B5D4B]/20'
+                    : 'border-[#DDD9CE]'
+                }`}
+              >
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    {plan.badge && (
+                      <span
+                        className={`inline-block font-mono text-[10px] px-2 py-0.5 rounded uppercase font-semibold whitespace-nowrap ${
+                          plan.highlighted
+                            ? 'bg-[#0B5D4B]/10 text-[#0B5D4B]'
+                            : 'bg-[#F6F4EF] text-[#57564F]'
+                        }`}
+                      >
+                        {plan.badge}
+                      </span>
+                    )}
+                    <h3 className="text-base font-bold text-[#111210]">{plan.name}</h3>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-3xl font-extrabold text-[#111210] tabular-nums">
+                        {formatINR(displayPrice)}
+                      </span>
+                      <span className="text-xs text-[#57564F]">/month</span>
+                    </div>
+                    {annualBilling && plan.yearlyPriceINR > 0 && (
+                      <div className="font-mono text-[11px] text-[#0B5D4B]">
+                        Billed {formatINR(plan.yearlyPriceINR)} yearly
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-[#57564F] leading-relaxed">{plan.description}</p>
+
+                  <div className="pt-2 border-t border-[#DDD9CE] font-mono text-[11px] text-[#111210] space-y-1">
+                    <div>Runs: {plan.quotas.monthlyResearchRuns}/mo</div>
+                    <div>Pages: {plan.quotas.monthlyCompetitorCrawls}/mo</div>
+                  </div>
+
+                  <ul className="space-y-2 text-xs text-[#111210]">
+                    {plan.features.slice(0, 5).map((feat) => (
+                      <li key={feat} className="flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-[#0B5D4B] shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onGetStarted}
+                  className={`mt-6 w-full min-h-[44px] rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    plan.highlighted
+                      ? 'bg-[#0B5D4B] hover:bg-[#084739] text-white'
+                      : 'bg-[#F6F4EF] hover:bg-[#EDEAE1] text-[#111210] border border-[#DDD9CE]'
+                  }`}
+                >
+                  Start researching
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Concise FAQ Strip */}
+        <div className="mt-16 pt-14 border-t border-[#DDD9CE] grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-4 space-y-2">
+            <h3 className="ed-display text-2xl sm:text-3xl font-normal text-[#111210]">
+              Common questions
+            </h3>
+            <p className="text-xs sm:text-sm text-[#57564F]">
+              Clear answers on evidence reliability, workspace isolation, and pricing modes.
+            </p>
+          </div>
+          <div className="lg:col-span-8 divide-y divide-[#DDD9CE] border-y border-[#DDD9CE] bg-white rounded-lg px-5">
             {FAQS.map((item, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
@@ -320,17 +476,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     type="button"
                     onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                     aria-expanded={isOpen}
-                    className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left text-sm font-semibold text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer"
+                    className="w-full py-4 flex items-center justify-between gap-4 text-left text-sm font-semibold text-[#111210] cursor-pointer min-h-[48px]"
                   >
                     <span>{item.q}</span>
                     {isOpen ? (
-                      <ChevronUp className="w-4 h-4 text-[#64748B] shrink-0" />
+                      <ChevronUp className="w-4 h-4 text-[#57564F] shrink-0" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-[#64748B] shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-[#57564F] shrink-0" />
                     )}
                   </button>
                   {isOpen && (
-                    <div className="px-5 pb-4 text-sm text-[#475569] leading-relaxed">{item.a}</div>
+                    <div className="pb-4 text-sm text-[#57564F] leading-relaxed">{item.a}</div>
                   )}
                 </div>
               );
@@ -339,70 +495,77 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* 6. FINAL CTA + COMPLETE PUBLIC FOOTER */}
-      <section className="bg-[#0A0B0F] text-white py-14 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6 pb-12 border-b border-white/10">
-          <div className="space-y-2 max-w-xl">
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">
-              Replace disconnected research chats with a verified workspace.
+      {/* 07 · CLOSING CONVERSION BAND & EDITORIAL FOOTER */}
+      <section className="bg-[#111210] text-[#F6F4EF] pt-16 pb-12 px-4 sm:px-6 lg:px-10 mt-auto">
+        <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-end justify-between gap-8 pb-14 border-b border-white/12">
+          <div className="space-y-3 max-w-2xl">
+            <h2 className="ed-display text-3xl sm:text-5xl font-normal text-white leading-[1.08]">
+              Every competitor move leaves a trace.{' '}
+              <span className="italic text-[#E8DFC8]">Turn it into your next step.</span>
             </h2>
-            <p className="text-sm text-slate-300">
-              Create your private workspace in seconds or inspect the interactive sample sandbox first.
+            <p className="text-sm sm:text-base text-[#B8B5AC]">
+              Open your private workspace in seconds or examine the live interactive sandbox first.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="primary" size="lg" onClick={onGetStarted}>
-              Create Workspace
-            </Button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onGetStarted}
+              className="min-h-[48px] px-6 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-sm font-semibold inline-flex items-center gap-2 transition-transform active:scale-[0.97] cursor-pointer"
+            >
+              <span>Start researching</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => enterDemoMode()}
-              className="h-11 px-5 rounded-lg bg-[#12141C] hover:bg-[#1B1F2B] border border-white/15 text-sm font-semibold text-white cursor-pointer"
+              className="min-h-[48px] px-5 rounded-md border border-white/20 text-sm font-semibold text-white hover:bg-white/8 transition-colors cursor-pointer"
             >
-              Try Demo Sandbox
+              Explore Demo Sandbox
             </button>
           </div>
         </div>
 
-        <footer className="max-w-6xl mx-auto pt-10 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs text-slate-400">
+        <footer className="max-w-7xl mx-auto pt-12 grid grid-cols-2 sm:grid-cols-4 gap-8 text-xs text-[#A8A69E]">
           <div className="col-span-2 sm:col-span-1 space-y-3">
             <BrandLogo size="sm" variant="gold" />
-            <p className="leading-relaxed text-slate-400">
-              Evidence Intelligence Workspace for founders, product strategists, and GTM teams.
+            <p className="leading-relaxed">
+              Evidence-linked market intelligence &amp; decision execution workspace.
             </p>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="font-semibold text-white">Product</div>
-            <ul className="space-y-1.5">
-              <li><button type="button" onClick={() => onNavigate?.('features')} className="hover:text-white cursor-pointer">Features</button></li>
+            <ul className="space-y-2">
+              <li><button type="button" onClick={() => onNavigate?.('features')} className="hover:text-white cursor-pointer">Capabilities</button></li>
               <li><button type="button" onClick={() => onNavigate?.('pricing')} className="hover:text-white cursor-pointer">Pricing</button></li>
-              <li><button type="button" onClick={() => onNavigate?.('security')} className="hover:text-white cursor-pointer">Security Architecture</button></li>
+              <li><button type="button" onClick={() => onNavigate?.('security')} className="hover:text-white cursor-pointer">Security</button></li>
             </ul>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="font-semibold text-white">Resources</div>
-            <ul className="space-y-1.5">
+            <ul className="space-y-2">
               <li><button type="button" onClick={() => onNavigate?.('docs')} className="hover:text-white cursor-pointer">Documentation</button></li>
               <li><button type="button" onClick={() => onNavigate?.('help')} className="hover:text-white cursor-pointer">Help Center</button></li>
               <li><button type="button" onClick={() => onNavigate?.('about')} className="hover:text-white cursor-pointer">About</button></li>
-              <li><button type="button" onClick={() => onNavigate?.('contact')} className="hover:text-white cursor-pointer">Contact Support</button></li>
+              <li><button type="button" onClick={() => onNavigate?.('contact')} className="hover:text-white cursor-pointer">Contact</button></li>
             </ul>
           </div>
-          <div className="space-y-2">
-            <div className="font-semibold text-white">Account & Legal</div>
-            <ul className="space-y-1.5">
-              <li><button type="button" onClick={onSignIn} className="hover:text-white cursor-pointer">Sign In</button></li>
-              <li><button type="button" onClick={onGetStarted} className="hover:text-white cursor-pointer">Create Account</button></li>
-              <li><button type="button" onClick={() => onNavigate?.('privacy')} className="hover:text-white cursor-pointer">Privacy Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate?.('terms')} className="hover:text-white cursor-pointer">Terms of Service</button></li>
+          <div className="space-y-2.5">
+            <div className="font-semibold text-white">Account &amp; Legal</div>
+            <ul className="space-y-2">
+              <li><button type="button" onClick={onSignIn} className="hover:text-white cursor-pointer">Sign in</button></li>
+              <li><button type="button" onClick={onGetStarted} className="hover:text-white cursor-pointer">Create workspace</button></li>
+              <li><button type="button" onClick={() => onNavigate?.('privacy')} className="hover:text-white cursor-pointer">Privacy</button></li>
+              <li><button type="button" onClick={() => onNavigate?.('terms')} className="hover:text-white cursor-pointer">Terms</button></li>
             </ul>
           </div>
         </footer>
-        <div className="max-w-6xl mx-auto pt-8 mt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>&copy; {new Date().getFullYear()} ResearchFlow AI.</span>
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#C9A227]" />
-            Workspace data isolated with session authentication and Neon RLS policies.
+
+        <div className="max-w-7xl mx-auto pt-8 mt-10 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[#7D7A72]">
+          <span>&copy; {new Date().getFullYear()} ResearchFlow AI · Fonts: Newsreader, Plus Jakarta Sans &amp; JetBrains Mono (SIL OFL)</span>
+          <span className="inline-flex items-center gap-1.5 text-[#A8A69E]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#B68B2E]" />
+            Isolated workspaces &amp; ephemeral demo sandboxes
           </span>
         </div>
       </section>
