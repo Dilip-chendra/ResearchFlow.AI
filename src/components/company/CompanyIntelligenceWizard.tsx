@@ -266,7 +266,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   type="text"
                   value={profile.companyName}
                   onChange={(e) => setProfile({ ...profile, companyName: e.target.value })}
-                  placeholder="e.g. NextGen Resume AI"
+                  placeholder="e.g. Your Company or Product Name"
                   className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
                 />
               </div>
@@ -288,7 +288,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
                   type="text"
                   value={profile.tagline || ''}
                   onChange={(e) => setProfile({ ...profile, tagline: e.target.value })}
-                  placeholder="e.g. AI-powered ATS resume & technical interview acceleration platform"
+                  placeholder="e.g. Concise one-line positioning statement"
                   className="w-full px-3.5 py-2 text-xs text-zinc-900 bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
                 />
               </div>

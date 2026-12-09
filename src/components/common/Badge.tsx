@@ -127,17 +127,38 @@ export const StatusBadge: React.FC<{ status: JobStatus | string }> = ({ status }
     }
   };
 
-  const formatText = (s?: string) => {
-    return (s || 'UNKNOWN').replace(/_/g, ' ').toUpperCase();
-  };
+    const humanized = (() => {
+      switch (normStatus) {
+        case 'queued': return 'Queued';
+        case 'validating': return 'Checking Sources';
+        case 'researching': return 'Collecting Sources';
+        case 'extracting': return 'Extracting Claims';
+        case 'normalizing': return 'Checking Conflicts';
+        case 'analyzing': return 'Synthesizing Market';
+        case 'generating': return 'Drafting Strategy';
+        case 'generating_tasks': return 'Planning Actions';
+        case 'quality_check':
+        case 'validating_output': return 'Quality Check';
+        case 'awaiting_review': return 'Ready for Review';
+        case 'approved':
+        case 'completed': return 'Completed';
+        case 'partial': return 'Partially Completed';
+        case 'paused': return 'Waiting for Provider';
+        case 'failed': return 'Failed';
+        case 'rejected': return 'Rejected';
+        case 'cancelled': return 'Cancelled';
+        case 'archived': return 'Archived';
+        default: return (status || 'Draft').replace(/_/g, ' ');
+      }
+    })();
 
   return (
     <span
       id={`badge-status-${normStatus || 'unknown'}`}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tracking-wide uppercase whitespace-nowrap shadow-2xs ${getStyles()}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tracking-wide whitespace-nowrap shadow-2xs ${getStyles()}`}
     >
       {getIcon()}
-      <span>{formatText(status)}</span>
+      <span>{humanized}</span>
     </span>
   );
 };

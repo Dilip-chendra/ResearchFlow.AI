@@ -164,14 +164,14 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           <span
             className={`font-black tracking-[-0.035em] ${fontSizes[size] || 'text-xl'} ${
               isGold
-                ? 'text-gold-gradient drop-shadow-[0_0_12px_rgba(212,175,55,0.4)]'
+                ? 'bg-gradient-to-r from-[#FFF3B0] via-[#F5D77F] to-[#D4AF37] bg-clip-text text-transparent'
                 : ''
             }`}
           >
             <span
               className={
                 isGold
-                  ? ''
+                  ? 'text-transparent'
                   : isLight
                   ? 'text-slate-900 drop-shadow-2xs transition-colors'
                   : 'text-white drop-shadow-2xs transition-colors'
@@ -182,7 +182,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
             <span
               className={
                 isGold
-                  ? 'ml-px font-black'
+                  ? 'ml-px font-black text-transparent'
                   : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent font-black ml-px'
               }
             >

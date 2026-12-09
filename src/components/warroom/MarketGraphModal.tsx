@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Network, Filter, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import { X, Network, Filter, ArrowUpRight, ShieldCheck, ExternalLink } from 'lucide-react';
 import { api } from '../../lib/api';
 import { MarketKnowledgeGraph, MarketGraphNode } from '../../types';
 
@@ -223,14 +223,42 @@ export const MarketGraphModal: React.FC<MarketGraphModalProps> = ({ isOpen, onCl
                   )}
                 </div>
 
-                {selectedNode.data && (
+                {selectedNode.data && typeof selectedNode.data === 'object' && Object.keys(selectedNode.data).length > 0 && (
                   <div className="space-y-2">
                     <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
-                      Grounding Payload
+                      Grounding Attributes
                     </span>
-                    <pre className="p-3 rounded-xl bg-zinc-900 text-zinc-200 text-[11px] font-mono overflow-x-auto max-h-60 leading-relaxed">
-                      {JSON.stringify(selectedNode.data, null, 2)}
-                    </pre>
+                    <div className="rounded-xl bg-[#F7F8FA] border border-[#E2E8F0] divide-y divide-[#E2E8F0] text-xs">
+                      {Object.entries(selectedNode.data).map(([k, v]) => {
+                        const label = k.replace(/([A-Z])/g, ' $1').replace(/[_-]/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+                        const isUrl = typeof v === 'string' && (v.startsWith('http://') || v.startsWith('https://'));
+                        const formatted = Array.isArray(v)
+                          ? v.map((item) => (typeof item === 'object' ? Object.values(item || {}).join(' · ') : String(item))).join(', ')
+                          : typeof v === 'object' && v !== null
+                            ? Object.entries(v).map(([sk, sv]) => `${sk}: ${String(sv)}`).join(' · ')
+                            : String(v ?? '—');
+                        return (
+                          <div key={k} className="px-3 py-2 flex items-start justify-between gap-3">
+                            <span className="font-medium text-[#475569] shrink-0">{label}</span>
+                            {isUrl ? (
+                              <a
+                                href={String(v)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#1D4ED8] hover:underline inline-flex items-center gap-1 break-all text-right"
+                              >
+                                <span className="truncate max-w-[200px]">{String(v)}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            ) : (
+                              <span className="text-[#0F172A] font-medium text-right break-words max-w-[240px]">
+                                {formatted || '—'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 

@@ -114,6 +114,7 @@ export const Sidebar: React.FC = () => {
                 key={item.id}
                 type="button"
                 id={mobile ? `mobile-nav-item-${item.id}` : `nav-item-${item.id}`}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => handleNavigate(item.id)}
                 className={`w-full flex items-center justify-between px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
                   mobile ? 'min-h-[44px] py-2.5' : 'py-2'
@@ -148,7 +149,7 @@ export const Sidebar: React.FC = () => {
     <>
       {/* Desktop Sticky Sidebar */}
       <aside className="hidden md:flex md:w-60 lg:w-64 border-r border-[#E2E8F0] bg-white flex-col justify-between shrink-0 select-none sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto overflow-x-hidden">
-        <div className="p-3.5 flex-1">{renderGroups(false)}</div>
+        <nav aria-label="Workspace navigation" className="p-3.5 flex-1">{renderGroups(false)}</nav>
 
         <div className="p-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC]">
           <button
@@ -175,7 +176,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="relative w-4/5 max-w-xs bg-white h-full shadow-2xl flex flex-col justify-between z-10 border-r border-[#E2E8F0]">
             <div className="p-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <BrandLogo size="xs" variant="dark" />
+              <BrandLogo size="xs" variant="light" />
               <button
                 type="button"
                 onClick={() => setIsMobileNavOpen(false)}
@@ -200,7 +201,7 @@ export const Sidebar: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-3 overflow-y-auto flex-1">{renderGroups(true)}</div>
+            <nav aria-label="Mobile workspace navigation" className="p-3 overflow-y-auto flex-1">{renderGroups(true)}</nav>
           </div>
         </div>
       )}

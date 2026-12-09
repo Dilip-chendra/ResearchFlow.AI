@@ -198,9 +198,11 @@ export const AuditView: React.FC = () => {
                         let displayVal = '';
                         let isLink = false;
                         if (typeof val === 'object' && val !== null) {
-                          displayVal = Array.isArray(val) ? val.join(', ') : JSON.stringify(val);
+                          displayVal = Array.isArray(val)
+                            ? val.map((v) => (typeof v === 'object' && v !== null ? Object.values(v).join(' · ') : String(v))).join(', ')
+                            : Object.entries(val).map(([k2, v2]) => `${k2}: ${String(v2)}`).join(' · ');
                         } else {
-                          displayVal = String(val);
+                          displayVal = String(val ?? '—');
                           isLink = displayVal.startsWith('http://') || displayVal.startsWith('https://');
                         }
 

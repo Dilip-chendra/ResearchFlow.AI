@@ -86,10 +86,11 @@ export const CampaignsView: React.FC = () => {
   const approvedCampaigns = campaigns.filter(c => c.status === 'APPROVED').length;
   const inReviewCampaigns = campaigns.filter(c => c.status === 'IN_REVIEW' || c.status === 'DRAFT').length;
   const totalEvidenceClaims = campaigns.reduce((acc, c) => acc + (c.evidenceCount || 0), 0);
+  const scoredCampaigns = campaigns.filter((c) => typeof c.qualityScore === 'number' && Number.isFinite(c.qualityScore));
   const avgQualityScore =
-    totalCampaigns > 0
-      ? (campaigns.reduce((acc, c) => acc + (c.qualityScore || 9.1), 0) / totalCampaigns).toFixed(1)
-      : '9.1';
+    scoredCampaigns.length > 0
+      ? (scoredCampaigns.reduce((acc, c) => acc + Number(c.qualityScore), 0) / scoredCampaigns.length).toFixed(1)
+      : '—';
 
   // If a campaign workspace is active, render full detail view
   if (activeCampaignId) {
@@ -152,13 +153,16 @@ export const CampaignsView: React.FC = () => {
         <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-2xs space-y-1">
           <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Evidence Claims Grounded</span>
           <div className="text-2xl font-black text-indigo-600">{totalEvidenceClaims}</div>
-          <span className="text-[10px] text-zinc-400">Zero uncorroborated assertions</span>
+          <span className="text-[10px] text-zinc-500">Linked directly to source evidence</span>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-2xs space-y-1">
           <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">Avg Quality Score</span>
-          <div className="text-2xl font-black text-amber-600">{avgQualityScore}<span className="text-xs font-normal text-zinc-400">/10</span></div>
-          <span className="text-[10px] text-zinc-400">8-dimension audit rubric</span>
+          <div className="text-2xl font-black text-amber-600 tabular-nums">
+            {avgQualityScore}
+            {avgQualityScore !== '—' && <span className="text-xs font-normal text-zinc-400">/10</span>}
+          </div>
+          <span className="text-[10px] text-zinc-500">{scoredCampaigns.length > 0 ? '8-dimension audit rubric' : 'Run evaluation to score'}</span>
         </div>
       </div>
 

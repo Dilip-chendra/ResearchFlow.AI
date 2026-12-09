@@ -11,7 +11,7 @@ import {
   AlertCircle,
   Compass,
 } from 'lucide-react';
-import { BrandLogo } from '../brand/BrandLogo';
+import { BrandLogo, BrandSymbol } from '../brand/BrandLogo';
 import { Button } from '../ui/Button';
 
 export type PublicPageRoute =
@@ -49,15 +49,20 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
     <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex flex-col">
       {/* Shared Public Subpage Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-4 sm:gap-6 min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('landing')}
-              className="cursor-pointer focus:outline-none"
+              className="cursor-pointer focus:outline-none shrink-0 flex items-center"
               aria-label="Return to ResearchFlow AI Home"
             >
-              <BrandLogo size="sm" variant="dark" />
+              <span className="sm:hidden">
+                <BrandSymbol size={24} variant="light" />
+              </span>
+              <span className="hidden sm:inline-flex">
+                <BrandLogo size="sm" variant="light" />
+              </span>
             </button>
             <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium text-[#475569]">
               {[
@@ -80,12 +85,13 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
               ))}
             </nav>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <Button variant="ghost" size="sm" onClick={onSignIn}>
               Sign In
             </Button>
             <Button variant="primary" size="sm" onClick={onGetStarted}>
-              Create Workspace
+              <span className="sm:hidden">Start</span>
+              <span className="hidden sm:inline">Create Workspace</span>
             </Button>
           </div>
         </div>

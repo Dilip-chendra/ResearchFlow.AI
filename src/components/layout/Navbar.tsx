@@ -20,7 +20,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { api } from '../../lib/api';
-import { BrandLogo } from '../brand/BrandLogo';
+import { BrandLogo, BrandSymbol } from '../brand/BrandLogo';
 import { titleManager } from '../../lib/titleManager';
 import { formatHumanDate } from '../../lib/formatters';
 
@@ -151,13 +151,18 @@ export const Navbar: React.FC = () => {
             className="cursor-pointer select-none shrink-0 flex items-center"
             aria-label="Go to Overview"
           >
-            <BrandLogo size="xs" variant="dark" />
+            <span className="sm:hidden">
+              <BrandSymbol size={24} variant="light" />
+            </span>
+            <span className="hidden sm:inline-flex">
+              <BrandLogo size="xs" variant="light" />
+            </span>
           </button>
 
           <span className="hidden sm:inline text-[#CBD5E1] select-none">/</span>
 
           {/* Workspace Switcher */}
-          <div className="relative shrink-0">
+          <div className="relative min-w-0 shrink">
             <button
               type="button"
               id="btn-workspace-switcher"
@@ -166,10 +171,10 @@ export const Navbar: React.FC = () => {
                 setIsNotifOpen(false);
                 setIsUserMenuOpen(false);
               }}
-              className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[#E2E8F0] hover:border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-xs font-semibold text-[#0F172A] transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 h-9 px-2 sm:px-2.5 rounded-lg border border-[#E2E8F0] hover:border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-xs font-semibold text-[#0F172A] transition-colors cursor-pointer max-w-[138px] sm:max-w-[200px]"
             >
               <Building2 className="w-3.5 h-3.5 text-[#475569] shrink-0" />
-              <span className="max-w-[90px] sm:max-w-[150px] truncate">
+              <span className="truncate">
                 {activeWorkspace?.name || 'Workspace'}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-[#64748B] shrink-0" />

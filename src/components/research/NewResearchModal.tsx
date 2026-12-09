@@ -37,17 +37,15 @@ export const NewResearchModal: React.FC = () => {
     refreshWorkspaces
   } = useWorkspace();
 
-  const [businessName, setBusinessName] = useState(activeWorkspace?.businessName || 'NextGen Resume AI');
+  const [businessName, setBusinessName] = useState(activeWorkspace?.businessName || '');
   const [businessDescription, setBusinessDescription] = useState(
-    activeWorkspace?.description ||
-      'Evidence-backed resume builder that helps candidates match real technical job specs.'
+    activeWorkspace?.description || ''
   );
-  const [campaignObjective, setCampaignObjective] = useState(
-    'Acquire 1,000 university seniors and bootcamp graduates before fall campus recruiting.'
-  );
+  const [campaignObjective, setCampaignObjective] = useState('');
   const [targetAudience, setTargetAudience] = useState(
-    activeWorkspace?.targetAudience || 'University CS seniors, bootcamp grads, and junior tech pivoters.'
+    activeWorkspace?.targetAudience || ''
   );
+  const [showSamplePresets, setShowSamplePresets] = useState(Boolean(activeWorkspace?.isDemo));
   const [researchNotes, setResearchNotes] = useState('');
   const [preferredModel, setPreferredModel] = useState<string>('deepseek/deepseek-v4.1-flash-1017');
 
@@ -426,36 +424,49 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 text-xs">
-          {/* Quick Presets */}
-          <div className="p-3 bg-indigo-50/50 rounded-xl border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 text-indigo-900 font-semibold text-xs shrink-0">
-              <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>Quick Test Presets:</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
+          {/* Quick Presets (Expanded automatically only in Demo Sandbox) */}
+          {!showSamplePresets ? (
+            <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] text-xs">
+              <span className="text-[#475569]">Want to test the pipeline without typing competitor specs?</span>
               <button
                 type="button"
-                onClick={() => handleLoadSample('resume')}
-                className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 font-semibold rounded-md border border-indigo-200 text-[11px] shadow-2xs transition-colors cursor-pointer"
+                onClick={() => setShowSamplePresets(true)}
+                className="font-semibold text-[#1D4ED8] hover:underline cursor-pointer shrink-0"
               >
-                AI Resume Builder
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLoadSample('devtool')}
-                className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 font-semibold rounded-md border border-indigo-200 text-[11px] shadow-2xs transition-colors cursor-pointer"
-              >
-                DevTool CI/CD
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLoadSample('water')}
-                className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 font-semibold rounded-md border border-indigo-200 text-[11px] shadow-2xs transition-colors cursor-pointer"
-              >
-                Industrial Hardware
+                Load Sample Scenario
               </button>
             </div>
-          </div>
+          ) : (
+            <div className="p-3 bg-[#EFF6FF] rounded-xl border border-[#BFDBFE] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-[#1E3A8A] font-semibold text-xs shrink-0">
+                <Sparkles className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                <span>Sample Scenarios:</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleLoadSample('resume')}
+                  className="px-2.5 py-1 bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] font-semibold rounded-md border border-[#BFDBFE] text-[11px] transition-colors cursor-pointer"
+                >
+                  AI Resume Builder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLoadSample('devtool')}
+                  className="px-2.5 py-1 bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] font-semibold rounded-md border border-[#BFDBFE] text-[11px] transition-colors cursor-pointer"
+                >
+                  DevTool CI/CD
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLoadSample('water')}
+                  className="px-2.5 py-1 bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] font-semibold rounded-md border border-[#BFDBFE] text-[11px] transition-colors cursor-pointer"
+                >
+                  Industrial Hardware
+                </button>
+              </div>
+            </div>
+          )}
 
           {validationError && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg flex items-start gap-2">
@@ -474,7 +485,7 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
                 type="text"
                 value={businessName}
                 onChange={e => setBusinessName(e.target.value)}
-                placeholder="e.g., NextGen Resume AI"
+                placeholder="e.g., Your Product or Company Name"
                 required
                 className="w-full p-2.5 rounded-lg border border-zinc-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-xs"
               />

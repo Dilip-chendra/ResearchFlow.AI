@@ -109,7 +109,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
           className="fixed left-1/2 top-[12vh] -translate-x-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl bg-white border border-[#E2E8F0] rounded-xl shadow-2xl overflow-hidden focus:outline-none"
         >
           <Dialog.Title className="sr-only">Workspace Command Palette</Dialog.Title>
-          <Command label="Command Menu" className="flex flex-col" shouldFilter={query.trim().length < 2}>
+          <Command label="Command Menu" className="flex flex-col">
             <div className="flex items-center gap-2.5 px-4 h-12 border-b border-[#E2E8F0]">
               {searching ? (
                 <Loader2 className="w-4 h-4 text-[#1D4ED8] animate-spin shrink-0" />
@@ -140,7 +140,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
                   {results.slice(0, 8).map((r) => (
                     <Command.Item
                       key={r.id}
-                      value={`${r.title} ${r.snippet}`}
+                      value={`${r.title} ${r.snippet} ${query}`}
                       onSelect={() => {
                         const targetView =
                           r.type === 'task'

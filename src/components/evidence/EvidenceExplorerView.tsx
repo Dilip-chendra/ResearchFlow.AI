@@ -4,13 +4,32 @@ import { api } from '../../lib/api';
 import { Evidence, ResearchCategory, EvidenceType, ConfidenceLevel } from '../../types';
 import { EvidenceCard } from '../common/EvidenceCard';
 import { exportEvidenceToCSV } from '../../lib/exportUtils';
-import { Search, Download, Filter, Database, RefreshCw, FileSpreadsheet, FileJson } from 'lucide-react';
+import { Search, Download, Filter, Database, RefreshCw, FileSpreadsheet, FileJson, Info } from 'lucide-react';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
 export const EvidenceExplorerView: React.FC = () => {
   const { activeWorkspace, addToast, setSelectedJobId, setActiveView } = useWorkspace();
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showVerificationLegend, setShowVerificationLegend] = useState(false);
+
+  const handleCreateTaskFromEvidence = async (item: Evidence) => {
+    try {
+      await api.createTask({
+        title: `Follow up: ${item.claim.slice(0, 72)}`,
+        description: `Action derived from evidence source (${item.sourceTitle || item.sourceUrl}).`,
+        priority: 'HIGH',
+        category: item.category === 'Pricing' ? 'POSITIONING' : 'VERIFICATION',
+        researchJobId: item.researchJobId,
+        evidenceReference: item.supportingText || item.claim,
+        reason: `Extracted from ${item.sourceUrl}`,
+      });
+      addToast('Execution task created from verified evidence.', 'success');
+      setActiveView('tasks');
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to create task from evidence.', 'error');
+    }
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedType, setSelectedType] = useState<string>('ALL');
@@ -103,6 +122,14 @@ export const EvidenceExplorerView: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
+            onClick={() => setShowVerificationLegend((v) => !v)}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Info className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            <span>Verification Guide</span>
+          </button>
+          <button
             onClick={loadEvidence}
             className="p-2 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 transition-colors"
             title="Refresh evidence base"
@@ -128,6 +155,27 @@ export const EvidenceExplorerView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {showVerificationLegend && (
+        <div className="bg-white p-4 rounded-xl border border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div>
+            <span className="font-semibold text-[#047857]">User Confirmed / Corroborated</span>
+            <p className="text-[#475569] mt-0.5">Confirmed by a human reviewer or supported by 2+ independent URLs.</p>
+          </div>
+          <div>
+            <span className="font-semibold text-[#1D4ED8]">Source Supported</span>
+            <p className="text-[#475569] mt-0.5">Backed by an exact verbatim quote captured from one source URL.</p>
+          </div>
+          <div>
+            <span className="font-semibold text-[#475569]">Content Integrity Checked</span>
+            <p className="text-[#475569] mt-0.5">SHA-256 digest verifies capture bytes did not tamper; does not establish truth alone.</p>
+          </div>
+          <div>
+            <span className="font-semibold text-[#B45309]">AI Interpretation / Unverified</span>
+            <p className="text-[#475569] mt-0.5">Analytical inference or conflicting quotes requiring manual corroboration.</p>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 sm:p-5 md:p-6 rounded-2xl border border-zinc-200 shadow-2xs space-y-3">
@@ -230,6 +278,7 @@ export const EvidenceExplorerView: React.FC = () => {
             <EvidenceCard
               key={e.id}
               evidence={e}
+              onCreateTask={handleCreateTaskFromEvidence}
               onSelect={() => {
                 setSelectedJobId(e.researchJobId);
                 setActiveView('research');

@@ -19,7 +19,7 @@ import {
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
 export const EvaluationView: React.FC = () => {
-  const { addToast } = useWorkspace();
+  const { addToast, setActiveView } = useWorkspace();
   const [testCases, setTestCases] = useState<EvaluationCase[]>([]);
   const [summary, setSummary] = useState<{
     totalCases: number;
@@ -113,10 +113,24 @@ export const EvaluationView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setActiveView('audit')}
+            className="px-3 py-2 rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Audit Log
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('architecture')}
+            className="px-3 py-2 rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            System Architecture
+          </button>
           <button
             onClick={loadEvaluationData}
-            className="p-2 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 transition-colors"
+            className="p-2 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 transition-colors cursor-pointer"
             title="Reload evaluation suite"
           >
             <RefreshCw className="w-4 h-4" />

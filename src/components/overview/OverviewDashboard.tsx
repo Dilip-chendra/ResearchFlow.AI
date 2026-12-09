@@ -1,27 +1,43 @@
-import React, { useState, useEffect } from 'react';
-import { useWorkspace } from '../../context/WorkspaceContext';
-import { api } from '../../lib/api';
-import { ResearchJob, Evidence, ExecutionTask, AuditEvent } from '../../types';
-import { StatusBadge, EvidenceTypeBadge, SeverityBadge } from '../common/Badge';
-import { ResearchInsightsWidget } from './ResearchInsightsWidget';
-import { CategoryDistributionWidget } from './CategoryDistributionWidget';
+import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard,
-  Search,
-  Database,
-  CheckSquare,
+  Activity,
   AlertTriangle,
   ArrowRight,
-  Sparkles,
-  Plus,
-  TrendingUp,
-  ShieldCheck,
-  Zap,
-  TestTube2,
-  HelpCircle,
   Building2,
+  CheckCircle2,
+  CheckSquare,
+  Compass,
+  Database,
+  ExternalLink,
+  FileCheck2,
+  GitBranch,
+  Layers,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Target,
+  TrendingUp,
 } from 'lucide-react';
-import { HeadlineEntrance } from '../common/HeadlineEntrance';
+import { useWorkspace } from '../../context/WorkspaceContext';
+import { api } from '../../lib/api';
+import {
+  AuditEvent,
+  CompanyProfile,
+  Evidence,
+  ExecutionTask,
+  ResearchJob,
+  StrategicDecision,
+  WarRoomOverviewResponse,
+} from '../../types';
+import { PageHeader } from '../ui/PageHeader';
+import { Button } from '../ui/Button';
+import { StatusBadge as UiStatusBadge } from '../ui/Badge';
+import { EmptyState, ErrorState, SkeletonBlock } from '../ui/States';
+import { StatusBadge, EvidenceTypeBadge } from '../common/Badge';
+import { formatHumanDate, formatDomain, humanizeVerificationStatus } from '../../lib/formatters';
+import { ResearchInsightsWidget } from './ResearchInsightsWidget';
+import { CategoryDistributionWidget } from './CategoryDistributionWidget';
 
 export const OverviewDashboard: React.FC = () => {
   const {
@@ -29,492 +45,743 @@ export const OverviewDashboard: React.FC = () => {
     setActiveView,
     setSelectedJobId,
     setIsNewResearchModalOpen,
+    refreshWorkspaces,
     addToast,
-    refreshWorkspaces
   } = useWorkspace();
 
   const [jobs, setJobs] = useState<ResearchJob[]>([]);
   const [tasks, setTasks] = useState<ExecutionTask[]>([]);
-  const [recentEvidence, setRecentEvidence] = useState<Evidence[]>([]);
   const [allEvidence, setAllEvidence] = useState<Evidence[]>([]);
   const [activity, setActivity] = useState<AuditEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [warRoom, setWarRoom] = useState<WarRoomOverviewResponse | null>(null);
+  const [decisions, setDecisions] = useState<StrategicDecision[]>([]);
+  const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(null);
 
-  const loadData = async () => {
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingSample, setLoadingSample] = useState(false);
+
+  const loadDashboardData = async () => {
+    if (!activeWorkspace) return;
     try {
       setLoading(true);
-      const [jobsData, tasksData, activityData] = await Promise.all([
+      setLoadError(null);
+      const [
+        jobsRes,
+        tasksRes,
+        evidenceRes,
+        activityRes,
+        warRoomRes,
+        decisionsRes,
+        companyRes,
+      ] = await Promise.allSettled([
         api.getResearchJobs(),
         api.getTasks(),
-        api.getActivity(6),
+        api.getAllEvidence(),
+        api.getActivity(20),
+        api.getWarRoomOverview(),
+        api.getStrategicDecisions(),
+        api.getCompanyProfile(),
       ]);
-      setJobs(jobsData);
-      setTasks(tasksData);
-      setActivity(activityData);
 
-      // Load all workspace evidence for category distribution visualization
-      try {
-        const evidenceData = await api.getAllEvidence();
-        setAllEvidence(evidenceData || []);
-        if (evidenceData && evidenceData.length > 0) {
-          setRecentEvidence(evidenceData.slice(0, 4));
-        } else if (jobsData.length > 0) {
-          const latestJob = await api.getResearchJob(jobsData[0].id);
-          setRecentEvidence(latestJob.evidence?.slice(0, 4) || []);
-          setAllEvidence(latestJob.evidence || []);
-        }
-      } catch {
-        // Fallback aggregation
-        if (jobsData.length > 0) {
-          const collected: Evidence[] = [];
-          for (const j of jobsData.slice(0, 3)) {
-            const jFull = await api.getResearchJob(j.id);
-            if (jFull.evidence) collected.push(...jFull.evidence);
-          }
-          setAllEvidence(collected);
-          setRecentEvidence(collected.slice(0, 4));
-        }
+      if (jobsRes.status === 'fulfilled') setJobs(jobsRes.value || []);
+      if (tasksRes.status === 'fulfilled') setTasks(tasksRes.value || []);
+      if (evidenceRes.status === 'fulfilled') setAllEvidence(evidenceRes.value || []);
+      if (activityRes.status === 'fulfilled') setActivity(activityRes.value || []);
+      if (warRoomRes.status === 'fulfilled') setWarRoom(warRoomRes.value || null);
+      if (decisionsRes.status === 'fulfilled') setDecisions(decisionsRes.value?.decisions || []);
+      if (companyRes.status === 'fulfilled') setCompanyProfile(companyRes.value?.profile || null);
+
+      const coreFailed =
+        jobsRes.status === 'rejected' &&
+        tasksRes.status === 'rejected' &&
+        evidenceRes.status === 'rejected';
+      if (coreFailed) {
+        setLoadError('Could not load workspace intelligence data. Check connectivity and retry.');
       }
     } catch (err: any) {
-      addToast(err.message, 'error');
+      setLoadError(err?.message || 'Unexpected error while loading workspace data.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    loadDashboardData();
   }, [activeWorkspace?.id]);
 
-  const reviewQueueJobs = jobs.filter((j) => j.status === 'awaiting_review' || j.status === 'partial');
-  const totalEvidenceCount = jobs.reduce((acc, j) => acc + (j.evidenceCount || 0), 0);
-  const totalConflictsCount = jobs.reduce((acc, j) => acc + (j.conflictsCount || 0), 0);
-  const completedTasksCount = tasks.filter((t) => t.status === 'COMPLETED').length;
+  const handleLoadSample = async () => {
+    try {
+      setLoadingSample(true);
+      await api.seedDemo();
+      addToast('Sample research pipeline loaded into this sandbox.', 'success');
+      await Promise.all([loadDashboardData(), refreshWorkspaces()]);
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to load sample pipeline.', 'error');
+    } finally {
+      setLoadingSample(false);
+    }
+  };
 
-  return (
-    <div className="space-y-6 md:space-y-8">
-      {/* Workspace Banner */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-zinc-950 via-slate-900 to-indigo-950 text-white rounded-2xl p-5 md:p-6 lg:p-7 shadow-sm border border-zinc-800/80 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        {/* Ambient glow in corner */}
-        <div className="absolute top-0 right-0 -mt-10 -mr-10 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 space-y-2">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 backdrop-blur-xs">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Autonomous Intelligence Core</span>
-            </div>
-            <span className="inline-flex items-center gap-1 text-[11px] text-indigo-300/90 font-mono bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-400/20">
-              <Sparkles className="w-3 h-3 text-indigo-400" />
-              Neural Synthesis Engine
-            </span>
-          </div>
-          <HeadlineEntrance as="h2" className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2.5 flex-wrap">
-            <span>{activeWorkspace?.businessName || 'Market Workspace'}</span>
-            {activeWorkspace?.industry && (
-              <span className="text-[11px] font-normal px-2.5 py-0.5 rounded-md bg-white/10 text-zinc-300 border border-white/10 font-mono">
-                {activeWorkspace.industry}
-              </span>
-            )}
-          </HeadlineEntrance>
-          <p className="text-xs text-zinc-300/90 max-w-2xl leading-relaxed">
-            {activeWorkspace?.description ||
-              'Real-time competitor evidence extraction, positioning audits, and execution-ready growth campaigns.'}
-          </p>
+  if (loading && jobs.length === 0) {
+    return (
+      <div className="space-y-6">
+        <div className="space-y-2 pb-5 border-b border-[#E2E8F0]">
+          <SkeletonBlock className="h-8 w-56" />
+          <SkeletonBlock className="h-4 w-96" />
         </div>
-
-        <div className="relative z-10 flex items-center gap-2.5 shrink-0 flex-wrap">
-          <button
-            onClick={() => setActiveView('company')}
-            className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition-colors flex items-center gap-1.5 shadow-2xs"
-          >
-            <Building2 className="w-4 h-4 text-indigo-300" />
-            <span>Company Intelligence</span>
-          </button>
-          <button
-            onClick={() => setActiveView('evaluation')}
-            className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition-colors flex items-center gap-1.5 shadow-2xs"
-          >
-            <TestTube2 className="w-4 h-4 text-indigo-300" />
-            <span>Run Evaluation (12 TCs)</span>
-          </button>
-          <button
-            onClick={() => setIsNewResearchModalOpen(true)}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Research Job</span>
-          </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+              <SkeletonBlock className="h-3.5 w-28" />
+              <SkeletonBlock className="h-7 w-16" />
+              <SkeletonBlock className="h-3 w-36" />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <SkeletonBlock className="h-56 w-full rounded-xl" />
+          <SkeletonBlock className="h-56 w-full rounded-xl" />
         </div>
       </div>
+    );
+  }
 
-      {/* Empty Workspace Quickstart Guide vs Active Dashboard */}
-      {jobs.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-zinc-200 p-6 sm:p-10 shadow-2xs text-center space-y-6">
-          <div className="max-w-md mx-auto space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center mx-auto shadow-xs">
-              <Search className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-zinc-900">
-              Welcome to your {activeWorkspace?.businessName || 'Market'} Intelligence Workspace
-            </h3>
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              No competitor research jobs have been executed yet for this workspace. Add competitor URLs to start extracting evidence claims, pricing models, and campaign briefs.
-            </p>
+  // Derived workspace intelligence
+  const reviewQueueJobs = jobs.filter((j) => j.status === 'awaiting_review');
+  const activeJobs = jobs.filter((j) =>
+    ['queued', 'validating', 'researching', 'extracting', 'normalizing', 'analyzing', 'generating', 'generating_tasks', 'quality_check', 'validating_output'].includes(j.status)
+  );
+  const completedJobs = jobs.filter((j) => j.status === 'completed' || j.status === 'approved');
+
+  const corroboratedEvidenceCount = allEvidence.filter(
+    (e) =>
+      e.isVerified ||
+      e.verificationStatus === 'USER_CONFIRMED' ||
+      e.verificationStatus === 'CORROBORATED' ||
+      e.verificationStatus === 'SOURCE_SUPPORTED'
+  ).length;
+  const conflictingEvidence = allEvidence.filter((e) => e.verificationStatus === 'CONFLICTING');
+
+  const recentMoves = warRoom?.recentMoves || [];
+  const opportunities = warRoom?.opportunities || [];
+  const threats = warRoom?.threats || [];
+  const pendingDecisions = decisions.filter((d) => d.status === 'PENDING_EVALUATION');
+  const closedDecisions = decisions.filter((d) => d.status !== 'PENDING_EVALUATION');
+
+  const pendingTasks = tasks.filter((t) => t.status !== 'COMPLETED');
+  const completedTasks = tasks.filter((t) => t.status === 'COMPLETED');
+
+  const profilePct = companyProfile?.profileCompleteness ?? 0;
+  const isWorkspaceInitialized =
+    jobs.length > 0 || allEvidence.length > 0 || Boolean(warRoom?.marketModel);
+
+  return (
+    <div className="space-y-6 pb-12">
+      <PageHeader
+        title="Command Center"
+        description={
+          activeWorkspace?.name
+            ? `Executive intelligence snapshot for ${activeWorkspace.name}. Every change, risk, and next action links directly to retrieved source evidence.`
+            : 'Workspace market intelligence and strategic execution cockpit.'
+        }
+        meta={
+          <div className="flex items-center gap-2">
+            {activeWorkspace?.isDemo && <UiStatusBadge tone="gold">Demo Sandbox</UiStatusBadge>}
+            {activeJobs.length > 0 && (
+              <UiStatusBadge tone="info">
+                {activeJobs.length} running pipeline{activeJobs.length > 1 ? 's' : ''}
+              </UiStatusBadge>
+            )}
+          </div>
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadDashboardData}
+              leftIcon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            >
+              Refresh
+            </Button>
+            {profilePct < 100 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setActiveView('company')}
+                leftIcon={<Building2 className="w-3.5 h-3.5" />}
+              >
+                Company Profile ({profilePct}%)
+              </Button>
+            )}
+            <Button
+              id="btn-overview-new-research"
+              variant="primary"
+              size="md"
+              onClick={() => setIsNewResearchModalOpen(true)}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              New Research Sprint
+            </Button>
+          </>
+        }
+      />
+
+      {loadError && <ErrorState message={loadError} onRetry={loadDashboardData} />}
+
+      {/* 1. Compact Telemetry Strip (Empirical counts only, zero fabricated numbers) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => setActiveView('evidence')}
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
+            <span>Source-Supported Claims</span>
+            <Database className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
+            {corroboratedEvidenceCount}{' '}
+            <span className="text-sm font-medium text-[#64748B]">/ {allEvidence.length}</span>
+          </p>
+          <p className="mt-1 text-xs text-[#64748B] flex items-center justify-between">
+            <span>Inspect provenance library</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('war-room')}
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
+            <span>Market Signals &amp; Risks</span>
+            <ShieldAlert className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
+            {recentMoves.length + threats.length}
+          </p>
+          <p className="mt-1 text-xs text-[#64748B] flex items-center justify-between">
+            <span>
+              {recentMoves.length} move{recentMoves.length === 1 ? '' : 's'} · {threats.length} threat{threats.length === 1 ? '' : 's'}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView(reviewQueueJobs.length > 0 ? 'research' : 'war-room')}
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
+            <span>Pending Decisions</span>
+            <FileCheck2 className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
+            {pendingDecisions.length + reviewQueueJobs.length}
+          </p>
+          <p className="mt-1 text-xs text-[#64748B] flex items-center justify-between">
+            <span>
+              {reviewQueueJobs.length} campaign review · {pendingDecisions.length} ledger
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('tasks')}
+          className="text-left bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] rounded-xl p-4.5 transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
+            <span>Execution Tasks Done</span>
+            <CheckSquare className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
+            {completedTasks.length}{' '}
+            <span className="text-sm font-medium text-[#64748B]">/ {tasks.length}</span>
+          </p>
+          <p className="mt-1 text-xs text-[#64748B] flex items-center justify-between">
+            <span>Open action checklist</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] opacity-0 group-hover:opacity-100 transition-opacity" />
+          </p>
+        </button>
+      </div>
+
+      {/* 2. Uninitialized Empty State vs. Live 7-Question Executive Intelligence Grid */}
+      {!isWorkspaceInitialized ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7">
+            <EmptyState
+              icon={<Target className="w-5 h-5 text-[#1D4ED8]" />}
+              title="No market research runs in this workspace yet"
+              description="Define your company positioning and launch a bounded research sprint against competitor URLs. ResearchFlow extracts verifiable claims, flags pricing conflicts, maps market gaps, and drafts execution tasks."
+              actionLabel="Launch First Research Sprint"
+              onAction={() => setIsNewResearchModalOpen(true)}
+              secondaryAction={
+                activeWorkspace?.isDemo ? (
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onClick={handleLoadSample}
+                    loading={loadingSample}
+                    leftIcon={<Sparkles className="w-4 h-4" />}
+                  >
+                    Load Demo Dataset
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onClick={() => setActiveView('company')}
+                    leftIcon={<Building2 className="w-4 h-4" />}
+                  >
+                    Set Up Company Profile
+                  </Button>
+                )
+              }
+            />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto text-left">
-            <div className="p-5 bg-gradient-to-b from-indigo-50/50 to-white rounded-xl border border-indigo-100 space-y-3 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-indigo-700 font-bold text-xs">
-                  <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center font-bold">1</span>
-                  <span>Start First Research Job</span>
-                </div>
-                <p className="text-[11px] text-zinc-600 mt-2 leading-relaxed">
-                  Input 1–5 competitor website URLs to crawl claims, pricing tables, and user pain points.
-                </p>
-              </div>
-              <button
-                onClick={() => setIsNewResearchModalOpen(true)}
-                className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Research Job</span>
-              </button>
+          <div className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#0F172A]">Workspace Readiness Checklist</h2>
+              <span className="text-xs font-mono font-semibold text-[#475569] tabular-nums">
+                {profilePct}%
+              </span>
             </div>
-
-            <div className="p-5 bg-zinc-50/80 rounded-xl border border-zinc-200 space-y-3 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-zinc-800 font-bold text-xs">
-                  <span className="w-5 h-5 rounded-full bg-zinc-200 text-zinc-700 text-[10px] flex items-center justify-center font-bold">2</span>
-                  <span>Load Sample Benchmark</span>
-                </div>
-                <p className="text-[11px] text-zinc-600 mt-2 leading-relaxed">
-                  Explore pre-configured evidence, positioning matrices, and campaign briefs on a sample startup.
-                </p>
-              </div>
-              <button
-                onClick={async () => {
-                  try {
-                    const res = await api.seedDemo();
-                    addToast('Loaded sample benchmark scenario', 'success');
-                    setSelectedJobId(res.job.id);
-                    setActiveView('research');
-                    refreshWorkspaces();
-                  } catch (err: any) {
-                    addToast(err.message, 'error');
-                  }
-                }}
-                className="w-full py-2.5 px-3 bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-200 rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center justify-center gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                <span>Load Sample Job</span>
-              </button>
+            <p className="text-xs text-[#475569] leading-relaxed">
+              Profile completeness strictly measures fields you have directly confirmed—no inferred placeholders are counted.
+            </p>
+            <div className="w-full h-2 bg-[#F1F5F9] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#1D4ED8] transition-all duration-300"
+                style={{ width: `${Math.min(100, Math.max(0, profilePct))}%` }}
+              />
             </div>
-
-            <div className="p-5 bg-zinc-50/80 rounded-xl border border-zinc-200 space-y-3 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-zinc-800 font-bold text-xs">
-                  <span className="w-5 h-5 rounded-full bg-zinc-200 text-zinc-700 text-[10px] flex items-center justify-center font-bold">3</span>
-                  <span>Run 12 Reliability Tests</span>
-                </div>
-                <p className="text-[11px] text-zinc-600 mt-2 leading-relaxed">
-                  Execute the 12-adversarial test case evaluation suite with live verification scorecards.
-                </p>
-              </div>
-              <button
-                onClick={() => setActiveView('evaluation')}
-                className="w-full py-2.5 px-3 bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-200 rounded-lg text-xs font-semibold shadow-2xs transition-colors flex items-center justify-center gap-1.5"
-              >
-                <TestTube2 className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Run Evaluation</span>
-              </button>
-            </div>
+            <ul className="space-y-2.5 text-xs pt-1">
+              <li className="flex items-center justify-between p-2.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0]">
+                <span className="font-medium text-[#0F172A]">1. Company Identity &amp; Positioning</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('company')}
+                  className="font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  {profilePct > 0 ? `${profilePct}% Ready` : 'Initialize'}
+                </button>
+              </li>
+              <li className="flex items-center justify-between p-2.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0]">
+                <span className="font-medium text-[#0F172A]">2. Run First Competitor Research</span>
+                <button
+                  type="button"
+                  onClick={() => setIsNewResearchModalOpen(true)}
+                  className="font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  Start Run
+                </button>
+              </li>
+              <li className="flex items-center justify-between p-2.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0]">
+                <span className="font-medium text-[#0F172A]">3. Map Market War Room</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('war-room')}
+                  className="font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  Open War Room
+                </button>
+              </li>
+            </ul>
           </div>
         </div>
       ) : (
         <>
-          {/* Metrics Row — Transparent Business Explanations & Direct Drill-Downs */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 text-xs">
-            <div
-              onClick={() => setActiveView('research')}
-              className="bg-white p-4 sm:p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-1 hover:border-amber-400 hover:shadow-sm transition-all cursor-pointer group"
-              title="Jobs awaiting your human review/sign-off before strategy execution. Click to open Research Runs."
-            >
-              <div className="flex items-center justify-between text-zinc-500">
-                <span className="font-semibold text-zinc-700 group-hover:text-amber-800">Review Queue</span>
-                <div className="flex items-center gap-1">
-                  <HelpCircle className="w-3.5 h-3.5 text-zinc-400 group-hover:text-amber-600" />
-                  <AlertTriangle className="w-4 h-4 text-amber-500" />
+          {/* 7-Question Executive Grid */}
+          <section aria-label="Executive Intelligence Questions" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Q1 & Q2: What Changed & Why It Matters */}
+            <div className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                    <span>What Changed &amp; Why It Matters</span>
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    Observed competitor shifts and fresh evidence claims across monitored URLs.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('war-room')}
+                  className="text-xs font-semibold text-[#1D4ED8] hover:underline shrink-0"
+                >
+                  Open War Room
+                </button>
               </div>
-              <p className="text-2xl font-bold text-zinc-900">{reviewQueueJobs.length}</p>
-              <p className="text-[11px] text-zinc-600">Awaiting founder / operator approval</p>
-              <div className="pt-1 flex items-center gap-1 text-[10px] font-semibold text-amber-700 opacity-80 group-hover:opacity-100">
-                <span>Inspect pending runs</span>
-                <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
 
-            <div
-              onClick={() => setActiveView('evidence')}
-              className="bg-white p-4 sm:p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-1 hover:border-indigo-400 hover:shadow-sm transition-all cursor-pointer group"
-              title="Total claims, pricing tables, and features extracted with public URL proof. Click to open Verified Evidence."
-            >
-              <div className="flex items-center justify-between text-zinc-500">
-                <span className="font-semibold text-zinc-700 group-hover:text-indigo-800">Verified Evidence Base</span>
-                <div className="flex items-center gap-1">
-                  <HelpCircle className="w-3.5 h-3.5 text-zinc-400 group-hover:text-indigo-600" />
-                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
+              {recentMoves.length === 0 && allEvidence.length === 0 ? (
+                <div className="p-5 bg-[#F7F8FA] rounded-lg border border-[#E2E8F0] text-xs text-[#64748B]">
+                  No temporal market shifts recorded yet. Re-scan tracked competitors inside the War Room Change Radar to capture diffs over time.
                 </div>
-              </div>
-              <p className="text-2xl font-bold text-indigo-600">{totalEvidenceCount}</p>
-              <p className="text-[11px] text-zinc-600">Claims grounded in public sources</p>
-              <div className="pt-1 flex items-center gap-1 text-[10px] font-semibold text-indigo-700 opacity-80 group-hover:opacity-100">
-                <span>Explore citations & proof</span>
-                <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {recentMoves.slice(0, 3).map((m) => (
+                    <div
+                      key={m.id}
+                      className="p-3.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UiStatusBadge tone={m.impactLevel === 'HIGH' ? 'danger' : m.impactLevel === 'MEDIUM' ? 'warning' : 'neutral'}>
+                            {m.impactLevel} impact
+                          </UiStatusBadge>
+                          <span className="text-xs font-semibold text-[#0F172A] truncate">
+                            {m.competitorName}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono text-[#64748B]">
+                          {formatHumanDate(m.observedAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs font-medium text-[#0F172A] leading-snug">{m.summary}</p>
+                      <p className="text-xs text-[#475569] leading-snug">
+                        <strong className="font-semibold text-[#0F172A]">Why it matters:</strong> {m.strategicImplication}
+                      </p>
+                    </div>
+                  ))}
 
-            <div
-              onClick={() => setActiveView('evidence')}
-              className="bg-white p-4 sm:p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-1 hover:border-rose-400 hover:shadow-sm transition-all cursor-pointer group"
-              title="Pricing or claim discrepancies detected between competitor pages or runs. Click to review in Evidence Explorer."
-            >
-              <div className="flex items-center justify-between text-zinc-500">
-                <span className="font-semibold text-zinc-700 group-hover:text-rose-800">Detected Conflicts</span>
-                <div className="flex items-center gap-1">
-                  <HelpCircle className="w-3.5 h-3.5 text-zinc-400 group-hover:text-rose-600" />
-                  <AlertTriangle className="w-4 h-4 text-rose-500" />
+                  {recentMoves.length === 0 &&
+                    allEvidence.slice(0, 3).map((e) => {
+                      const statusMeta = humanizeVerificationStatus(e.verificationStatus, e.isVerified);
+                      return (
+                        <div
+                          key={e.id}
+                          onClick={() => {
+                            setSelectedJobId(e.researchJobId);
+                            setActiveView('research');
+                          }}
+                          className="p-3.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#1D4ED8] transition-colors cursor-pointer space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <EvidenceTypeBadge type={e.evidenceType} />
+                              <UiStatusBadge tone={statusMeta.tone}>{statusMeta.label}</UiStatusBadge>
+                            </div>
+                            <span className="text-[11px] text-[#64748B] truncate max-w-[180px]">
+                              {e.sourceTitle || formatDomain(e.sourceUrl)}
+                            </span>
+                          </div>
+                          <p className="text-xs font-medium text-[#0F172A] leading-snug">{e.claim}</p>
+                        </div>
+                      );
+                    })}
                 </div>
-              </div>
-              <p className="text-2xl font-bold text-zinc-900">{totalConflictsCount}</p>
-              <p className="text-[11px] text-zinc-600">Pricing / claim discrepancies</p>
-              <div className="pt-1 flex items-center gap-1 text-[10px] font-semibold text-rose-700 opacity-80 group-hover:opacity-100">
-                <span>Review & resolve discrepancies</span>
-                <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </div>
+              )}
             </div>
 
-            <div
-              onClick={() => setActiveView('tasks')}
-              className="bg-white p-4 sm:p-5 rounded-2xl border border-zinc-200 shadow-2xs space-y-1 hover:border-emerald-400 hover:shadow-sm transition-all cursor-pointer group"
-              title="Execution-ready sprint checklist items converted from campaigns. Click to open Action Tasks board."
-            >
-              <div className="flex items-center justify-between text-zinc-500">
-                <span className="font-semibold text-zinc-700 group-hover:text-emerald-800">Execution Tasks Done</span>
-                <div className="flex items-center gap-1">
-                  <HelpCircle className="w-3.5 h-3.5 text-zinc-400 group-hover:text-emerald-600" />
-                  <CheckSquare className="w-4 h-4 text-emerald-600" />
-                </div>
-              </div>
-              <p className="text-2xl font-bold text-emerald-600">
-                {completedTasksCount} / {tasks.length}
-              </p>
-              <p className="text-[11px] text-zinc-600">Actionable strategic checklist</p>
-              <div className="pt-1 flex items-center gap-1 text-[10px] font-semibold text-emerald-700 opacity-80 group-hover:opacity-100">
-                <span>Open Kanban sprint board</span>
-                <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </div>
-            </div>
-          </div>
-
-          {/* Research Insights Executive Brief (Gemini AI Powered) */}
-          <ResearchInsightsWidget
-            onExploreEvidence={() => setActiveView('evidence')}
-            onViewCampaigns={() => setActiveView('campaigns')}
-          />
-
-          {/* AI Research Categories Distribution Visualizer (Recharts) */}
-          <CategoryDistributionWidget
-            evidence={allEvidence}
-            jobs={jobs}
-            onExploreCategory={() => setActiveView('evidence')}
-            onExploreAllEvidence={() => setActiveView('evidence')}
-          />
-        </>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
-        {/* Left Column: Review Queue & Active Pipelines (2 cols on lg) */}
-        <div className="lg:col-span-2 space-y-5 sm:space-y-6">
-          {/* Review Queue Card */}
-          <div className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 md:p-6 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <span>Campaign Approval Queue</span>
-              </h3>
-              <button
-                onClick={() => setActiveView('research')}
-                className="text-xs font-semibold text-indigo-600 hover:underline"
-              >
-                View all jobs
-              </button>
-            </div>
-
-            {reviewQueueJobs.length === 0 ? (
-              <div className="p-6 text-center text-zinc-500 text-xs bg-zinc-50 rounded-xl border border-zinc-100">
-                Zero jobs pending review. Launch a new research pipeline to extract competitor insights.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {reviewQueueJobs.map((j) => (
-                  <div
-                    key={j.id}
-                    onClick={() => {
-                      setSelectedJobId(j.id);
-                      setActiveView('research');
-                    }}
-                    className="p-3.5 bg-amber-50/40 rounded-xl border border-amber-200/80 hover:border-amber-400 transition-colors cursor-pointer flex items-center justify-between gap-3 text-xs"
+            {/* Q3 & Q4: Opportunities & Risks Requiring Attention */}
+            <div className="lg:col-span-5 space-y-5">
+              {/* Opportunities */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+                    <span>Opportunities Identified</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('war-room')}
+                    className="text-xs font-semibold text-[#1D4ED8] hover:underline"
                   >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-zinc-900">{j.businessName}</span>
+                    Explore ({opportunities.length})
+                  </button>
+                </div>
+
+                {opportunities.length === 0 ? (
+                  <p className="text-xs text-[#64748B] p-3.5 bg-[#F7F8FA] rounded-lg border border-[#E2E8F0]">
+                    No validated market whitespace opportunities mapped yet. Open the Market War Room to synthesize opportunities from collected evidence.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {opportunities.slice(0, 2).map((opp) => (
+                      <div
+                        key={opp.id}
+                        className="p-3 rounded-lg bg-[#ECFDF5]/40 border border-[#A7F3D0] space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs font-semibold text-[#0F172A] leading-snug">
+                            {opp.title}
+                          </p>
+                          <UiStatusBadge tone="success">{opp.targetSegment || opp.category}</UiStatusBadge>
+                        </div>
+                        <p className="text-xs text-[#475569] line-clamp-2">{opp.summary}</p>
+                        <div className="flex items-center gap-3 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setActiveView('war-room')}
+                            className="text-[11px] font-semibold text-[#047857] hover:underline"
+                          >
+                            Evaluate in War Room →
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Risks Requiring Attention */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-[#DC2626]" aria-hidden="true" />
+                    <span>Risks &amp; Evidence Conflicts</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView(conflictingEvidence.length > 0 ? 'evidence' : 'war-room')}
+                    className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                  >
+                    Inspect
+                  </button>
+                </div>
+
+                {threats.length === 0 && conflictingEvidence.length === 0 ? (
+                  <p className="text-xs text-[#64748B] p-3.5 bg-[#F7F8FA] rounded-lg border border-[#E2E8F0]">
+                    Zero unresolved source conflicts or high-severity competitive threats active right now.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {threats.slice(0, 2).map((t) => (
+                      <div
+                        key={t.id}
+                        className="p-3 rounded-lg bg-[#FEF2F2]/60 border border-[#FECACA] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#7F1D1D]">{t.title}</span>
+                          <UiStatusBadge tone="danger">{t.severity} risk</UiStatusBadge>
+                        </div>
+                        <p className="text-xs text-[#991B1B] line-clamp-2">{t.description}</p>
+                      </div>
+                    ))}
+                    {conflictingEvidence.slice(0, 2).map((ce) => (
+                      <div
+                        key={ce.id}
+                        onClick={() => {
+                          setSelectedJobId(ce.researchJobId);
+                          setActiveView('research');
+                        }}
+                        className="p-3 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] cursor-pointer space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#92400E]">Conflicting Source Claim</span>
+                          <UiStatusBadge tone="warning">Verify</UiStatusBadge>
+                        </div>
+                        <p className="text-xs text-[#78350F] line-clamp-2">{ce.claim}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Q5, Q6, Q7: Pending Decisions, Next Actions, Recently Completed */}
+          <section aria-label="Decisions and Execution Loop" className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {/* Q5: What decisions are pending */}
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                  <GitBranch className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
+                  <span>Pending Decisions</span>
+                </h2>
+                <span className="text-xs font-mono text-[#64748B] tabular-nums">
+                  {reviewQueueJobs.length + pendingDecisions.length}
+                </span>
+              </div>
+
+              {reviewQueueJobs.length === 0 && pendingDecisions.length === 0 ? (
+                <div className="p-4 bg-[#F7F8FA] rounded-lg border border-[#E2E8F0] text-xs text-[#64748B]">
+                  No decisions queued. Research runs awaiting campaign approval or Decision Ledger items appear here.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {reviewQueueJobs.slice(0, 3).map((j) => (
+                    <div
+                      key={j.id}
+                      onClick={() => {
+                        setSelectedJobId(j.id);
+                        setActiveView('research');
+                      }}
+                      className="p-3 rounded-lg bg-[#FFFBEB]/60 border border-[#FDE68A] hover:border-[#D97706] cursor-pointer transition-colors space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#0F172A] truncate">{j.businessName}</span>
                         <StatusBadge status={j.status} />
                       </div>
-                      <p className="text-[11px] text-zinc-600 mt-0.5 line-clamp-1">{j.campaignObjective}</p>
-                    </div>
-
-                    <div className="flex items-center gap-1 text-amber-900 font-bold text-[11px] shrink-0">
-                      <span>Inspect & Approve</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Recent Evidence Stream */}
-          <div className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 md:p-6 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
-                <Database className="w-4 h-4 text-indigo-600" />
-                <span>Recent Verified Claims</span>
-              </h3>
-              <button
-                onClick={() => setActiveView('evidence')}
-                className="text-xs font-semibold text-indigo-600 hover:underline"
-              >
-                Explore evidence base
-              </button>
-            </div>
-
-            {recentEvidence.length === 0 ? (
-              <div className="p-6 text-center text-zinc-500 text-xs bg-zinc-50 rounded-xl">
-                No recent evidence extracted.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {recentEvidence.map((e) => (
-                  <div
-                    key={e.id}
-                    className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/80 text-xs space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between text-[11px]">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-zinc-800">{e.category}</span>
-                        <EvidenceTypeBadge type={e.evidenceType} />
-                      </div>
-                      <span className="text-zinc-600 truncate max-w-[160px]">{e.sourceTitle}</span>
-                    </div>
-                    <p className="font-medium text-zinc-900 leading-snug">{e.claim}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column: Execution Checklist & Audit Timeline */}
-        <div className="space-y-5 sm:space-y-6 min-w-0">
-          {/* Active Tasks Widget */}
-          <div className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 md:p-6 shadow-2xs space-y-3 min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2 truncate">
-                <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="truncate">Tactical Tasks</span>
-              </h3>
-              <button
-                onClick={() => setActiveView('tasks')}
-                className="text-xs font-semibold text-indigo-600 hover:underline shrink-0"
-              >
-                Full list
-              </button>
-            </div>
-
-            {tasks.length === 0 ? (
-              <div className="p-4 text-center text-zinc-500 text-xs bg-zinc-50 rounded-xl">
-                No active tasks. Approve a campaign to generate tasks.
-              </div>
-            ) : (
-              <div className="space-y-2 text-xs">
-                {tasks.slice(0, 4).map((t) => (
-                  <div
-                    key={t.id}
-                    className="p-2.5 bg-zinc-50 rounded-lg border border-zinc-200/80 flex items-start gap-2 min-w-0"
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full mt-1 shrink-0 ${
-                        t.status === 'COMPLETED' ? 'bg-emerald-600' : 'bg-amber-500'
-                      }`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className={`font-semibold break-words ${t.status === 'COMPLETED' ? 'line-through text-zinc-500' : 'text-zinc-900'}`}>
-                        {t.title}
-                      </p>
-                      <span className="text-[10px] text-zinc-600 font-mono block truncate">{t.category}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Activity Timeline Preview */}
-          <div className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 md:p-6 shadow-2xs space-y-3.5 min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-zinc-900 truncate">Recent Audit Events</h3>
-              <button
-                onClick={() => setActiveView('audit')}
-                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 hover:underline shrink-0 cursor-pointer"
-              >
-                View all ({activity.length})
-              </button>
-            </div>
-
-            {activity.length === 0 ? (
-              <div className="p-4 text-center text-zinc-500 text-xs bg-zinc-50 rounded-xl">
-                No recent audit events recorded.
-              </div>
-            ) : (
-              <div className="space-y-2.5 text-xs max-h-[360px] overflow-y-auto pr-1">
-                {activity.slice(0, 10).map((evt) => (
-                  <div
-                    key={evt.id}
-                    className="p-2.5 bg-zinc-50/80 hover:bg-zinc-50 rounded-xl border border-zinc-200/80 transition-colors space-y-1 min-w-0 break-words"
-                  >
-                    <div className="flex items-center justify-between gap-2 flex-wrap text-[10px]">
-                      <span className="text-zinc-500 font-mono font-medium shrink-0">
-                        {new Date(evt.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <p className="text-xs text-[#475569] line-clamp-1">{j.campaignObjective}</p>
+                      <span className="text-[11px] font-semibold text-[#B45309] inline-flex items-center gap-1">
+                        <span>Inspect &amp; Approve</span>
+                        <ArrowRight className="w-3 h-3" />
                       </span>
-                      {evt.eventType && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[9px] uppercase tracking-wider font-semibold truncate max-w-[130px]">
-                          {evt.eventType.replace(/_/g, ' ')}
-                        </span>
+                    </div>
+                  ))}
+                  {pendingDecisions.slice(0, 2).map((d) => (
+                    <div
+                      key={d.id}
+                      onClick={() => setActiveView('war-room')}
+                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#1D4ED8] cursor-pointer transition-colors space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#0F172A] truncate">{d.title}</span>
+                        <UiStatusBadge tone="warning">Pending Outcome</UiStatusBadge>
+                      </div>
+                      <p className="text-xs text-[#475569] line-clamp-1">{d.expectedOutcome}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Q6: What should the user do next */}
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                  <span>What to Do Next</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('tasks')}
+                  className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  All Tasks ({pendingTasks.length})
+                </button>
+              </div>
+
+              {pendingTasks.length === 0 ? (
+                <div className="p-4 bg-[#F7F8FA] rounded-lg border border-[#E2E8F0] text-xs text-[#64748B] space-y-2">
+                  <p>No open execution tasks.</p>
+                  <button
+                    type="button"
+                    onClick={() => setIsNewResearchModalOpen(true)}
+                    className="font-semibold text-[#1D4ED8] hover:underline"
+                  >
+                    Launch a research sprint to generate verified action items →
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {pendingTasks.slice(0, 4).map((t) => (
+                    <div
+                      key={t.id}
+                      onClick={() => setActiveView('tasks')}
+                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] hover:border-[#1D4ED8] cursor-pointer transition-colors space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#0F172A] line-clamp-1">{t.title}</span>
+                        <UiStatusBadge tone={t.priority === 'URGENT' || t.priority === 'HIGH' ? 'danger' : 'neutral'}>
+                          {t.priority}
+                        </UiStatusBadge>
+                      </div>
+                      {t.suggestedOwner && (
+                        <p className="text-[11px] text-[#64748B]">
+                          Owner: {t.suggestedOwner} {t.dueDateRecommendation ? `· Target: ${t.dueDateRecommendation}` : ''}
+                        </p>
                       )}
                     </div>
-                    <p className="text-zinc-800 text-[11px] font-medium leading-snug break-words hyphens-auto">
-                      {evt.summary}
-                    </p>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Q7: What has already been completed */}
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#0F172A] flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#059669]" aria-hidden="true" />
+                  <span>Already Completed</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('audit')}
+                  className="text-xs font-semibold text-[#1D4ED8] hover:underline"
+                >
+                  Audit Log ({activity.length})
+                </button>
               </div>
-            )}
-          </div>
-        </div>
-      </div>
+
+              {completedTasks.length === 0 && completedJobs.length === 0 && closedDecisions.length === 0 ? (
+                <div className="p-4 bg-[#F7F8FA] rounded-lg border border-[#E2E8F0] text-xs text-[#64748B]">
+                  Completed tasks, approved campaigns, and closed decision outcomes are logged here automatically.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {completedJobs.slice(0, 2).map((j) => (
+                    <div
+                      key={j.id}
+                      onClick={() => {
+                        setSelectedJobId(j.id);
+                        setActiveView('research');
+                      }}
+                      className="p-3 rounded-lg bg-[#ECFDF5]/40 border border-[#A7F3D0] cursor-pointer space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#065F46] truncate">
+                          Run Completed: {j.businessName}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#047857]">
+                          {formatHumanDate(j.updatedAt)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#047857]">
+                        {j.evidenceCount || 0} claims verified · {j.sourcesCount || 0} sources
+                      </p>
+                    </div>
+                  ))}
+                  {completedTasks.slice(0, 2).map((t) => (
+                    <div
+                      key={t.id}
+                      onClick={() => setActiveView('tasks')}
+                      className="p-3 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] cursor-pointer space-y-0.5"
+                    >
+                      <p className="text-xs font-medium text-[#475569] line-through line-clamp-1">{t.title}</p>
+                      <p className="text-[11px] text-[#64748B]">Task completed · {t.category}</p>
+                    </div>
+                  ))}
+                  {activity.slice(0, 2).map((evt) => (
+                    <div key={evt.id} className="p-2.5 rounded-lg bg-[#F7F8FA] border border-[#E2E8F0] space-y-0.5">
+                      <div className="flex items-center justify-between text-[11px] text-[#64748B]">
+                        <span>{evt.eventType?.replace(/_/g, ' ').toLowerCase() || 'event'}</span>
+                        <span className="font-mono">{formatHumanDate(evt.timestamp)}</span>
+                      </div>
+                      <p className="text-xs text-[#0F172A] line-clamp-1">{evt.summary}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* 3. Deep Research Synthesis & Category Coverage */}
+          {allEvidence.length > 0 && (
+            <div className="space-y-6">
+              <ResearchInsightsWidget
+                onExploreEvidence={() => setActiveView('evidence')}
+                onViewCampaigns={() => setActiveView('campaigns')}
+              />
+              <CategoryDistributionWidget
+                evidence={allEvidence}
+                jobs={jobs}
+                onExploreCategory={() => setActiveView('evidence')}
+                onExploreAllEvidence={() => setActiveView('evidence')}
+              />
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };

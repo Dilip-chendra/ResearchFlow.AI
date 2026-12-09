@@ -50,7 +50,7 @@ const ENTITY_COLORS: Record<string, string> = {
 
 const INVESTOR_DEMO_STEPS: { step: number; title: string; focus: string }[] = [
   { step: 1, title: 'Initialize Company & Market Baseline', focus: 'RIG Company, Market & Segment anchors' },
-  { step: 2, title: 'Capture Competitor Baseline (T-30d)', focus: 'Acme Cloud $49/mo Pro + 14-day trial' },
+  { step: 2, title: 'Capture Competitor Baseline (T-30d)', focus: 'Captured Competitor Baseline ($49/mo Pro Tier + 14-day trial)' },
   { step: 3, title: 'Collapse Duplicate Claim Across Sources', focus: 'EIE canonical hashing suppresses G2 paraphrase' },
   { step: 4, title: 'Log Temporal Pricing Shift (Today)', focus: 'TMM diffs $49/mo -> $79/mo (paid only)' },
   { step: 5, title: 'Classify Cross-Source Contradiction', focus: 'Preserves $79 official vs $59 partner review' },

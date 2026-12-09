@@ -58,7 +58,7 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         </button>
 
         {/* Desktop Nav */}
-        <div className="hidden md:flex items-center gap-7 text-[13px] font-medium text-slate-300">
+        <div className="hidden lg:flex items-center gap-7 text-[13px] font-medium text-slate-300">
           <button
             type="button"
             onClick={() => handleLink('intelligence-flow')}
@@ -97,7 +97,7 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         </div>
 
         {/* Desktop Actions */}
-        <div className="hidden md:flex items-center gap-2.5">
+        <div className="hidden lg:flex items-center gap-2.5">
           <button
             type="button"
             onClick={onSignIn}
@@ -110,11 +110,11 @@ export const LandingNav: React.FC<LandingNavProps> = ({
           </Button>
         </div>
 
-        {/* Mobile Toggle */}
+        {/* Mobile & Tablet Toggle */}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="md:hidden p-2 rounded-lg text-slate-200 hover:bg-white/10 min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer"
+          className="lg:hidden p-2 rounded-lg text-slate-200 hover:bg-white/10 min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer"
           aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileMenuOpen}
         >
@@ -122,9 +122,9 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         </button>
       </nav>
 
-      {/* Mobile Dropdown */}
+      {/* Mobile & Tablet Dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-[#12141C] border-b border-white/10 px-4 py-4 space-y-2">
+        <div className="lg:hidden bg-[#12141C] border-b border-white/10 px-4 py-4 space-y-2">
           {[
             { label: 'Intelligence Flow', action: () => handleLink('intelligence-flow') },
             { label: 'Evidence Engine', action: () => handleLink('conflict-detection', 'features') },

@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import { Evidence } from '../../types';
 import { ConfidenceBadge, EvidenceTypeBadge, CategoryBadge, ClaimTypeBadge, VerificationStatusBadge } from './Badge';
-import { ExternalLink, Quote, Copy, Check, Sparkles, Edit3, ShieldCheck, Clock } from 'lucide-react';
+import { ExternalLink, Quote, Copy, Check, Sparkles, Edit3, ShieldCheck, Clock, CheckSquare } from 'lucide-react';
+import { humanizeVerificationStatus, formatDomain } from '../../lib/formatters';
 import { EditEvidenceModal } from '../evidence/EditEvidenceModal';
 
 export const EvidenceCard: React.FC<{
   evidence: Evidence;
   onSelect?: () => void;
   onUpdated?: (updated: Evidence) => void;
+  onCreateTask?: (evidence: Evidence) => void;
   isSelected?: boolean;
-}> = ({ evidence, onSelect, onUpdated, isSelected }) => {
+}> = ({ evidence, onSelect, onUpdated, onCreateTask, isSelected }) => {
   const [copied, setCopied] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [currentEvidence, setCurrentEvidence] = useState<Evidence>(evidence);
@@ -51,6 +53,27 @@ export const EvidenceCard: React.FC<{
                 isVerified={currentEvidence.isVerified}
                 reviewStatus={currentEvidence.reviewStatus}
               />
+              {(() => {
+                const vs = humanizeVerificationStatus(currentEvidence.verificationStatus, currentEvidence.isVerified);
+                const pillColor =
+                  vs.tone === 'success'
+                    ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                    : vs.tone === 'info'
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                      : vs.tone === 'warning'
+                        ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                        : vs.tone === 'danger'
+                          ? 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]'
+                          : 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]';
+                return (
+                  <span
+                    title={vs.explanation}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${pillColor}`}
+                  >
+                    {vs.label}
+                  </span>
+                );
+              })()}
               {currentEvidence.version && currentEvidence.version > 1 && (
                 <span className="text-[10px] font-bold px-1.5 py-0.5 bg-amber-50 text-amber-800 rounded border border-amber-200 font-mono" title="Revision Version">
                   v{currentEvidence.version}
@@ -113,20 +136,46 @@ export const EvidenceCard: React.FC<{
         </div>
 
         {/* Source Provenance Footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-zinc-100 text-[11px] text-zinc-500">
-          <span className="truncate max-w-[200px] font-medium text-zinc-700" title={currentEvidence.sourceTitle || currentEvidence.sourceUrl}>
-            {currentEvidence.sourceTitle || 'Competitor Webpage'}
-          </span>
-          <a
-            href={currentEvidence.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={e => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold hover:underline ml-2 shrink-0"
-          >
-            <span>Source</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-100 text-[11px] text-zinc-500">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="truncate max-w-[160px] font-medium text-zinc-700" title={currentEvidence.sourceTitle || currentEvidence.sourceUrl}>
+              {currentEvidence.sourceTitle || formatDomain(currentEvidence.sourceUrl)}
+            </span>
+            {currentEvidence.contentIntegritySha256 && (
+              <span
+                title="SHA-256 proves page capture byte integrity only, not factual truth."
+                className="font-mono text-[10px] text-[#64748B] bg-[#F1F5F9] px-1.5 py-0.5 rounded"
+              >
+                sha:{currentEvidence.contentIntegritySha256.slice(0, 8)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {onCreateTask && (
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  onCreateTask(currentEvidence);
+                }}
+                className="inline-flex items-center gap-1 text-[#059669] hover:text-[#047857] font-semibold hover:underline cursor-pointer"
+                title="Turn this evidence into an execution task"
+              >
+                <CheckSquare className="w-3 h-3" />
+                <span>Create Task</span>
+              </button>
+            )}
+            <a
+              href={currentEvidence.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={e => e.stopPropagation()}
+              className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold hover:underline shrink-0"
+            >
+              <span>Source</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
       </div>
 

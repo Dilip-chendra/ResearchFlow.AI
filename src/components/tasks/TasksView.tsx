@@ -309,7 +309,7 @@ export const TasksView: React.FC = () => {
                     <div className="flex items-center gap-2">
                       {task.decisionId && (
                         <button
-                          onClick={() => setActiveView('warroom')}
+                          onClick={() => setActiveView('war-room')}
                           className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1 transition-colors"
                           title={task.decisionTitle || 'Linked Strategic Decision'}
                         >

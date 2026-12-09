@@ -4,30 +4,47 @@ import { queryClient } from './lib/queryClient';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
-import { OverviewDashboard } from './components/overview/OverviewDashboard';
-import { WarRoomView } from './components/warroom/WarRoomView';
-import { ResearchListView } from './components/research/ResearchListView';
-import { EvidenceExplorerView } from './components/evidence/EvidenceExplorerView';
-import { IntelligenceView } from './components/intelligence/IntelligenceView';
-import { CampaignsView } from './components/campaigns/CampaignsView';
-import { TasksView } from './components/tasks/TasksView';
-import { EvaluationView } from './components/evaluation/EvaluationView';
-import { AuditView } from './components/audit/AuditView';
-import { SettingsView } from './components/settings/SettingsView';
-import { ArchitectureView } from './components/architecture/ArchitectureView';
-import { CompanyIntelligenceDashboard } from './components/company/CompanyIntelligenceDashboard';
-import { IntelligenceAdvantageCenterView } from './components/advantage/IntelligenceAdvantageCenterView';
-import { AdminControlCenterView } from './components/admin/AdminControlCenterView';
-import { NewResearchModal } from './components/research/NewResearchModal';
 import { AuthView, AuthMode } from './components/auth/AuthView';
 import { LandingPage } from './components/landing/LandingPage';
 import { PublicSubPage, PublicPageRoute } from './components/landing/PublicPages';
-import { OnboardingModal } from './components/auth/OnboardingModal';
-import { PricingModal } from './components/pricing/PricingModal';
 import { BrandSymbol } from './components/brand/BrandLogo';
+import { SkeletonBlock } from './components/ui/States';
 import { X, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 
 import { titleManager } from './lib/titleManager';
+
+const OverviewDashboard = lazy(() => import('./components/overview/OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
+
+const WarRoomView = lazy(() => import('./components/warroom/WarRoomView').then((m) => ({ default: m.WarRoomView })));
+const ResearchListView = lazy(() => import('./components/research/ResearchListView').then((m) => ({ default: m.ResearchListView })));
+const EvidenceExplorerView = lazy(() => import('./components/evidence/EvidenceExplorerView').then((m) => ({ default: m.EvidenceExplorerView })));
+const IntelligenceView = lazy(() => import('./components/intelligence/IntelligenceView').then((m) => ({ default: m.IntelligenceView })));
+const CampaignsView = lazy(() => import('./components/campaigns/CampaignsView').then((m) => ({ default: m.CampaignsView })));
+const TasksView = lazy(() => import('./components/tasks/TasksView').then((m) => ({ default: m.TasksView })));
+const EvaluationView = lazy(() => import('./components/evaluation/EvaluationView').then((m) => ({ default: m.EvaluationView })));
+const AuditView = lazy(() => import('./components/audit/AuditView').then((m) => ({ default: m.AuditView })));
+const SettingsView = lazy(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const ArchitectureView = lazy(() => import('./components/architecture/ArchitectureView').then((m) => ({ default: m.ArchitectureView })));
+const CompanyIntelligenceDashboard = lazy(() => import('./components/company/CompanyIntelligenceDashboard').then((m) => ({ default: m.CompanyIntelligenceDashboard })));
+const IntelligenceAdvantageCenterView = lazy(() => import('./components/advantage/IntelligenceAdvantageCenterView').then((m) => ({ default: m.IntelligenceAdvantageCenterView })));
+const AdminControlCenterView = lazy(() => import('./components/admin/AdminControlCenterView').then((m) => ({ default: m.AdminControlCenterView })));
+const NewResearchModal = lazy(() => import('./components/research/NewResearchModal').then((m) => ({ default: m.NewResearchModal })));
+const OnboardingModal = lazy(() => import('./components/auth/OnboardingModal').then((m) => ({ default: m.OnboardingModal })));
+const PricingModal = lazy(() => import('./components/pricing/PricingModal').then((m) => ({ default: m.PricingModal })));
+
+const RouteFallback: React.FC = () => (
+  <div className="space-y-5" aria-label="Loading module">
+    <div className="space-y-2 pb-5 border-b border-[#E2E8F0]">
+      <SkeletonBlock className="h-8 w-64" />
+      <SkeletonBlock className="h-4 w-96" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <SkeletonBlock className="h-36 w-full rounded-xl" />
+      <SkeletonBlock className="h-36 w-full rounded-xl" />
+      <SkeletonBlock className="h-36 w-full rounded-xl" />
+    </div>
+  </div>
+);
 
 const ToastContainer: React.FC = () => {
   const { toasts, removeToast } = useWorkspace();
@@ -216,10 +233,12 @@ const MainApp: React.FC = () => {
             window.scrollTo({ top: 0, behavior: 'instant' as any });
           }}
         />
-        <PricingModal
-          isOpen={isPricingModalOpen}
-          onClose={() => setIsPricingModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <PricingModal
+            isOpen={isPricingModalOpen}
+            onClose={() => setIsPricingModalOpen(false)}
+          />
+        </Suspense>
         <ToastContainer />
       </>
     );
@@ -232,29 +251,33 @@ const MainApp: React.FC = () => {
       <div className="flex-1 flex flex-col md:flex-row">
         <Sidebar />
         <main className="flex-1 p-4 md:p-6 lg:p-10 pb-24 md:pb-10 max-w-7xl w-full mx-auto overflow-x-hidden overflow-y-auto">
-          {activeView === 'overview' && <OverviewDashboard />}
-          {activeView === 'company' && <CompanyIntelligenceDashboard />}
-          {activeView === 'war-room' && <WarRoomView />}
-          {activeView === 'advantage' && <IntelligenceAdvantageCenterView />}
-          {activeView === 'research' && <ResearchListView />}
-          {activeView === 'evidence' && <EvidenceExplorerView />}
-          {activeView === 'intelligence' && <IntelligenceView />}
-          {activeView === 'campaigns' && <CampaignsView />}
-          {activeView === 'tasks' && <TasksView />}
-          {activeView === 'evaluation' && <EvaluationView />}
-          {activeView === 'audit' && <AuditView />}
-          {(activeView === 'settings' || activeView === 'pricing') && <SettingsView />}
-          {activeView === 'architecture' && <ArchitectureView />}
-          {activeView === 'admin' && <AdminControlCenterView />}
+          <Suspense fallback={<RouteFallback />}>
+            {activeView === 'overview' && <OverviewDashboard />}
+            {activeView === 'company' && <CompanyIntelligenceDashboard />}
+            {activeView === 'war-room' && <WarRoomView />}
+            {activeView === 'advantage' && <IntelligenceAdvantageCenterView />}
+            {activeView === 'research' && <ResearchListView />}
+            {activeView === 'evidence' && <EvidenceExplorerView />}
+            {activeView === 'intelligence' && <IntelligenceView />}
+            {activeView === 'campaigns' && <CampaignsView />}
+            {activeView === 'tasks' && <TasksView />}
+            {activeView === 'evaluation' && <EvaluationView />}
+            {activeView === 'audit' && <AuditView />}
+            {(activeView === 'settings' || activeView === 'pricing') && <SettingsView />}
+            {activeView === 'architecture' && <ArchitectureView />}
+            {activeView === 'admin' && <AdminControlCenterView />}
+          </Suspense>
         </main>
       </div>
 
-      <NewResearchModal />
-      <OnboardingModal />
-      <PricingModal
-        isOpen={isPricingModalOpen}
-        onClose={() => setIsPricingModalOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <NewResearchModal />
+        <OnboardingModal />
+        <PricingModal
+          isOpen={isPricingModalOpen}
+          onClose={() => setIsPricingModalOpen(false)}
+        />
+      </Suspense>
       <ToastContainer />
     </div>
   );
