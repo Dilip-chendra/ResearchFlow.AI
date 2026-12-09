@@ -3104,6 +3104,7 @@ var init_store = __esm({
           ...baseWs,
           id: sessWsId,
           name: `${baseWs.name} (Session Sandbox)`,
+          isDemo: true,
           createdAt: nowIso2,
           updatedAt: nowIso2
         };
@@ -17794,9 +17795,8 @@ import crypto7 from "crypto";
 // server/billing/entitlementEngine.ts
 init_store();
 
-// server/billing/planCatalog.ts
-var DEFAULT_PLANS = [
-  // FREE COMMUNITY TIER
+// shared/publicPlans.ts
+var DEFAULT_PUBLIC_PLANS = [
   {
     id: "free",
     name: "Free Community",
@@ -17827,7 +17827,6 @@ var DEFAULT_PLANS = [
       customIntegrations: false
     }
   },
-  // STARTER MANAGED
   {
     id: "starter_managed",
     name: "Starter (Managed AI)",
@@ -17835,7 +17834,6 @@ var DEFAULT_PLANS = [
     aiMode: "MANAGED",
     monthlyPriceINR: 999,
     yearlyPriceINR: 9990,
-    // Save 2 months
     description: "All-inclusive platform with zero API keys to configure. Ideal for solo founders and early PMs.",
     badge: "Zero Setup",
     features: [
@@ -17861,7 +17859,6 @@ var DEFAULT_PLANS = [
       customIntegrations: false
     }
   },
-  // STARTER BYOK
   {
     id: "starter_byok",
     name: "Starter (BYOK)",
@@ -17879,13 +17876,12 @@ var DEFAULT_PLANS = [
       "Cross-Source Conflict Detection",
       "Market War Room & Strategic Matrix",
       "Export PDF & Markdown Briefs",
-      "AES-256 Encrypted Key Vault"
+      "Encrypted Key Vault"
     ],
     quotas: {
       monthlyResearchRuns: 10,
       monthlyCompetitorCrawls: 25,
       monthlyAITokens: 0,
-      // Direct provider
       maxConcurrentJobs: 2,
       maxCompetitorUniverse: 10,
       warRoomAccess: true,
@@ -17895,7 +17891,6 @@ var DEFAULT_PLANS = [
       customIntegrations: false
     }
   },
-  // PRO MANAGED (POPULAR)
   {
     id: "pro_managed",
     name: "Pro (Managed AI)",
@@ -17930,7 +17925,6 @@ var DEFAULT_PLANS = [
       customIntegrations: false
     }
   },
-  // PRO BYOK
   {
     id: "pro_byok",
     name: "Pro (BYOK)",
@@ -17944,7 +17938,7 @@ var DEFAULT_PLANS = [
     features: [
       "50 Deep Market Research Runs / month",
       "100 Competitor Crawl Pages / month",
-      "Bring Your Own Key (OpenAI, Claude 3.7 Sonnet, Gemini 2.0 Pro)",
+      "Bring Your Own Key (OpenAI, Claude, Gemini, OpenRouter)",
       "Direct provider token billing (Zero markup)",
       "Unlimited Market War Room Simulations",
       "Competitor Move Monitor & Shift Tracking",
@@ -17965,7 +17959,6 @@ var DEFAULT_PLANS = [
       customIntegrations: false
     }
   },
-  // BUSINESS MANAGED
   {
     id: "business_managed",
     name: "Business (Managed AI)",
@@ -17973,7 +17966,7 @@ var DEFAULT_PLANS = [
     aiMode: "MANAGED",
     monthlyPriceINR: 7999,
     yearlyPriceINR: 79990,
-    badge: "Enterprise Grade",
+    badge: "High Throughput",
     description: "Scale market intelligence across multiple business units and high-frequency monitoring.",
     features: [
       "500 Deep Market Research Runs / month",
@@ -17982,8 +17975,7 @@ var DEFAULT_PLANS = [
       "Highest Priority AI Compute Allocation",
       "Advanced Custom Evaluation Benchmark Runs",
       "Deep Company Footprint Discovery Engine",
-      "Dedicated Slack/Teams Channel Support",
-      "Custom SLA & 99.9% Uptime Guarantee"
+      "Dedicated Team Support Channel"
     ],
     quotas: {
       monthlyResearchRuns: 500,
@@ -17998,7 +17990,6 @@ var DEFAULT_PLANS = [
       customIntegrations: true
     }
   },
-  // BUSINESS BYOK
   {
     id: "business_byok",
     name: "Business (BYOK)",
@@ -18011,12 +18002,10 @@ var DEFAULT_PLANS = [
     features: [
       "500 Deep Market Research Runs / month",
       "500 Competitor Crawl Pages / month",
-      "Unlimited AI Token Usage (Billed via your provider contracts)",
-      "All Providers Supported (OpenAI, Anthropic, Gemini, OpenRouter)",
-      "Dedicated Multi-Provider Gateway Failover",
+      "Direct provider token billing (Zero markup)",
+      "Multi-Provider Gateway Failover",
       "Full Digital Footprint Crawler Budget",
-      "Dedicated Strategy Review Sessions",
-      "Custom SLA & Support"
+      "Dedicated Strategy Review Sessions"
     ],
     quotas: {
       monthlyResearchRuns: 500,
@@ -18032,6 +18021,9 @@ var DEFAULT_PLANS = [
     }
   }
 ];
+
+// server/billing/planCatalog.ts
+var DEFAULT_PLANS = DEFAULT_PUBLIC_PLANS;
 function getPlanById(planId) {
   return DEFAULT_PLANS.find((p) => p.id === planId);
 }
