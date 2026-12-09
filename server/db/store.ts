@@ -90,6 +90,10 @@ export interface UserAccount {
   avatarValue?: string;
   passwordHash: string;
   salt: string;
+  emailVerified?: boolean;
+  emailVerificationToken?: string;
+  emailVerificationExpires?: number;
+  oauthSub?: string;
   createdAt: string;
   updatedAt?: string;
   resetToken?: string;
@@ -99,6 +103,7 @@ export interface UserAccount {
 export interface UserSession {
   token: string;
   userId: string;
+  demoWorkspaceId?: string;
   createdAt: string;
   expiresAt: string;
 }
@@ -218,6 +223,8 @@ const DEFAULT_BASELINE: BaselineMetric = {
 export class PersistentDatabaseStore {
   private dataFilePath: string;
   private saveDebounceTimer: NodeJS.Timeout | null = null;
+  private verifiedFounderUserId: string | null = null;
+  private ephemeralDemoSessions: Map<string, { workspaceId: string; expiresAt: number }> = new Map();
 
   private users: Map<string, User> = new Map();
   private userAccounts: Map<string, UserAccount> = new Map();
@@ -1098,7 +1105,9 @@ export class PersistentDatabaseStore {
     profileImageUrl?: string;
     avatarType?: 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
     avatarValue?: string;
-  }): { user: User; token: string } {
+    emailVerified?: boolean;
+    oauthSub?: string;
+  }): { user: User; token: string; verificationToken?: string } {
     const normalizedEmail = data.email.trim().toLowerCase();
 
     // Check existing accounts case-insensitively
@@ -1113,7 +1122,6 @@ export class PersistentDatabaseStore {
     }
 
     if (existingAccount && existingAccount.passwordHash) {
-      // If client provides the same password, seamlessly recover and return authenticated session
       if (data.password) {
         const candidateHash = this.hashPassword(data.password, existingAccount.salt);
         if (candidateHash === existingAccount.passwordHash) {
@@ -1128,11 +1136,14 @@ export class PersistentDatabaseStore {
               avatarValue: existingAccount.avatarValue || this.computeInitials(existingAccount.name),
               avatarUrl: existingAccount.avatarUrl || '',
               profileImageUrl: existingAccount.profileImageUrl || '',
+              emailVerified: Boolean(existingAccount.emailVerified),
+              oauthSub: existingAccount.oauthSub,
               createdAt: existingAccount.createdAt,
               updatedAt: existingAccount.updatedAt,
             };
             this.users.set(user.id, user);
           }
+          user = this.bindFounderRoleIfVerified(user, Boolean(user.emailVerified));
           const token = this.createSession(user.id);
           this.saveToDiskSync();
           return { user, token };
@@ -1160,8 +1171,12 @@ export class PersistentDatabaseStore {
       }
     }
 
-    const isVerifiedFounder = normalizedEmail === FOUNDER_EMAIL;
-    const user: User = {
+    const isEmailVerified = Boolean(data.emailVerified);
+    const verificationToken = isEmailVerified ? undefined : `vrf_${crypto.randomBytes(24).toString('hex')}`;
+    const verificationExpires = verificationToken ? Date.now() + 24 * 60 * 60 * 1000 : undefined;
+
+    // Never grant SUPER_ADMIN on unverified password signup; founder elevation requires verified email ownership
+    let user: User = {
       id: userId,
       email: data.email.trim(),
       name: data.name.trim(),
@@ -1170,10 +1185,12 @@ export class PersistentDatabaseStore {
       avatarType,
       avatarValue,
       avatarUrl: profileImageUrl || '',
-      role: isVerifiedFounder ? 'SUPER_ADMIN' : 'USER',
-      isFounder: isVerifiedFounder,
+      role: 'USER',
+      isFounder: false,
       status: 'ACTIVE',
-      authProvider: 'PASSWORD',
+      authProvider: data.oauthSub ? 'GOOGLE_OAUTH' : 'PASSWORD',
+      emailVerified: isEmailVerified,
+      oauthSub: data.oauthSub,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -1189,12 +1206,20 @@ export class PersistentDatabaseStore {
       avatarValue: user.avatarValue,
       passwordHash,
       salt,
+      emailVerified: isEmailVerified,
+      emailVerificationToken: verificationToken,
+      emailVerificationExpires: verificationExpires,
+      oauthSub: data.oauthSub,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
 
     this.users.set(userId, user);
     this.userAccounts.set(normalizedEmail, account);
+
+    if (isEmailVerified) {
+      user = this.bindFounderRoleIfVerified(user, true);
+    }
 
     const token = this.createSession(userId);
     this.saveToDiskSync();
@@ -1204,7 +1229,7 @@ export class PersistentDatabaseStore {
       this.persistEntity('users', user.id, null, user);
     }
 
-    return { user, token };
+    return { user, token, verificationToken };
   }
 
   getUserAccount(email: string): UserAccount | undefined {
@@ -1257,7 +1282,9 @@ export class PersistentDatabaseStore {
     profileImageUrl?: string;
     avatarType?: 'IMAGE' | 'EMOJI' | 'INITIALS' | 'DEFAULT';
     avatarValue?: string;
-  }): Promise<{ user: User; token: string }> {
+    emailVerified?: boolean;
+    oauthSub?: string;
+  }): Promise<{ user: User; token: string; verificationToken?: string }> {
     const normalizedEmail = data.email.trim().toLowerCase();
     // Ensure account from Neon is populated in memory before registering
     await this.getUserAccountAsync(normalizedEmail);
@@ -1418,12 +1445,42 @@ export class PersistentDatabaseStore {
   }
 
   /**
-   * Binds immutable founder SUPER_ADMIN role only after verified authentication of dilip.madagari@gmail.com.
+   * Binds immutable founder SUPER_ADMIN role strictly after verified email ownership
+   * of dilip.madagari@gmail.com and locks privilege to that immutable user ID.
    */
-  public bindFounderRoleIfVerified(user: User, verifiedAuth = false): User {
-    if (!verifiedAuth || !user?.email) return user;
+  public bindFounderRoleIfVerified(user: User, trustedEmailOwnership = false): User {
+    if (!trustedEmailOwnership || !user?.email) return user;
     if (user.email.trim().toLowerCase() !== FOUNDER_EMAIL) return user;
+    if (!user.emailVerified) return user;
     if (user.id === DEMO_USER_ID || user.id === 'usr_default_founder') return user;
+
+    // Discover previously bound founder userId across existing records if not yet cached in memory
+    if (!this.verifiedFounderUserId) {
+      for (const existing of this.users.values()) {
+        if (
+          existing.email?.trim().toLowerCase() === FOUNDER_EMAIL &&
+          existing.emailVerified &&
+          existing.isFounder &&
+          existing.role === 'SUPER_ADMIN'
+        ) {
+          this.verifiedFounderUserId = existing.id;
+          break;
+        }
+      }
+    }
+
+    // Never allow a second un-bound account ID to usurp verified founder privilege
+    if (this.verifiedFounderUserId && this.verifiedFounderUserId !== user.id) {
+      this.recordSecurityEvent({
+        type: 'AUTHZ_DENIED',
+        actorUserId: user.id,
+        actorEmailMasked: this.maskEmail(user.email),
+        summary: `Blocked secondary user ID ${user.id} from inheriting founder privilege bound to ${this.verifiedFounderUserId}`,
+      });
+      return user;
+    }
+
+    this.verifiedFounderUserId = user.id;
 
     if (user.role !== 'SUPER_ADMIN' || !user.isFounder) {
       user.role = 'SUPER_ADMIN';
@@ -1436,7 +1493,7 @@ export class PersistentDatabaseStore {
         actorUserId: user.id,
         actorEmailMasked: this.maskEmail(user.email),
         targetUserId: user.id,
-        summary: `Bound immutable founder SUPER_ADMIN role to verified user ID ${user.id}`,
+        summary: `Bound immutable founder SUPER_ADMIN role to verified email owner user ID ${user.id}`,
       });
       if (neonAdapter.isAvailable()) {
         this.trackNeonWrite(neonAdapter.saveUser(user), 'bindFounderUser');
@@ -1444,6 +1501,78 @@ export class PersistentDatabaseStore {
       this.scheduleSave();
     }
     return user;
+  }
+
+  public issueEmailVerificationToken(email: string): string | null {
+    const normalizedEmail = email.trim().toLowerCase();
+    const account = this.getUserAccount(normalizedEmail);
+    if (!account) return null;
+    const token = `vrf_${crypto.randomBytes(24).toString('hex')}`;
+    account.emailVerificationToken = token;
+    account.emailVerificationExpires = Date.now() + 24 * 60 * 60 * 1000;
+    account.updatedAt = new Date().toISOString();
+    this.userAccounts.set(normalizedEmail, account);
+    this.saveToDiskSync();
+    const user = this.getUser(account.id);
+    if (user && neonAdapter.isAvailable()) {
+      this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), 'issueEmailVerificationToken');
+    }
+    return token;
+  }
+
+  public verifyEmailByToken(token: string): { user: User; account: UserAccount } | null {
+    const clean = (token || '').trim();
+    if (!clean) return null;
+
+    let matchedAccount: UserAccount | undefined;
+    for (const acc of this.userAccounts.values()) {
+      if (acc.emailVerificationToken && acc.emailVerificationToken === clean) {
+        matchedAccount = acc;
+        break;
+      }
+    }
+    if (!matchedAccount) return null;
+    if (matchedAccount.emailVerificationExpires && Date.now() > matchedAccount.emailVerificationExpires) {
+      return null;
+    }
+
+    matchedAccount.emailVerified = true;
+    matchedAccount.emailVerificationToken = undefined;
+    matchedAccount.emailVerificationExpires = undefined;
+    matchedAccount.updatedAt = new Date().toISOString();
+    this.userAccounts.set(matchedAccount.email.trim().toLowerCase(), matchedAccount);
+
+    let user = this.getUser(matchedAccount.id);
+    if (!user) {
+      user = {
+        id: matchedAccount.id,
+        email: matchedAccount.email,
+        name: matchedAccount.name,
+        displayName: matchedAccount.displayName || matchedAccount.name,
+        avatarType: matchedAccount.avatarType || 'INITIALS',
+        avatarValue: matchedAccount.avatarValue || this.computeInitials(matchedAccount.name),
+        avatarUrl: matchedAccount.avatarUrl || '',
+        profileImageUrl: matchedAccount.profileImageUrl || '',
+        role: 'USER',
+        isFounder: false,
+        status: 'ACTIVE',
+        authProvider: 'PASSWORD',
+        emailVerified: true,
+        createdAt: matchedAccount.createdAt,
+        updatedAt: matchedAccount.updatedAt,
+      };
+    } else {
+      user.emailVerified = true;
+      user.updatedAt = new Date().toISOString();
+    }
+    this.users.set(user.id, user);
+    user = this.bindFounderRoleIfVerified(user, true);
+
+    this.saveToDiskSync();
+    if (neonAdapter.isAvailable()) {
+      this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, matchedAccount), 'verifyEmailByToken');
+    }
+    return { user, account: matchedAccount };
   }
 
   authenticateUser(email: string, password?: string): { user: User; token: string } | null {
@@ -1490,7 +1619,10 @@ export class PersistentDatabaseStore {
     if (user.status === 'SUSPENDED') {
       return null;
     }
-    user = this.bindFounderRoleIfVerified(user, true);
+    if (account.emailVerified && !user.emailVerified) {
+      user.emailVerified = true;
+    }
+    user = this.bindFounderRoleIfVerified(user, Boolean(user.emailVerified));
 
     const token = this.createSession(user.id);
     this.saveToDiskSync();
@@ -1565,7 +1697,10 @@ export class PersistentDatabaseStore {
     if (user.status === 'SUSPENDED') {
       return null;
     }
-    user = this.bindFounderRoleIfVerified(user, true);
+    if (account.emailVerified && !user.emailVerified) {
+      user.emailVerified = true;
+    }
+    user = this.bindFounderRoleIfVerified(user, Boolean(user.emailVerified));
 
     const token = this.createSession(user.id);
     this.saveToDiskSync();
@@ -1573,12 +1708,13 @@ export class PersistentDatabaseStore {
   }
 
   /**
-   * Issues a session ONLY after external cryptographic identity verification (e.g. verified Google OAuth id_token).
+   * Issues a session ONLY after external cryptographic identity verification (verified Google OAuth ID token).
    */
   issueSessionForVerifiedOAuth(params: {
     email: string;
     name?: string;
     avatarUrl?: string;
+    oauthSub?: string;
   }): { user: User; token: string; isNewUser: boolean } {
     const normalizedEmail = params.email.trim().toLowerCase();
     let user = this.getUserByEmail(normalizedEmail);
@@ -1592,19 +1728,127 @@ export class PersistentDatabaseStore {
         password: randomPassword,
         name: params.name?.trim() || normalizedEmail.split('@')[0],
         avatarUrl: params.avatarUrl,
+        emailVerified: true,
+        oauthSub: params.oauthSub,
       });
-      user = reg.user;
-      user.authProvider = 'GOOGLE_OAUTH';
-      user = this.bindFounderRoleIfVerified(user, true);
-      return { user, token: reg.token, isNewUser };
+      return { user: reg.user, token: reg.token, isNewUser };
     }
 
     if (user.status === 'SUSPENDED') {
       throw new Error('Account is suspended. Contact administrator.');
     }
+    if (user.oauthSub && params.oauthSub && user.oauthSub !== params.oauthSub) {
+      this.recordSecurityEvent({
+        type: 'AUTHZ_DENIED',
+        actorUserId: user.id,
+        actorEmailMasked: this.maskEmail(user.email),
+        summary: `Rejected Google OAuth subject mismatch for user ${user.id}`,
+      });
+      throw new Error('Google account subject mismatch.');
+    }
+    user.emailVerified = true;
+    user.authProvider = 'GOOGLE_OAUTH';
+    if (params.oauthSub && !user.oauthSub) {
+      user.oauthSub = params.oauthSub;
+    }
+    const account = this.getUserAccount(normalizedEmail);
+    if (account) {
+      account.emailVerified = true;
+      if (params.oauthSub && !account.oauthSub) account.oauthSub = params.oauthSub;
+      this.userAccounts.set(normalizedEmail, account);
+      if (neonAdapter.isAvailable()) {
+        this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), 'oauthVerifyPersist');
+      }
+    }
     user = this.bindFounderRoleIfVerified(user, true);
     const token = this.createSession(user.id);
     return { user, token, isNewUser };
+  }
+
+  public evictExpiredDemoWorkspaces(): void {
+    const now = Date.now();
+    for (const [tok, entry] of this.ephemeralDemoSessions.entries()) {
+      if (entry.expiresAt <= now) {
+        this.ephemeralDemoSessions.delete(tok);
+        this.workspaces.delete(entry.workspaceId);
+      }
+    }
+  }
+
+  public createEphemeralDemoSession(): { user: User; token: string; workspace: Workspace } {
+    this.evictExpiredDemoWorkspaces();
+    const demoUser = this.getUser(DEMO_USER_ID) || DEFAULT_USER;
+    const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
+    const suffix = crypto.randomBytes(6).toString('hex');
+    const sessWsId = `ws_demo_sess_${suffix}`;
+    const nowIso = new Date().toISOString();
+
+    const sessWorkspace: Workspace = {
+      ...baseWs,
+      id: sessWsId,
+      name: `${baseWs.name} (Session Sandbox)`,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.workspaces.set(sessWsId, sessWorkspace);
+
+    // Clone immutable showcase records into this isolated visitor sandbox
+    for (const j of this.researchJobs.values()) {
+      if (j.workspaceId === DEMO_WORKSPACE_ID) {
+        const cloneId = `${j.id}_${suffix}`;
+        this.researchJobs.set(cloneId, { ...j, id: cloneId, workspaceId: sessWsId });
+      }
+    }
+    for (const t of this.tasks.values()) {
+      if (t.workspaceId === DEMO_WORKSPACE_ID) {
+        const cloneId = `${t.id}_${suffix}`;
+        this.tasks.set(cloneId, { ...t, id: cloneId, workspaceId: sessWsId });
+      }
+    }
+
+    const secret = process.env.JWT_SECRET || 'researchflow_development_secret_key_2026';
+    const expiresAtMs = Date.now() + 2 * 60 * 60 * 1000; // 2 hours ephemeral demo TTL
+    const payloadBase64 = Buffer.from(JSON.stringify({
+      uid: demoUser.id,
+      email: demoUser.email,
+      name: demoUser.name,
+      demoWsId: sessWsId,
+      isDemoSession: true,
+      iat: Date.now(),
+      exp: expiresAtMs,
+    })).toString('base64url');
+    const signature = crypto.createHmac('sha256', secret).update(payloadBase64).digest('base64url');
+    const token = `tok_${payloadBase64}.${signature}`;
+
+    this.sessions.set(token, {
+      token,
+      userId: demoUser.id,
+      demoWorkspaceId: sessWsId,
+      createdAt: nowIso,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+    });
+    this.ephemeralDemoSessions.set(token, { workspaceId: sessWsId, expiresAt: expiresAtMs });
+    return { user: demoUser, token, workspace: sessWorkspace };
+  }
+
+  public getDemoSessionWorkspaceId(token?: string | null): string | null {
+    if (!token) return null;
+    this.evictExpiredDemoWorkspaces();
+    const sess = this.sessions.get(token);
+    if (sess?.demoWorkspaceId) return sess.demoWorkspaceId;
+    const ephem = this.ephemeralDemoSessions.get(token);
+    if (ephem) return ephem.workspaceId;
+    if (token.startsWith('tok_') && token.includes('.')) {
+      try {
+        const payloadBase64 = token.substring(4).split('.')[0];
+        const raw = Buffer.from(payloadBase64, 'base64url').toString('utf-8');
+        const payload = JSON.parse(raw);
+        if (payload?.isDemoSession && typeof payload?.demoWsId === 'string') {
+          return payload.demoWsId;
+        }
+      } catch {}
+    }
+    return null;
   }
 
   createSession(userId: string): string {
@@ -1712,13 +1956,25 @@ export class PersistentDatabaseStore {
         if (user.status === 'SUSPENDED') {
           return null;
         }
-        if (user.email?.toLowerCase() === FOUNDER_EMAIL && this.userAccounts.has(FOUNDER_EMAIL)) {
+        if (user.email?.toLowerCase() === FOUNDER_EMAIL && user.emailVerified && this.userAccounts.has(FOUNDER_EMAIL)) {
           user = this.bindFounderRoleIfVerified(user, true);
+        }
+
+        // Recreate ephemeral demo workspace smoothly across stateless serverless cold starts
+        if (payload.isDemoSession && payload.demoWsId && !this.workspaces.has(payload.demoWsId)) {
+          const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
+          this.workspaces.set(payload.demoWsId, {
+            ...baseWs,
+            id: payload.demoWsId,
+            name: `${baseWs.name} (Session Sandbox)`,
+          });
+          this.ephemeralDemoSessions.set(token, { workspaceId: payload.demoWsId, expiresAt: payload.exp });
         }
 
         this.sessions.set(token, {
           token,
           userId: user.id,
+          demoWorkspaceId: payload.demoWsId,
           createdAt: new Date(payload.iat || Date.now()).toISOString(),
           expiresAt: new Date(payload.exp).toISOString(),
         });
@@ -1735,9 +1991,17 @@ export class PersistentDatabaseStore {
 
   invalidateSession(token: string): boolean {
     if (!token) return false;
+    const ephem = this.ephemeralDemoSessions.get(token);
+    if (ephem) {
+      this.workspaces.delete(ephem.workspaceId);
+      this.ephemeralDemoSessions.delete(token);
+    }
     this.sessions.delete(token);
     this.revokedTokens.add(token);
     this.saveToDiskSync();
+    if (neonAdapter.isAvailable()) {
+      this.trackNeonWrite(neonAdapter.revokeSession(token), 'revokeSession');
+    }
     logger.info('[AUTH] Session invalidated on logout');
     return true;
   }

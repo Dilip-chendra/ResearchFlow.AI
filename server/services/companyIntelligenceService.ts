@@ -27,47 +27,72 @@ export class CompanyIntelligenceService {
     this.crawler = new DeepCompanyCrawler();
   }
 
+  private isRealUserValue(val?: string): boolean {
+    if (!val) return false;
+    const clean = val.trim();
+    if (!clean) return false;
+    const lower = clean.toLowerCase();
+    if (
+      lower.startsWith('autonomous market intelligence and campaign workspace for ') ||
+      lower === 'technology & digital services' ||
+      lower === 'founders, marketers, and decision makers' ||
+      clean.endsWith("'s Product") ||
+      clean.endsWith("'s Company")
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   /**
    * Calculates profile completeness score (0-100) strictly from actual user-supplied fields
-   * and returns the exact list of missing fields (zero fabricated defaults).
+   * and returns field-level weights and missing fields (zero fabricated defaults).
    */
   public calculateCompletenessDetails(profile: Partial<CompanyProfile>): {
     score: number;
+    initialized: boolean;
     missingFields: string[];
+    breakdown: Array<{
+      field: string;
+      label: string;
+      weight: number;
+      populated: boolean;
+      source: 'USER_SUPPLIED' | 'EMPTY';
+    }>;
   } {
+    const specs: Array<{ field: string; label: string; weight: number; check: () => boolean }> = [
+      { field: 'companyName', label: 'Company Name', weight: 10, check: () => this.isRealUserValue(profile.companyName) && (profile.companyName?.trim().length || 0) > 1 },
+      { field: 'website', label: 'Official Website URL', weight: 15, check: () => this.isRealUserValue(profile.website) && (profile.website?.trim().length || 0) > 3 },
+      { field: 'description', label: 'Company Description', weight: 15, check: () => this.isRealUserValue(profile.description) && (profile.description?.trim().length || 0) > 20 },
+      { field: 'industry', label: 'Industry Category', weight: 10, check: () => this.isRealUserValue(profile.industry) && (profile.industry?.trim().length || 0) > 2 },
+      { field: 'businessModel', label: 'Business Model (B2B/B2C/SaaS)', weight: 10, check: () => Boolean(profile.businessModel) },
+      { field: 'stage', label: 'Company Stage', weight: 10, check: () => Boolean(profile.stage) },
+      { field: 'marketsServed', label: 'Target Markets', weight: 10, check: () => Array.isArray(profile.marketsServed) && profile.marketsServed.some(m => this.isRealUserValue(m)) },
+      { field: 'primaryObjective', label: 'Primary Strategic Objective', weight: 10, check: () => this.isRealUserValue(profile.primaryObjective) && (profile.primaryObjective?.trim().length || 0) > 10 },
+      { field: 'customerSegments', label: 'Target Customer Segments', weight: 10, check: () => Array.isArray(profile.customerSegments) && profile.customerSegments.some(s => this.isRealUserValue(s)) },
+    ];
+
     let score = 0;
     const missingFields: string[] = [];
+    const breakdown = specs.map((spec) => {
+      const populated = spec.check();
+      if (populated) score += spec.weight;
+      else missingFields.push(spec.label);
+      return {
+        field: spec.field,
+        label: spec.label,
+        weight: spec.weight,
+        populated,
+        source: (populated ? 'USER_SUPPLIED' : 'EMPTY') as 'USER_SUPPLIED' | 'EMPTY',
+      };
+    });
 
-    if (profile.companyName && profile.companyName.trim().length > 1) score += 10;
-    else missingFields.push('Company Name');
-
-    if (profile.website && profile.website.trim().length > 3) score += 15;
-    else missingFields.push('Official Website URL');
-
-    if (profile.description && profile.description.trim().length > 20) score += 15;
-    else missingFields.push('Company Description');
-
-    if (profile.industry && profile.industry.trim().length > 2) score += 10;
-    else missingFields.push('Industry Category');
-
-    if (profile.businessModel) score += 10;
-    else missingFields.push('Business Model (B2B/B2C/SaaS)');
-
-    if (profile.stage) score += 10;
-    else missingFields.push('Company Stage');
-
-    if (profile.marketsServed && profile.marketsServed.length > 0) score += 10;
-    else missingFields.push('Target Markets');
-
-    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 10;
-    else missingFields.push('Primary Strategic Objective');
-
-    if (profile.customerSegments && profile.customerSegments.length > 0) score += 10;
-    else missingFields.push('Target Customer Segments');
-
+    const clamped = Math.min(100, Math.max(0, score));
     return {
-      score: Math.min(100, Math.max(0, score)),
+      score: clamped,
+      initialized: clamped > 0,
       missingFields,
+      breakdown,
     };
   }
 
@@ -76,17 +101,72 @@ export class CompanyIntelligenceService {
   }
 
   /**
-   * Computes empirical verification coverage (0-100) separately from profile completeness.
+   * Computes empirical Evidence Coverage, Verification Coverage, Source Connectivity, and Research Freshness
+   * completely separate from user-entered Profile Completeness and content SHA-256 checksums.
    */
-  public calculateVerificationCoverage(workspaceId: string): number {
+  public computeEmpiricalMetrics(workspaceId: string): {
+    evidenceCoverage: number;
+    verificationCoverage: number;
+    sourceConnectivity: number;
+    researchFreshness: { status: 'FRESH' | 'AGING' | 'STALE' | 'NONE'; lastRetrievedAt?: string };
+  } {
     const props = db.getDigitalProperties(workspaceId);
+    const connectedCount = props.filter(p => p.status === 'CONNECTED').length;
+    const sourceConnectivity = props.length > 0 ? Math.round((connectedCount / props.length) * 100) : 0;
+
+    const jobs = db.listResearchJobs(workspaceId);
+    const evidenceList = jobs.flatMap(j => db.listEvidence(j.id));
+    const allSources = jobs.flatMap(j => db.listSources(j.id));
+
+    const supportedCount = evidenceList.filter(e => Boolean(e.supportingText && e.sourceUrl)).length;
+    const evidenceCoverage = evidenceList.length > 0 ? Math.round((supportedCount / evidenceList.length) * 100) : 0;
+
     const bi = db.getBusinessIntelligenceProfile(workspaceId);
-    const verifiedFacts =
-      (bi?.whatWeKnow?.filter(f => Boolean(f.sourceUrl) || f.isUserVerified).length || 0) +
-      (bi?.whatIndependentSourcesConfirm?.length || 0);
-    const activeSources = props.filter(p => p.status === 'CONNECTED').length;
-    if (verifiedFacts === 0 && activeSources === 0) return 0;
-    return Math.min(100, Math.round(activeSources * 15 + verifiedFacts * 10));
+    const biVerifiedCount =
+      (bi?.whatIndependentSourcesConfirm?.length || 0) +
+      (bi?.whatWeKnow?.filter(f => f.isUserVerified).length || 0);
+    const confirmedEvidenceCount = evidenceList.filter(
+      e => e.isVerified || e.verificationStatus === 'CORROBORATED' || e.verificationStatus === 'USER_CONFIRMED'
+    ).length;
+
+    const totalClaims = evidenceList.length + (bi?.whatWeKnow?.length || 0);
+    const verificationCoverage =
+      totalClaims > 0
+        ? Math.min(100, Math.round(((confirmedEvidenceCount + biVerifiedCount) / totalClaims) * 100))
+        : 0;
+
+    const timestamps = [
+      ...allSources.map(s => s.retrievedAt).filter(Boolean),
+      ...db.getDeepCrawlJobs(workspaceId).map(c => c.completedAt || c.startedAt).filter(Boolean),
+    ]
+      .map(t => new Date(t as string).getTime())
+      .filter(ms => !Number.isNaN(ms));
+
+    if (timestamps.length === 0) {
+      return {
+        evidenceCoverage,
+        verificationCoverage,
+        sourceConnectivity,
+        researchFreshness: { status: 'NONE' },
+      };
+    }
+
+    const latestMs = Math.max(...timestamps);
+    const ageDays = (Date.now() - latestMs) / (1000 * 60 * 60 * 24);
+    const status = ageDays <= 7 ? 'FRESH' : ageDays <= 30 ? 'AGING' : 'STALE';
+    return {
+      evidenceCoverage,
+      verificationCoverage,
+      sourceConnectivity,
+      researchFreshness: {
+        status,
+        lastRetrievedAt: new Date(latestMs).toISOString(),
+      },
+    };
+  }
+
+  public calculateVerificationCoverage(workspaceId: string): number {
+    return this.computeEmpiricalMetrics(workspaceId).verificationCoverage;
   }
 
   /**
@@ -94,11 +174,17 @@ export class CompanyIntelligenceService {
    */
   public async getOrInitProfile(workspaceId: string): Promise<CompanyProfile> {
     const existing = db.getCompanyProfile(workspaceId);
+    const emp = this.computeEmpiricalMetrics(workspaceId);
     if (existing) {
       const details = this.calculateCompletenessDetails(existing);
+      existing.profileInitialized = details.initialized;
       existing.profileCompleteness = details.score;
+      existing.completenessBreakdown = details.breakdown;
       existing.missingFields = details.missingFields;
-      existing.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
+      existing.evidenceCoverage = emp.evidenceCoverage;
+      existing.verificationCoverage = emp.verificationCoverage;
+      existing.sourceConnectivity = emp.sourceConnectivity;
+      existing.researchFreshness = emp.researchFreshness;
       return existing;
     }
 
@@ -107,23 +193,29 @@ export class CompanyIntelligenceService {
     const initial: CompanyProfile = {
       id: `cp_${workspaceId}`,
       workspaceId,
-      companyName: ws?.businessName?.trim() || '',
+      companyName: this.isRealUserValue(ws?.businessName) ? ws!.businessName!.trim() : '',
       website: '',
-      description: ws?.description?.trim() || '',
-      industry: ws?.industry?.trim() || '',
+      description: this.isRealUserValue(ws?.description) ? ws!.description!.trim() : '',
+      industry: this.isRealUserValue(ws?.industry) ? ws!.industry!.trim() : '',
       businessModel: undefined,
       stage: undefined,
       marketsServed: [],
       primaryObjective: '',
-      customerSegments: ws?.targetAudience?.trim() ? [ws.targetAudience.trim()] : [],
+      customerSegments: this.isRealUserValue(ws?.targetAudience) ? [ws!.targetAudience!.trim()] : [],
+      profileInitialized: false,
       profileCompleteness: 0,
-      verificationCoverage: 0,
+      evidenceCoverage: emp.evidenceCoverage,
+      verificationCoverage: emp.verificationCoverage,
+      sourceConnectivity: emp.sourceConnectivity,
+      researchFreshness: emp.researchFreshness,
       missingFields: [],
       createdAt: now,
       updatedAt: now,
     };
     const details = this.calculateCompletenessDetails(initial);
+    initial.profileInitialized = details.initialized;
     initial.profileCompleteness = details.score;
+    initial.completenessBreakdown = details.breakdown;
     initial.missingFields = details.missingFields;
     return db.saveCompanyProfile(initial);
   }
@@ -143,9 +235,15 @@ export class CompanyIntelligenceService {
       updatedAt: new Date().toISOString(),
     };
     const details = this.calculateCompletenessDetails(updated);
+    const emp = this.computeEmpiricalMetrics(workspaceId);
+    updated.profileInitialized = details.initialized;
     updated.profileCompleteness = details.score;
+    updated.completenessBreakdown = details.breakdown;
     updated.missingFields = details.missingFields;
-    updated.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
+    updated.evidenceCoverage = emp.evidenceCoverage;
+    updated.verificationCoverage = emp.verificationCoverage;
+    updated.sourceConnectivity = emp.sourceConnectivity;
+    updated.researchFreshness = emp.researchFreshness;
     db.saveCompanyProfile(updated);
 
     // Sync with Workspace model if businessName or description changed

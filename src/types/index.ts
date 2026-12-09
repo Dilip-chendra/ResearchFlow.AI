@@ -1,5 +1,14 @@
 export type EvidenceType = 'FACT' | 'INFERENCE' | 'RECOMMENDATION' | 'WARNING' | 'STATISTIC' | 'PRICING';
 export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW';
+export type EvidenceVerificationStatus =
+  | 'CONTENT_INTEGRITY_CHECKED'
+  | 'SOURCE_RETRIEVED'
+  | 'SOURCE_SUPPORTED'
+  | 'CORROBORATED'
+  | 'USER_CONFIRMED'
+  | 'CONFLICTING'
+  | 'AI_INTERPRETATION'
+  | 'UNVERIFIED_INFERENCE';
 export type ConflictSeverity = 'HIGH' | 'MEDIUM' | 'LOW';
 export type ConflictStatus = 'UNRESOLVED' | 'HUMAN_VERIFIED' | 'DISMISSED';
 
@@ -115,6 +124,8 @@ export interface User {
   isFounder?: boolean;
   status?: AccountStatus;
   authProvider?: 'PASSWORD' | 'GOOGLE_OAUTH';
+  emailVerified?: boolean;
+  oauthSub?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -199,6 +210,9 @@ export interface Evidence {
   version?: number;
   history?: EvidenceVersionEntry[];
   isVerified?: boolean;
+  verificationStatus?: EvidenceVerificationStatus;
+  verificationRationale?: string;
+  contentIntegritySha256?: string;
   claimType?: 'VERBATIM_FACT' | 'INFERRED_SYNTHESIS' | 'PRICING_QUOTE' | 'ANNOUNCEMENT';
   reviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'FLAGGED';
   reviewNotes?: string;
@@ -1509,8 +1523,22 @@ export interface CompanyProfile {
   primaryObjective: string;
   customerSegments: string[];
   lastAnalyzedAt?: string;
+  profileInitialized?: boolean;
   profileCompleteness: number; // 0-100 computed strictly from user-supplied fields
-  verificationCoverage?: number; // 0-100 computed strictly from external/verified facts
+  completenessBreakdown?: Array<{
+    field: string;
+    label: string;
+    weight: number;
+    populated: boolean;
+    source: 'USER_SUPPLIED' | 'EMPTY';
+  }>;
+  evidenceCoverage?: number; // 0-100 % of claims tied to retrieved source snippets
+  verificationCoverage?: number; // 0-100 % of claims corroborated across sources or user-confirmed
+  sourceConnectivity?: number; // 0-100 % of connected digital properties reachable & audited
+  researchFreshness?: {
+    status: 'FRESH' | 'AGING' | 'STALE' | 'NONE';
+    lastRetrievedAt?: string;
+  };
   missingFields?: string[];
   createdAt: string;
   updatedAt: string;

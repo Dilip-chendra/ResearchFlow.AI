@@ -204,6 +204,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email }),
     }),
+  sendVerificationEmail: (email?: string) =>
+    request<{ success: boolean; message: string; verificationToken?: string }>('/api/auth/send-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  verifyEmail: (token: string) =>
+    request<{ success: boolean; message: string; user: any; token: string; workspaces: Workspace[]; activeWorkspaceId: string }>('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
   resetPassword: (token: string, newPassword: string) =>
     request<{ success: boolean; message: string; user?: any; token?: string; workspaces?: Workspace[]; activeWorkspaceId?: string }>('/api/auth/reset-password', {
       method: 'POST',

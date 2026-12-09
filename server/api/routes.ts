@@ -1,7 +1,9 @@
 import crypto from 'crypto';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Router, Request, Response } from 'express';
 import { db, DEMO_WORKSPACE_ID, FOUNDER_EMAIL } from '../db/store';
 import { researchService } from '../services/researchService';
+import { validateSafeUrl } from '../crawler/ssrfGuard';
 import { conflictService } from '../services/conflictService';
 import { evaluationService } from '../services/evaluationService';
 import { demoService } from '../services/demoService';
@@ -43,8 +45,46 @@ import { extractAndParseJson } from '../utils/jsonParser';
 
 export const apiRouter = Router();
 
-// Ensure Neon hydration/incremental sync + FAIL-CLOSED authentication & tenant isolation middleware
+const GOOGLE_JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const existing = rateLimitBuckets.get(key);
+  if (!existing || now > existing.resetAt) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  existing.count += 1;
+  if (existing.count > maxRequests) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function getRequestToken(req: Request): string {
+  const authHeader = req.headers['authorization'] || '';
+  return authHeader.startsWith('Bearer ')
+    ? authHeader.substring(7).trim()
+    : ((req.headers['x-session-token'] as string) || '').trim();
+}
+
+function sendHttpError(res: Response, status: number, error: string, code?: string) {
+  return res.status(status).json({ error, ...(code ? { code } : {}) });
+}
+
+// Security headers + rate limiting + Neon sync + FAIL-CLOSED authentication & tenant isolation middleware
 apiRouter.use(async (req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('X-XSS-Protection', '0');
+
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
   try {
     await db.ensureHydrated();
     if (req.method !== 'OPTIONS') {
@@ -56,6 +96,26 @@ apiRouter.use(async (req, res, next) => {
 
   if (req.method !== 'OPTIONS') {
     const reqPath = (req.path || '').toLowerCase();
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+
+    // Sliding-window rate limits on auth & expensive operations
+    if (reqPath.startsWith('/auth/') && reqPath !== '/auth/me' && reqPath !== '/auth/profile') {
+      const rl = checkRateLimit(`auth:${clientIp}:${reqPath}`, 40, 60_000);
+      if (!rl.allowed) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'Too many authentication attempts. Please wait briefly.', retryAfterSec: rl.retryAfterSec });
+      }
+    } else if (
+      req.method === 'POST' &&
+      (reqPath === '/research/jobs' || reqPath === '/company/crawl' || reqPath === '/ai/openrouter/collaborate')
+    ) {
+      const rl = checkRateLimit(`heavy:${clientIp}:${reqPath}`, 20, 60_000);
+      if (!rl.allowed) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return res.status(429).json({ error: 'Rate limit exceeded for heavy intelligence operation.', retryAfterSec: rl.retryAfterSec });
+      }
+    }
+
     const isPublicRoute =
       reqPath === '/health' ||
       reqPath === '/auth/login' ||
@@ -63,6 +123,7 @@ apiRouter.use(async (req, res, next) => {
       reqPath === '/auth/register' ||
       reqPath === '/auth/forgot-password' ||
       reqPath === '/auth/reset-password' ||
+      reqPath === '/auth/verify-email' ||
       reqPath === '/auth/logout' ||
       reqPath === '/auth/google' ||
       reqPath === '/auth/demo' ||
@@ -83,10 +144,35 @@ apiRouter.use(async (req, res, next) => {
             summary: `Blocked unauthenticated request targeting workspace ${attemptedWs}`,
           });
         }
-        return res.status(401).json({ error: 'Authentication required. Please log in or enter Demo Mode.' });
+        return sendHttpError(res, 401, 'Authentication required. Please log in or enter Demo Mode.', 'UNAUTHENTICATED');
       }
       if (user && user.status === 'SUSPENDED') {
-        return res.status(403).json({ error: 'Account suspended. Contact administrator.' });
+        return sendHttpError(res, 403, 'Account suspended. Contact administrator.', 'ACCOUNT_SUSPENDED');
+      }
+
+      // Enforce upfront strict workspace boundary whenever x-workspace-id is provided (prevents 500 catch blocks leaking)
+      const requestedWsId = ((req.headers['x-workspace-id'] as string) || '').trim();
+      if (requestedWsId) {
+        try {
+          const authorizedWsId = getWorkspaceId(req, res);
+          // Enforce immutable read-only shared reference ws_demo_sandbox: anonymous visitors may not mutate shared demo data
+          if (authorizedWsId === DEMO_WORKSPACE_ID && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+            return sendHttpError(
+              res,
+              403,
+              'Reference demo workspace is read-only. Start an interactive Demo Session via /api/auth/demo or sign up for your private workspace.',
+              'DEMO_READ_ONLY'
+            );
+          }
+        } catch (authErr: any) {
+          if (authErr?.message === 'UNAUTHENTICATED') {
+            return sendHttpError(res, 401, 'Authentication required. Please sign in.', 'UNAUTHENTICATED');
+          }
+          if (authErr?.message === 'UNAUTHORIZED_WORKSPACE' || authErr?.message === 'ACCOUNT_SUSPENDED') {
+            return sendHttpError(res, 403, 'Access denied: You are not authorized for this workspace.', 'UNAUTHORIZED_WORKSPACE');
+          }
+          return sendHttpError(res, 403, authErr?.message || 'Workspace authorization failed.', 'UNAUTHORIZED_WORKSPACE');
+        }
       }
     }
   }
@@ -109,10 +195,7 @@ apiRouter.use(async (req, res, next) => {
 
 // Helper to extract ONLY cryptographically verified authenticated user from Request (never trusts x-user-id headers!)
 export function getAuthUser(req: Request): User | null {
-  const authHeader = req.headers['authorization'] || '';
-  const tokenFromHeader = authHeader.startsWith('Bearer ')
-    ? authHeader.substring(7)
-    : (req.headers['x-session-token'] as string);
+  const tokenFromHeader = getRequestToken(req);
 
   if (tokenFromHeader) {
     const user = db.getSessionUser(tokenFromHeader);
@@ -120,7 +203,7 @@ export function getAuthUser(req: Request): User | null {
     return user;
   }
 
-  // Only allow explicit read/sandbox demo identity when NO auth token was supplied
+  // Read-only demo header fallback only when NO auth token was supplied
   const isDemo = req.headers['x-demo-mode'] === 'true' && !req.headers['authorization'];
   if (isDemo) {
     return db.getUser('usr_demo_founder') || null;
@@ -132,6 +215,7 @@ export function getAuthUser(req: Request): User | null {
 // Fail-closed middleware helper to extract and strictly authorize workspace context
 export function getWorkspaceId(req: Request, res?: Response): string {
   const user = getAuthUser(req);
+  const tokenFromHeader = getRequestToken(req);
   const requestedWsId = ((req.headers['x-workspace-id'] as string) || '').trim();
   const isDemoHeader = req.headers['x-demo-mode'] === 'true';
 
@@ -139,15 +223,18 @@ export function getWorkspaceId(req: Request, res?: Response): string {
     if (isDemoHeader && !req.headers['authorization']) {
       return DEMO_WORKSPACE_ID;
     }
-    throw new Error('UNAUTHENTICATED');
+    throw Object.assign(new Error('UNAUTHENTICATED'), { statusCode: 401 });
   }
 
   if (user.status === 'SUSPENDED') {
-    throw new Error('ACCOUNT_SUSPENDED');
+    throw Object.assign(new Error('ACCOUNT_SUSPENDED'), { statusCode: 403 });
   }
 
   if (user.id === 'usr_demo_founder') {
-    if (requestedWsId && requestedWsId !== DEMO_WORKSPACE_ID) {
+    const ephemWsId = db.getDemoSessionWorkspaceId(tokenFromHeader);
+    const allowedDemoWs = ephemWsId || DEMO_WORKSPACE_ID;
+
+    if (requestedWsId && requestedWsId !== allowedDemoWs && requestedWsId !== DEMO_WORKSPACE_ID) {
       db.recordSecurityEvent({
         type: 'CROSS_TENANT_BLOCKED',
         actorUserId: user.id,
@@ -155,9 +242,12 @@ export function getWorkspaceId(req: Request, res?: Response): string {
         endpoint: req.originalUrl,
         summary: `Blocked demo session from accessing workspace ${requestedWsId}`,
       });
-      throw new Error('UNAUTHORIZED_WORKSPACE');
+      throw Object.assign(new Error('UNAUTHORIZED_WORKSPACE'), { statusCode: 403 });
     }
-    return DEMO_WORKSPACE_ID;
+    if (requestedWsId === DEMO_WORKSPACE_ID) {
+      return DEMO_WORKSPACE_ID;
+    }
+    return allowedDemoWs;
   }
 
   const userWorkspaces = db.getWorkspacesForUser(user.id);
@@ -176,7 +266,7 @@ export function getWorkspaceId(req: Request, res?: Response): string {
         endpoint: req.originalUrl,
         summary: `Blocked unauthorized workspace access to ${requestedWsId}`,
       });
-      throw new Error('UNAUTHORIZED_WORKSPACE');
+      throw Object.assign(new Error('UNAUTHORIZED_WORKSPACE'), { statusCode: 403 });
     }
     return requestedWsId;
   }
@@ -194,11 +284,13 @@ const handleGetProfile = async (req: Request, res: Response) => {
     return res.status(401).json({ error: 'Unauthenticated' });
   }
 
+  const token = getRequestToken(req);
+  const ephemWsId = db.getDemoSessionWorkspaceId(token);
   const isDemo = req.headers['x-demo-mode'] === 'true' || user.id === 'usr_demo_founder' || user.id === 'usr_default_founder';
   const workspaces = isDemo
-    ? [db.getWorkspace('ws_demo_sandbox') || db.getWorkspace('ws_default_prod')!].filter(Boolean)
+    ? [db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID)].filter(Boolean)
     : db.getWorkspacesForUser(user.id);
-  const activeWsId = isDemo ? 'ws_demo_sandbox' : (workspaces[0]?.id || '');
+  const activeWsId = isDemo ? (ephemWsId || DEMO_WORKSPACE_ID) : (workspaces[0]?.id || '');
 
   res.json({
     success: true,
@@ -373,11 +465,11 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
         if (workspaces.length === 0) {
           const fallbackWs = db.createWorkspace({
             id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            name: workspaceName || `${authResult.user.name}'s Workspace`,
-            businessName: businessName || `${authResult.user.name}'s Product`,
-            description: req.body.description || `Autonomous market intelligence and campaign workspace for ${businessName || authResult.user.name}.`,
-            industry: industry || 'Technology & Digital Services',
-            targetAudience: targetAudience || 'Founders, marketers, and decision makers',
+            name: workspaceName?.trim() || `${authResult.user.name}'s Workspace`,
+            businessName: businessName?.trim() || '',
+            description: typeof req.body.description === 'string' ? req.body.description.trim() : '',
+            industry: industry?.trim() || '',
+            targetAudience: targetAudience?.trim() || '',
             ownerId: authResult.user.id,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -388,8 +480,8 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
             name: authResult.user.name,
             email: authResult.user.email,
             role: 'OWNER',
-            title: 'Founder & CEO',
-            department: 'Leadership',
+            title: 'Owner',
+            department: 'Executive',
             avatarUrl: authResult.user.avatarUrl,
             joinedAt: new Date().toISOString(),
           });
@@ -412,39 +504,50 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
       });
     }
 
-    const { user, token } = await db.registerUserAsync({
+    const { user, token, verificationToken } = await db.registerUserAsync({
       email: normalizedEmail,
       password: password.trim(),
       name: name.trim(),
       avatarUrl,
+      emailVerified: false,
     });
 
-    // Auto-create personal workspace for new user if they have none
+    // Dispatch verification email when mailer is available
+    if (verificationToken && !normalizedEmail.endsWith('.local')) {
+      const origin = `${req.protocol}://${req.get('host') || 'researchflow.ai'}`;
+      emailService.sendVerificationEmail({
+        to: normalizedEmail,
+        verificationToken,
+        userName: user.name,
+        origin,
+      }).catch(() => {});
+    }
+
+    // Auto-create clean un-fabricated personal workspace for new user
     const existingWorkspaces = db.getWorkspacesForUser(user.id);
     let activeWorkspaceId = existingWorkspaces[0]?.id;
 
     if (existingWorkspaces.length === 0) {
       const initialWorkspace = db.createWorkspace({
         id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: workspaceName || `${name}'s Workspace`,
-        businessName: businessName || `${name}'s Product`,
-        description: req.body.description || `Autonomous market intelligence and campaign workspace for ${businessName || name}.`,
-        industry: industry || 'Technology & Digital Services',
-        targetAudience: targetAudience || 'Founders, marketers, and decision makers',
+        name: workspaceName?.trim() || `${name.trim()}'s Workspace`,
+        businessName: businessName?.trim() || '',
+        description: typeof req.body.description === 'string' ? req.body.description.trim() : '',
+        industry: industry?.trim() || '',
+        targetAudience: targetAudience?.trim() || '',
         ownerId: user.id,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
 
-      // Add user as owner member with collision-safe ID
       db.addMember({
         id: `mem_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
         workspaceId: initialWorkspace.id,
         name: user.name,
         email: user.email,
         role: 'OWNER',
-        title: 'Founder & CEO',
-        department: 'Leadership',
+        title: 'Owner',
+        department: 'Executive',
         avatarUrl: user.avatarUrl,
         joinedAt: new Date().toISOString(),
       });
@@ -459,6 +562,8 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
       token,
       workspaces,
       activeWorkspaceId: activeWorkspaceId || workspaces[0]?.id || '',
+      emailVerificationRequired: !user.emailVerified,
+      ...(verificationToken && !process.env.VERCEL && normalizedEmail.endsWith('.local') ? { verificationToken } : {}),
     });
   } catch (err: any) {
     logger.warn('Signup failed:', err.message);
@@ -466,8 +571,54 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
   }
 });
 
+apiRouter.post('/auth/send-verification', async (req: Request, res: Response) => {
+  const user = getAuthUser(req);
+  const targetEmail = (req.body?.email || user?.email || '').toString().trim().toLowerCase();
+  if (!targetEmail) {
+    return res.status(400).json({ error: 'Email address is required.' });
+  }
+  const token = db.issueEmailVerificationToken(targetEmail);
+  if (!token) {
+    return res.status(404).json({ error: 'Account not found.' });
+  }
+  if (!targetEmail.endsWith('.local')) {
+    const origin = `${req.protocol}://${req.get('host') || 'researchflow.ai'}`;
+    await emailService.sendVerificationEmail({
+      to: targetEmail,
+      verificationToken: token,
+      origin,
+    }).catch(() => {});
+  }
+  res.json({
+    success: true,
+    message: 'Verification email dispatched.',
+    ...(!process.env.VERCEL && targetEmail.endsWith('.local') ? { verificationToken: token } : {}),
+  });
+});
+
+apiRouter.post('/auth/verify-email', (req: Request, res: Response) => {
+  const token = (req.body?.token || '').toString().trim();
+  if (!token) {
+    return res.status(400).json({ error: 'Verification token is required.' });
+  }
+  const verified = db.verifyEmailByToken(token);
+  if (!verified) {
+    return res.status(400).json({ error: 'Verification token is invalid or expired.' });
+  }
+  const sessionToken = db.createSession(verified.user.id);
+  const workspaces = db.getWorkspacesForUser(verified.user.id);
+  res.json({
+    success: true,
+    message: 'Email ownership verified successfully.',
+    user: verified.user,
+    token: sessionToken,
+    workspaces,
+    activeWorkspaceId: workspaces[0]?.id || '',
+  });
+});
+
 apiRouter.post('/auth/login', async (req: Request, res: Response) => {
-  const { email, password, clientAccountSync } = req.body;
+  const { email, password } = req.body;
   if (!email || typeof email !== 'string' || !email.trim()) {
     return res.status(400).json({ error: 'Email address is required.' });
   }
@@ -476,43 +627,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  let authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
-
-  // Cold container recovery: if account is not found in memory but client has verified backup
-  if (!authResult && clientAccountSync && clientAccountSync.name && password) {
-    try {
-      const reg = await db.registerUserAsync({
-        email: normalizedEmail,
-        password: password.trim(),
-        name: clientAccountSync.name,
-      });
-      const ws = db.createWorkspace({
-        id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: clientAccountSync.workspaceName || `${clientAccountSync.name}'s Workspace`,
-        businessName: clientAccountSync.businessName || `${clientAccountSync.name}'s Product`,
-        description: `Autonomous market intelligence and campaign workspace for ${clientAccountSync.businessName || clientAccountSync.name}.`,
-        industry: clientAccountSync.industry || 'Technology & Digital Services',
-        targetAudience: 'Founders, marketers, and decision makers',
-        ownerId: reg.user.id,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-      db.addMember({
-        id: `mem_${Date.now()}`,
-        workspaceId: ws.id,
-        name: reg.user.name,
-        email: reg.user.email,
-        role: 'OWNER',
-        title: 'Founder & CEO',
-        department: 'Leadership',
-        avatarUrl: reg.user.avatarUrl,
-        joinedAt: new Date().toISOString(),
-      });
-      authResult = { user: reg.user, token: reg.token };
-    } catch (syncErr: any) {
-      logger.warn('Client sync recovery attempt:', syncErr.message);
-    }
-  }
+  const authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
 
   if (!authResult) {
     const existingAccount = await db.getUserAccountAsync(normalizedEmail);
@@ -548,19 +663,14 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   });
 });
 
-// Explicit Demo Sandbox session endpoint (isolated to ws_demo_sandbox ONLY)
+// Ephemeral Per-Session Demo Sandbox endpoint (strictly isolated per anonymous visitor session!)
 apiRouter.post('/auth/demo', (_req: Request, res: Response) => {
-  const demoUser = db.getUser('usr_demo_founder');
-  const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
-  if (!demoUser || !demoWs) {
-    return res.status(503).json({ error: 'Demo sandbox unavailable.' });
-  }
-  const token = db.createSession(demoUser.id);
+  const demoSession = db.createEphemeralDemoSession();
   res.json({
-    user: demoUser,
-    token,
-    workspaces: [demoWs],
-    activeWorkspaceId: DEMO_WORKSPACE_ID,
+    user: demoSession.user,
+    token: demoSession.token,
+    workspaces: [demoSession.workspace],
+    activeWorkspaceId: demoSession.workspace.id,
     isDemo: true,
   });
 });
@@ -581,34 +691,55 @@ apiRouter.post('/auth/google', async (req: Request, res: Response) => {
   }
 
   try {
-    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenStr)}`);
-    if (!verifyRes.ok) {
-      return res.status(401).json({ error: 'Google ID token verification failed.' });
-    }
-    const payload: any = await verifyRes.json();
     const expectedClientId = process.env.GOOGLE_CLIENT_ID;
-    if (expectedClientId && payload.aud !== expectedClientId) {
-      return res.status(401).json({ error: 'Google token audience mismatch.' });
+    let verifiedPayload: any = null;
+
+    // 1. Primary: Cryptographic RS256 JWKS verification using Google's public certificates
+    try {
+      const { payload } = await jwtVerify(tokenStr, GOOGLE_JWKS, {
+        issuer: ['https://accounts.google.com', 'accounts.google.com'],
+        ...(expectedClientId ? { audience: expectedClientId } : {}),
+      });
+      verifiedPayload = payload;
+    } catch (jwksErr: any) {
+      // 2. Fallback: Verify token directly with Google's official tokeninfo endpoint (still enforces iss, aud, exp, email_verified, sub)
+      const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenStr)}`);
+      if (!verifyRes.ok) {
+        return res.status(401).json({ error: `Google ID token verification failed: ${jwksErr?.message || verifyRes.status}` });
+      }
+      verifiedPayload = await verifyRes.json();
+      if (!['https://accounts.google.com', 'accounts.google.com'].includes(String(verifiedPayload.iss || ''))) {
+        return res.status(401).json({ error: 'Google token issuer invalid.' });
+      }
+      if (expectedClientId && verifiedPayload.aud !== expectedClientId) {
+        return res.status(401).json({ error: 'Google token audience mismatch.' });
+      }
+      if (!verifiedPayload.exp || Number(verifiedPayload.exp) * 1000 < Date.now()) {
+        return res.status(401).json({ error: 'Google token expired.' });
+      }
     }
-    if (payload.email_verified !== 'true' && payload.email_verified !== true) {
+
+    if (verifiedPayload.email_verified !== 'true' && verifiedPayload.email_verified !== true) {
       return res.status(401).json({ error: 'Google account email is not verified.' });
     }
-    const verifiedEmail = String(payload.email || '').trim().toLowerCase();
-    if (!verifiedEmail) {
-      return res.status(400).json({ error: 'Google token missing email claim.' });
+    const verifiedEmail = String(verifiedPayload.email || '').trim().toLowerCase();
+    const oauthSub = String(verifiedPayload.sub || '').trim();
+    if (!verifiedEmail || !oauthSub) {
+      return res.status(400).json({ error: 'Google token missing verified email or subject claim.' });
     }
 
     const session = db.issueSessionForVerifiedOAuth({
       email: verifiedEmail,
-      name: payload.name,
-      avatarUrl: payload.picture,
+      name: verifiedPayload.name,
+      avatarUrl: verifiedPayload.picture,
+      oauthSub,
     });
 
     if (session.isNewUser) {
       const newWs = db.createWorkspace({
         id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         name: `${session.user.name}'s Workspace`,
-        businessName: `${session.user.name}'s Company`,
+        businessName: '',
         description: '',
         industry: '',
         targetAudience: '',
@@ -622,7 +753,7 @@ apiRouter.post('/auth/google', async (req: Request, res: Response) => {
         name: session.user.name,
         email: session.user.email,
         role: 'OWNER',
-        title: 'Founder',
+        title: 'Owner',
         department: 'Executive',
         avatarUrl: session.user.avatarUrl,
         joinedAt: new Date().toISOString(),
@@ -998,6 +1129,20 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
   }
 
   try {
+    const allCandidateUrls = [
+      ...(Array.isArray(competitorUrls) ? competitorUrls : []),
+      ...(Array.isArray(additionalUrls) ? additionalUrls : []),
+    ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+    for (const rawUrl of allCandidateUrls) {
+      const urlCheck = await validateSafeUrl(rawUrl);
+      if (!urlCheck.isValid) {
+        return res.status(400).json({
+          error: urlCheck.reason || `Blocked unsafe URL: ${rawUrl}`,
+          code: urlCheck.isPrivateOrInternal ? 'SSRF_BLOCKED' : 'INVALID_URL',
+        });
+      }
+    }
+
     const preferredModel = typeof req.body?.preferredModel === 'string' ? req.body.preferredModel.trim() : '';
     if (preferredModel) {
       db.updateWorkspaceAIConfig(wsId, {
@@ -2353,6 +2498,20 @@ apiRouter.post('/templates/:id/run', async (req: Request, res: Response) => {
   if (!template) return res.status(404).json({ error: 'Template not found' });
 
   try {
+    const allCandidateUrls = [
+      ...(Array.isArray(competitorUrls) ? competitorUrls : []),
+      ...(Array.isArray(additionalUrls) ? additionalUrls : []),
+    ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+    for (const rawUrl of allCandidateUrls) {
+      const urlCheck = await validateSafeUrl(rawUrl);
+      if (!urlCheck.isValid) {
+        return res.status(400).json({
+          error: urlCheck.reason || `Blocked unsafe URL: ${rawUrl}`,
+          code: urlCheck.isPrivateOrInternal ? 'SSRF_BLOCKED' : 'INVALID_URL',
+        });
+      }
+    }
+
     const preferredModel = typeof req.body?.preferredModel === 'string' ? req.body.preferredModel.trim() : '';
     if (preferredModel) {
       db.updateWorkspaceAIConfig(wsId, {

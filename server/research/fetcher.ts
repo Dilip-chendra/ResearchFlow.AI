@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import { ResearchSource, SourceFailureReason } from '../types';
 import { logger } from '../utils/logger';
 import { generateContentWithRetryAndFallback } from '../ai/gemini';
+import { safeFetchWithRedirectGuard, validateSafeUrl } from '../crawler/ssrfGuard';
 
 export interface ExtractedSourceData {
   title: string;
@@ -122,7 +123,20 @@ export class HttpResearchTool implements IResearchTool {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const response = await fetch(validUrl.toString(), {
+      const ssrfCheck = await validateSafeUrl(validUrl.toString());
+      if (!ssrfCheck.isValid) {
+        return {
+          title: 'Blocked Private Network URL',
+          rawTextSnippet: '',
+          wordCount: 0,
+          httpStatus: 403,
+          success: false,
+          failureReason: 'BLOCKED',
+          errorMessage: ssrfCheck.reason || 'URL blocked by SSRF security policy.',
+        };
+      }
+
+      const response = await safeFetchWithRedirectGuard(validUrl.toString(), {
         signal: controller.signal,
         headers: {
           'User-Agent':
@@ -140,7 +154,7 @@ export class HttpResearchTool implements IResearchTool {
       let activeResponse = response;
       if (activeResponse.status === 429) {
         await new Promise(resolve => setTimeout(resolve, 600));
-        activeResponse = await fetch(validUrl.toString(), {
+        activeResponse = await safeFetchWithRedirectGuard(validUrl.toString(), {
           headers: {
             'User-Agent': 'ResearchFlowAI/1.0 (+https://researchflow.ai)',
             Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',

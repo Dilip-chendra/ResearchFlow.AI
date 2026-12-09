@@ -120,6 +120,52 @@ export class EmailService {
       return { success: false, error: err.message };
     }
   }
+
+  public async sendVerificationEmail(params: {
+    to: string;
+    verificationToken: string;
+    userName?: string;
+    origin?: string;
+  }): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.isConfigured()) {
+      return { success: false, error: 'Email service is not configured' };
+    }
+
+    const { to, verificationToken, userName = 'Founder', origin } = params;
+    const baseUrl = origin || process.env.APP_URL || 'https://research-flow-ai-nine.vercel.app';
+    const verifyUrl = `${baseUrl}/#verify-email?token=${encodeURIComponent(verificationToken)}`;
+    const htmlContent = `
+      <div style="font-family:Inter,-apple-system,sans-serif;max-width:540px;margin:0 auto;padding:24px;background:#0A0B0F;color:#F8FAFC;border-radius:12px;">
+        <h2 style="margin:0 0 12px 0;color:#F8FAFC;">Verify your ResearchFlow AI email</h2>
+        <p style="color:#CBD5E1;font-size:14px;line-height:1.6;">Hello ${userName}, confirm your email address to activate verified workspace &amp; account security controls.</p>
+        <p style="margin:24px 0;"><a href="${verifyUrl}" style="display:inline-block;background:#1D4ED8;color:#FFFFFF;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;">Verify Email Address</a></p>
+        <p style="color:#64748B;font-size:12px;">Token expires in 24 hours.</p>
+      </div>
+    `;
+
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          from: this.fromEmail,
+          to: [to],
+          subject: 'Verify your ResearchFlow AI email address',
+          html: htmlContent,
+        }),
+      });
+      const data: any = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || 'Failed to deliver verification email' };
+      }
+      return { success: true, messageId: data.id };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  }
 }
 
 export const emailService = new EmailService();

@@ -765,6 +765,14 @@ export const researchService = {
             });
 
             for (const item of extracted) {
+              const hasSupport = Boolean(item.supportingText && item.supportingText.trim().length >= 12 && src.url);
+              const verificationStatus =
+                item.evidenceType === 'INFERENCE' || item.evidenceType === 'RECOMMENDATION'
+                  ? 'AI_INTERPRETATION'
+                  : hasSupport
+                  ? 'SOURCE_SUPPORTED'
+                  : 'UNVERIFIED_INFERENCE';
+
               const ev: Evidence = {
                 id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                 researchJobId: job.id,
@@ -779,6 +787,14 @@ export const researchService = {
                 evidenceType: item.evidenceType,
                 confidence: item.confidence,
                 normalizedValue: item.normalizedValue,
+                isVerified: false,
+                verificationStatus,
+                verificationRationale:
+                  verificationStatus === 'SOURCE_SUPPORTED'
+                    ? 'Direct excerpt captured from retrieved source; content hash checks integrity only, not external truth.'
+                    : verificationStatus === 'AI_INTERPRETATION'
+                    ? 'Derived by AI analysis from retrieved source text; requires factual corroboration or user confirmation.'
+                    : 'Unsupported inference lacking verbatim source excerpt.',
               };
               db.saveEvidence(ev);
               extractedCount++;

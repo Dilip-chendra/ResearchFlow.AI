@@ -201,8 +201,14 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
                 {profile.businessModel}
               </span>
             )}
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
-              {verificationCoverage}% Verification Coverage
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
+              Evidence: {profile?.evidenceCoverage ?? 0}%
+            </span>
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Verified Facts: {verificationCoverage}%
+            </span>
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
+              Freshness: {profile?.researchFreshness?.status || 'NONE'}
             </span>
           </div>
 
@@ -265,8 +271,12 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
             <Building2 className="w-4 h-4 text-indigo-600" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-zinc-900">{completeness}%</span>
-            <span className="text-[11px] text-zinc-400">profile inputs filled</span>
+            <span className="text-2xl font-bold text-zinc-900">
+              {profile?.profileInitialized === false ? 'Uninitialized' : `${completeness}%`}
+            </span>
+            <span className="text-[11px] text-zinc-400">
+              {profile?.profileInitialized === false ? '0% — enter company inputs' : 'user-supplied profile weight'}
+            </span>
           </div>
           <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
             <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${completeness}%` }} />

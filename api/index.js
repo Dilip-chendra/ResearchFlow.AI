@@ -307,11 +307,21 @@ var init_neonAdapter = __esm({
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_founder BOOLEAN DEFAULT FALSE`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'ACTIVE'`;
             await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_provider TEXT`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE`;
+            await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS oauth_sub TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS display_name TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
             await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS verification_token TEXT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS verification_token_expires BIGINT`;
+            await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS oauth_sub TEXT`;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_members_ws ON app_workspace_members(workspace_id)`;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_sessions_user ON app_sessions(user_id, expires_at)`;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_app_entities_ws_col ON app_entities(workspace_id, collection)`;
+            await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws_status ON app_research_jobs(workspace_id, status)`;
             await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
             await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
             await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
@@ -373,6 +383,44 @@ var init_neonAdapter = __esm({
         )
       `;
             await this.sql`CREATE INDEX IF NOT EXISTS idx_eie_sources_ws ON eie_source_profiles(workspace_id, domain)`;
+            const rlsTables = [
+              "app_research_jobs",
+              "app_sources",
+              "app_evidence",
+              "app_campaign_briefs",
+              "app_campaign_assets",
+              "app_execution_tasks",
+              "app_byok_keys",
+              "app_workspace_ai_configs",
+              "app_change_radar",
+              "app_strategic_decisions",
+              "app_schedules",
+              "rig_nodes",
+              "rig_edges",
+              "tmm_observations",
+              "eie_knowledge_gaps",
+              "eie_source_profiles"
+            ];
+            for (const tbl of rlsTables) {
+              try {
+                await this.sql.query(`ALTER TABLE ${tbl} ENABLE ROW LEVEL SECURITY`);
+                await this.sql.query(`ALTER TABLE ${tbl} FORCE ROW LEVEL SECURITY`);
+                await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation ON ${tbl}`);
+                await this.sql.query(`
+            CREATE POLICY tenant_ws_isolation ON ${tbl}
+            USING (
+              workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
+              OR current_setting('app.rls_mode', true) = 'system_sync'
+            )
+            WITH CHECK (
+              workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
+              OR current_setting('app.rls_mode', true) = 'system_sync'
+            )
+          `);
+              } catch (rlsErr) {
+                logger.warn(`[NEON] RLS policy setup warning on ${tbl}: ${rlsErr?.message || rlsErr}`);
+              }
+            }
             this.isInitialized = true;
             logger.info("[NEON] PostgreSQL schema initialized successfully.");
           } catch (err) {
@@ -409,6 +457,8 @@ var init_neonAdapter = __esm({
             isFounder: Boolean(r.is_founder),
             status: r.status || "ACTIVE",
             authProvider: r.auth_provider || "PASSWORD",
+            emailVerified: Boolean(r.email_verified),
+            oauthSub: r.oauth_sub || void 0,
             createdAt: new Date(r.created_at).toISOString(),
             updatedAt: new Date(r.updated_at).toISOString()
           }));
@@ -423,6 +473,10 @@ var init_neonAdapter = __esm({
             profileImageUrl: r.profile_image_url || "",
             passwordHash: r.password_hash,
             salt: r.salt,
+            emailVerified: Boolean(r.email_verified),
+            emailVerificationToken: r.verification_token || void 0,
+            emailVerificationExpires: r.verification_token_expires ? Number(r.verification_token_expires) : void 0,
+            oauthSub: r.oauth_sub || void 0,
             resetToken: r.reset_token || void 0,
             resetTokenExpires: r.reset_token_expires ? Number(r.reset_token_expires) : void 0,
             createdAt: new Date(r.created_at).toISOString(),
@@ -464,8 +518,8 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.role || "USER"}, ${Boolean(user.isFounder)}, ${user.status || "ACTIVE"}, ${user.authProvider || "PASSWORD"}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, email_verified, oauth_sub, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.role || "USER"}, ${Boolean(user.isFounder)}, ${user.status || "ACTIVE"}, ${user.authProvider || "PASSWORD"}, ${Boolean(user.emailVerified)}, ${user.oauthSub || null}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -478,16 +532,22 @@ var init_neonAdapter = __esm({
           is_founder = EXCLUDED.is_founder,
           status = EXCLUDED.status,
           auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
+          email_verified = (app_users.email_verified OR EXCLUDED.email_verified),
+          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_users.oauth_sub),
           updated_at = NOW()
       `;
           await this.sql`
-        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, created_at, updated_at)
-        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || "INITIALS"}, ${account.avatarValue || user.avatarValue || ""}, ${account.avatarUrl || user.avatarUrl || ""}, ${account.profileImageUrl || user.profileImageUrl || ""}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
+        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, email_verified, verification_token, verification_token_expires, oauth_sub, created_at, updated_at)
+        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || "INITIALS"}, ${account.avatarValue || user.avatarValue || ""}, ${account.avatarUrl || user.avatarUrl || ""}, ${account.profileImageUrl || user.profileImageUrl || ""}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${Boolean(account.emailVerified ?? user.emailVerified)}, ${account.emailVerificationToken || null}, ${account.emailVerificationExpires || null}, ${account.oauthSub || user.oauthSub || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
         ON CONFLICT (email) DO UPDATE SET
           password_hash = EXCLUDED.password_hash,
           salt = EXCLUDED.salt,
           reset_token = EXCLUDED.reset_token,
           reset_token_expires = EXCLUDED.reset_token_expires,
+          email_verified = (app_user_accounts.email_verified OR EXCLUDED.email_verified),
+          verification_token = EXCLUDED.verification_token,
+          verification_token_expires = EXCLUDED.verification_token_expires,
+          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_user_accounts.oauth_sub),
           name = EXCLUDED.name,
           display_name = EXCLUDED.display_name,
           avatar_type = EXCLUDED.avatar_type,
@@ -508,8 +568,8 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.role || "USER"}, ${Boolean(user.isFounder)}, ${user.status || "ACTIVE"}, ${user.authProvider || "PASSWORD"}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, email_verified, oauth_sub, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || "INITIALS"}, ${user.avatarValue || ""}, ${user.avatarUrl || ""}, ${user.profileImageUrl || ""}, ${user.role || "USER"}, ${Boolean(user.isFounder)}, ${user.status || "ACTIVE"}, ${user.authProvider || "PASSWORD"}, ${Boolean(user.emailVerified)}, ${user.oauthSub || null}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -522,6 +582,8 @@ var init_neonAdapter = __esm({
           is_founder = EXCLUDED.is_founder,
           status = EXCLUDED.status,
           auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
+          email_verified = (app_users.email_verified OR EXCLUDED.email_verified),
+          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_users.oauth_sub),
           updated_at = NOW()
       `;
           await this.sql`
@@ -639,6 +701,8 @@ var init_neonAdapter = __esm({
             profileImageUrl: accRow.profile_image_url || "",
             passwordHash: accRow.password_hash,
             salt: accRow.salt,
+            emailVerified: Boolean(accRow.email_verified),
+            oauthSub: accRow.oauth_sub || void 0,
             resetToken: accRow.reset_token || void 0,
             resetTokenExpires: accRow.reset_token_expires ? Number(accRow.reset_token_expires) : void 0,
             createdAt: new Date(accRow.created_at).toISOString(),
@@ -663,6 +727,8 @@ var init_neonAdapter = __esm({
               isFounder: Boolean(uRow.is_founder),
               status: uRow.status || "ACTIVE",
               authProvider: uRow.auth_provider || "PASSWORD",
+              emailVerified: Boolean(uRow.email_verified ?? account.emailVerified),
+              oauthSub: uRow.oauth_sub || account.oauthSub || void 0,
               createdAt: new Date(uRow.created_at).toISOString(),
               updatedAt: new Date(uRow.updated_at).toISOString()
             };
@@ -696,6 +762,8 @@ var init_neonAdapter = __esm({
             profileImageUrl: accRow.profile_image_url || "",
             passwordHash: accRow.password_hash,
             salt: accRow.salt,
+            emailVerified: Boolean(accRow.email_verified),
+            oauthSub: accRow.oauth_sub || void 0,
             resetToken: accRow.reset_token || void 0,
             resetTokenExpires: accRow.reset_token_expires ? Number(accRow.reset_token_expires) : void 0,
             createdAt: new Date(accRow.created_at).toISOString(),
@@ -720,6 +788,8 @@ var init_neonAdapter = __esm({
               isFounder: Boolean(uRow.is_founder),
               status: uRow.status || "ACTIVE",
               authProvider: uRow.auth_provider || "PASSWORD",
+              emailVerified: Boolean(uRow.email_verified ?? account.emailVerified),
+              oauthSub: uRow.oauth_sub || account.oauthSub || void 0,
               createdAt: new Date(uRow.created_at).toISOString(),
               updatedAt: new Date(uRow.updated_at).toISOString()
             };
@@ -768,144 +838,197 @@ var init_neonAdapter = __esm({
           return { workspaces: [], members: [] };
         }
       }
+      requireWsId(workspaceId, op) {
+        const clean = (workspaceId || "").trim();
+        if (!clean) {
+          throw new Error(`[NEON] Tenant safety violation: missing workspaceId on ${op}`);
+        }
+        return clean;
+      }
+      async saveSession(token, userId, expiresAt) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`
+        INSERT INTO app_sessions (token, user_id, created_at, expires_at)
+        VALUES (${token}, ${userId}, NOW(), ${expiresAt}::timestamptz)
+        ON CONFLICT (token) DO UPDATE SET expires_at = EXCLUDED.expires_at
+      `;
+        } catch (err) {
+          logger.warn("[NEON] Failed to save session:", err.message);
+        }
+      }
+      async revokeSession(token) {
+        if (!this.sql) return;
+        try {
+          await this.ensureSchema();
+          await this.sql`DELETE FROM app_sessions WHERE token = ${token}`;
+        } catch (err) {
+          logger.warn("[NEON] Failed to revoke session:", err.message);
+        }
+      }
       /**
-       * Persists a research job to Neon Postgres.
+       * Persists a research job to Neon Postgres with strict workspace RLS scoping.
        */
       async saveResearchJob(job) {
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
-        VALUES (
-          ${job.id},
-          ${job.workspaceId || "ws_default_prod"},
-          ${job.status},
-          ${job.businessName || ""},
-          ${job.createdAt},
-          ${job.startedAt || job.createdAt},
-          ${JSON.stringify(job)}
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          query = EXCLUDED.query,
-          updated_at = NOW(),
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(job.workspaceId, "saveResearchJob");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
+          VALUES (
+            ${job.id},
+            ${wsId},
+            ${job.status},
+            ${job.businessName || ""},
+            ${job.createdAt},
+            ${job.startedAt || job.createdAt},
+            ${JSON.stringify(job)}
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            query = EXCLUDED.query,
+            updated_at = NOW(),
+            data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save research job to Postgres:", err.message);
         }
       }
       /**
-       * Persists a research source to Neon Postgres.
+       * Persists a research source to Neon Postgres with strict workspace RLS scoping.
        */
       async saveSource(source) {
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_sources (id, job_id, workspace_id, url, created_at, data)
-        VALUES (
-          ${source.id},
-          ${source.jobId},
-          ${source.workspaceId || "ws_default_prod"},
-          ${source.url},
-          ${source.retrievedAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(source)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(source.workspaceId, "saveSource");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_sources (id, job_id, workspace_id, url, created_at, data)
+          VALUES (
+            ${source.id},
+            ${source.jobId},
+            ${wsId},
+            ${source.url},
+            ${source.retrievedAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(source)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save source to Postgres:", err.message);
         }
       }
       /**
-       * Persists evidence to Neon Postgres.
+       * Persists evidence to Neon Postgres with strict workspace RLS scoping.
        */
       async saveEvidence(evidence) {
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_evidence (id, job_id, workspace_id, source_id, created_at, data)
-        VALUES (
-          ${evidence.id},
-          ${evidence.researchJobId || evidence.jobId || "job_unknown"},
-          ${evidence.workspaceId || "ws_default_prod"},
-          ${evidence.sourceId || null},
-          ${evidence.capturedAt || evidence.retrievedAt || evidence.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(evidence)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(evidence.workspaceId, "saveEvidence");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_evidence (id, job_id, workspace_id, source_id, created_at, data)
+          VALUES (
+            ${evidence.id},
+            ${evidence.researchJobId || evidence.jobId || "job_unknown"},
+            ${wsId},
+            ${evidence.sourceId || null},
+            ${evidence.capturedAt || evidence.retrievedAt || evidence.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(evidence)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save evidence to Postgres:", err.message);
         }
       }
       /**
-       * Persists a campaign brief to Neon Postgres.
+       * Persists a campaign brief to Neon Postgres with strict workspace RLS scoping.
        */
       async saveCampaignBrief(brief) {
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_campaign_briefs (id, workspace_id, job_id, created_at, data)
-        VALUES (
-          ${brief.id},
-          ${brief.workspaceId || "ws_default_prod"},
-          ${brief.jobId || null},
-          ${brief.generatedAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(brief)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(brief.workspaceId, "saveCampaignBrief");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_campaign_briefs (id, workspace_id, job_id, created_at, data)
+          VALUES (
+            ${brief.id},
+            ${wsId},
+            ${brief.jobId || null},
+            ${brief.generatedAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(brief)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save campaign brief to Postgres:", err.message);
         }
       }
       /**
-       * Persists a campaign asset to Neon Postgres.
+       * Persists a campaign asset to Neon Postgres with strict workspace RLS scoping.
        */
       async saveCampaignAsset(asset) {
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_campaign_assets (id, workspace_id, brief_id, created_at, data)
-        VALUES (
-          ${asset.id},
-          ${asset.workspaceId || "ws_default_prod"},
-          ${asset.briefId || null},
-          ${asset.generatedAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(asset)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(asset.workspaceId, "saveCampaignAsset");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_campaign_assets (id, workspace_id, brief_id, created_at, data)
+          VALUES (
+            ${asset.id},
+            ${wsId},
+            ${asset.briefId || null},
+            ${asset.generatedAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(asset)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save campaign asset to Postgres:", err.message);
         }
       }
       /**
-       * Persists an execution task to Neon Postgres.
+       * Persists an execution task to Neon Postgres with strict workspace RLS scoping.
        */
       async saveExecutionTask(task) {
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_execution_tasks (id, workspace_id, status, created_at, data)
-        VALUES (
-          ${task.id},
-          ${task.workspaceId || "ws_default_prod"},
-          ${task.status},
-          ${task.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(task)}
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(task.workspaceId, "saveExecutionTask");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_execution_tasks (id, workspace_id, status, created_at, data)
+          VALUES (
+            ${task.id},
+            ${wsId},
+            ${task.status},
+            ${task.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(task)}
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save execution task to Postgres:", err.message);
         }
@@ -944,17 +1067,21 @@ var init_neonAdapter = __esm({
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_byok_keys (id, workspace_id, provider, created_at, data)
-        VALUES (
-          ${key.id},
-          ${key.workspaceId},
-          ${key.provider},
-          ${key.createdAt},
-          ${JSON.stringify(key)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(key.workspaceId, "saveBYOKKey");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_byok_keys (id, workspace_id, provider, created_at, data)
+          VALUES (
+            ${key.id},
+            ${wsId},
+            ${key.provider},
+            ${key.createdAt},
+            ${JSON.stringify(key)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save BYOK key to Postgres:", err.message);
         }
@@ -966,9 +1093,11 @@ var init_neonAdapter = __esm({
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        DELETE FROM app_byok_keys WHERE workspace_id = ${workspaceId} AND provider = ${provider}
-      `;
+          const wsId = this.requireWsId(workspaceId, "deleteBYOKKey");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`DELETE FROM app_byok_keys WHERE workspace_id = ${wsId} AND provider = ${provider}`
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to delete BYOK key from Postgres:", err.message);
         }
@@ -980,17 +1109,21 @@ var init_neonAdapter = __esm({
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_workspace_ai_configs (workspace_id, updated_at, data)
-        VALUES (
-          ${config.workspaceId},
-          ${config.updatedAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(config)}
-        )
-        ON CONFLICT (workspace_id) DO UPDATE SET
-          updated_at = NOW(),
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(config.workspaceId, "saveWorkspaceAIConfig");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_workspace_ai_configs (workspace_id, updated_at, data)
+          VALUES (
+            ${wsId},
+            ${config.updatedAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(config)}
+          )
+          ON CONFLICT (workspace_id) DO UPDATE SET
+            updated_at = NOW(),
+            data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save workspace AI config to Postgres:", err.message);
         }
@@ -1002,17 +1135,21 @@ var init_neonAdapter = __esm({
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_change_radar (id, workspace_id, significance, created_at, data)
-        VALUES (
-          ${item.id},
-          ${item.workspaceId || "ws_default_prod"},
-          ${item.significance || "MEDIUM"},
-          ${item.detectedAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(item)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(item.workspaceId, "saveChangeItem");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_change_radar (id, workspace_id, significance, created_at, data)
+          VALUES (
+            ${item.id},
+            ${wsId},
+            ${item.significance || "MEDIUM"},
+            ${item.detectedAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(item)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save change item to Postgres:", err.message);
         }
@@ -1024,19 +1161,23 @@ var init_neonAdapter = __esm({
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_strategic_decisions (id, workspace_id, status, created_at, data)
-        VALUES (
-          ${decision.id},
-          ${decision.workspaceId || "ws_default_prod"},
-          ${decision.status || "PENDING_EVALUATION"},
-          ${decision.decidedAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(decision)}
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(decision.workspaceId, "saveStrategicDecision");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_strategic_decisions (id, workspace_id, status, created_at, data)
+          VALUES (
+            ${decision.id},
+            ${wsId},
+            ${decision.status || "PENDING_EVALUATION"},
+            ${decision.decidedAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(decision)}
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save strategic decision to Postgres:", err.message);
         }
@@ -1048,16 +1189,20 @@ var init_neonAdapter = __esm({
         if (!this.sql) return;
         try {
           await this.ensureSchema();
-          await this.sql`
-        INSERT INTO app_schedules (id, workspace_id, created_at, data)
-        VALUES (
-          ${schedule.id},
-          ${schedule.workspaceId || "ws_default_prod"},
-          ${schedule.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
-          ${JSON.stringify(schedule)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(schedule.workspaceId, "saveSchedule");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO app_schedules (id, workspace_id, created_at, data)
+          VALUES (
+            ${schedule.id},
+            ${wsId},
+            ${schedule.createdAt || (/* @__PURE__ */ new Date()).toISOString()},
+            ${JSON.stringify(schedule)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `
+          ]);
         } catch (err) {
           logger.warn("[NEON] Failed to save schedule to Postgres:", err.message);
         }
@@ -1085,6 +1230,7 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           const [
+            _rlsCfg,
             jobRows,
             sourceRows,
             evidenceRows,
@@ -1097,7 +1243,8 @@ var init_neonAdapter = __esm({
             changeRows,
             decisionRows,
             scheduleRows
-          ] = await Promise.all([
+          ] = await this.sql.transaction([
+            this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
             this.sql`SELECT data FROM app_research_jobs`,
             this.sql`SELECT data FROM app_sources`,
             this.sql`SELECT data FROM app_evidence`,
@@ -1241,7 +1388,8 @@ var init_neonAdapter = __esm({
         }
         try {
           await this.ensureSchema();
-          const [jobRows, sourceRows, evidenceRows, briefRows, assetRows, taskRows] = await Promise.all([
+          const [_rlsCfg, jobRows, sourceRows, evidenceRows, briefRows, assetRows, taskRows] = await this.sql.transaction([
+            this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
             this.sql`SELECT data FROM app_research_jobs WHERE id = ${jobId}`,
             this.sql`SELECT data FROM app_sources WHERE job_id = ${jobId}`,
             this.sql`SELECT data FROM app_evidence WHERE job_id = ${jobId}`,
@@ -1268,12 +1416,15 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await Promise.all([
-            this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
-            this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
-            this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
-            this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
-            this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
-            this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+            this.sql.transaction([
+              this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+              this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
+              this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
+              this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
+              this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
+              this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
+              this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`
+            ]),
             this.deleteEntity("research_jobs", jobId)
           ]);
         } catch (err) {
@@ -1285,7 +1436,10 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await Promise.all([
-            this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`,
+            this.sql.transaction([
+              this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+              this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`
+            ]),
             this.deleteEntity("campaign_briefs", id)
           ]);
         } catch (err) {
@@ -1297,7 +1451,10 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await Promise.all([
-            this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`,
+            this.sql.transaction([
+              this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+              this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`
+            ]),
             this.deleteEntity("tasks", id)
           ]);
         } catch (err) {
@@ -1309,7 +1466,10 @@ var init_neonAdapter = __esm({
         try {
           await this.ensureSchema();
           await Promise.all([
-            this.sql`DELETE FROM app_schedules WHERE id = ${id}`,
+            this.sql.transaction([
+              this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+              this.sql`DELETE FROM app_schedules WHERE id = ${id}`
+            ]),
             this.deleteEntity("schedules", id)
           ]);
         } catch (err) {
@@ -1339,61 +1499,81 @@ var init_neonAdapter = __esm({
       }
       saveRigNode(node) {
         return this.execNeonWrite(`saveRigNode(${node.id})`, async () => {
-          await this.sql`
-        INSERT INTO rig_nodes (id, workspace_id, entity_type, canonical_key, label, confidence_score, updated_at, deleted, data)
-        VALUES (${node.id}, ${node.workspaceId}, ${node.entityType}, ${node.canonicalKey}, ${node.label}, ${node.confidenceScore}, ${node.updatedAt}, false, ${JSON.stringify(node)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          label = EXCLUDED.label,
-          confidence_score = EXCLUDED.confidence_score,
-          updated_at = EXCLUDED.updated_at,
-          deleted = false,
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(node.workspaceId, "saveRigNode");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO rig_nodes (id, workspace_id, entity_type, canonical_key, label, confidence_score, updated_at, deleted, data)
+          VALUES (${node.id}, ${wsId}, ${node.entityType}, ${node.canonicalKey}, ${node.label}, ${node.confidenceScore}, ${node.updatedAt}, false, ${JSON.stringify(node)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            label = EXCLUDED.label,
+            confidence_score = EXCLUDED.confidence_score,
+            updated_at = EXCLUDED.updated_at,
+            deleted = false,
+            data = EXCLUDED.data
+        `
+          ]);
         });
       }
       saveRigEdge(edge) {
         return this.execNeonWrite(`saveRigEdge(${edge.id})`, async () => {
-          await this.sql`
-        INSERT INTO rig_edges (id, workspace_id, source_node_id, target_node_id, relation_type, updated_at, deleted, data)
-        VALUES (${edge.id}, ${edge.workspaceId}, ${edge.sourceNodeId}, ${edge.targetNodeId}, ${edge.relationType}, ${edge.updatedAt}, false, ${JSON.stringify(edge)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          updated_at = EXCLUDED.updated_at,
-          deleted = false,
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(edge.workspaceId, "saveRigEdge");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO rig_edges (id, workspace_id, source_node_id, target_node_id, relation_type, updated_at, deleted, data)
+          VALUES (${edge.id}, ${wsId}, ${edge.sourceNodeId}, ${edge.targetNodeId}, ${edge.relationType}, ${edge.updatedAt}, false, ${JSON.stringify(edge)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            updated_at = EXCLUDED.updated_at,
+            deleted = false,
+            data = EXCLUDED.data
+        `
+          ]);
         });
       }
       saveTmmObservation(obs) {
         return this.execNeonWrite(`saveTmmObservation(${obs.id})`, async () => {
-          await this.sql`
-        INSERT INTO tmm_observations (id, workspace_id, entity_node_id, field_changed, recorded_at, data)
-        VALUES (${obs.id}, ${obs.workspaceId}, ${obs.entityNodeId}, ${obs.fieldChanged}, ${obs.recordedAt}, ${JSON.stringify(obs)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(obs.workspaceId, "saveTmmObservation");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO tmm_observations (id, workspace_id, entity_node_id, field_changed, recorded_at, data)
+          VALUES (${obs.id}, ${wsId}, ${obs.entityNodeId}, ${obs.fieldChanged}, ${obs.recordedAt}, ${JSON.stringify(obs)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            data = EXCLUDED.data
+        `
+          ]);
         });
       }
       saveKnowledgeGap(gap) {
         return this.execNeonWrite(`saveKnowledgeGap(${gap.id})`, async () => {
-          await this.sql`
-        INSERT INTO eie_knowledge_gaps (id, workspace_id, status, updated_at, data)
-        VALUES (${gap.id}, ${gap.workspaceId}, ${gap.status}, ${gap.resolvedAt || gap.detectedAt}, ${JSON.stringify(gap)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          updated_at = EXCLUDED.updated_at,
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(gap.workspaceId, "saveKnowledgeGap");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO eie_knowledge_gaps (id, workspace_id, status, updated_at, data)
+          VALUES (${gap.id}, ${wsId}, ${gap.status}, ${gap.resolvedAt || gap.detectedAt}, ${JSON.stringify(gap)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            updated_at = EXCLUDED.updated_at,
+            data = EXCLUDED.data
+        `
+          ]);
         });
       }
       saveSourceQualityProfile(profile) {
         return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
-          await this.sql`
-        INSERT INTO eie_source_profiles (id, workspace_id, domain, updated_at, data)
-        VALUES (${profile.id}, ${profile.workspaceId}, ${profile.domain}, ${profile.lastAuditedAt}, ${JSON.stringify(profile)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          updated_at = EXCLUDED.updated_at,
-          data = EXCLUDED.data
-      `;
+          const wsId = this.requireWsId(profile.workspaceId, "saveSourceQualityProfile");
+          await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql`
+          INSERT INTO eie_source_profiles (id, workspace_id, domain, updated_at, data)
+          VALUES (${profile.id}, ${wsId}, ${profile.domain}, ${profile.lastAuditedAt}, ${JSON.stringify(profile)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            updated_at = EXCLUDED.updated_at,
+            data = EXCLUDED.data
+        `
+          ]);
         });
       }
     };
@@ -1525,6 +1705,8 @@ var init_store = __esm({
     PersistentDatabaseStore = class {
       constructor() {
         this.saveDebounceTimer = null;
+        this.verifiedFounderUserId = null;
+        this.ephemeralDemoSessions = /* @__PURE__ */ new Map();
         this.users = /* @__PURE__ */ new Map();
         this.userAccounts = /* @__PURE__ */ new Map();
         this.sessions = /* @__PURE__ */ new Map();
@@ -2374,11 +2556,14 @@ var init_store = __esm({
                   avatarValue: existingAccount.avatarValue || this.computeInitials(existingAccount.name),
                   avatarUrl: existingAccount.avatarUrl || "",
                   profileImageUrl: existingAccount.profileImageUrl || "",
+                  emailVerified: Boolean(existingAccount.emailVerified),
+                  oauthSub: existingAccount.oauthSub,
                   createdAt: existingAccount.createdAt,
                   updatedAt: existingAccount.updatedAt
                 };
                 this.users.set(user2.id, user2);
               }
+              user2 = this.bindFounderRoleIfVerified(user2, Boolean(user2.emailVerified));
               const token2 = this.createSession(user2.id);
               this.saveToDiskSync();
               return { user: user2, token: token2 };
@@ -2402,8 +2587,10 @@ var init_store = __esm({
             avatarValue = this.computeInitials(data.name);
           }
         }
-        const isVerifiedFounder = normalizedEmail === FOUNDER_EMAIL;
-        const user = {
+        const isEmailVerified = Boolean(data.emailVerified);
+        const verificationToken = isEmailVerified ? void 0 : `vrf_${crypto.randomBytes(24).toString("hex")}`;
+        const verificationExpires = verificationToken ? Date.now() + 24 * 60 * 60 * 1e3 : void 0;
+        let user = {
           id: userId,
           email: data.email.trim(),
           name: data.name.trim(),
@@ -2412,10 +2599,12 @@ var init_store = __esm({
           avatarType,
           avatarValue,
           avatarUrl: profileImageUrl || "",
-          role: isVerifiedFounder ? "SUPER_ADMIN" : "USER",
-          isFounder: isVerifiedFounder,
+          role: "USER",
+          isFounder: false,
           status: "ACTIVE",
-          authProvider: "PASSWORD",
+          authProvider: data.oauthSub ? "GOOGLE_OAUTH" : "PASSWORD",
+          emailVerified: isEmailVerified,
+          oauthSub: data.oauthSub,
           createdAt: (/* @__PURE__ */ new Date()).toISOString(),
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
@@ -2430,18 +2619,25 @@ var init_store = __esm({
           avatarValue: user.avatarValue,
           passwordHash,
           salt,
+          emailVerified: isEmailVerified,
+          emailVerificationToken: verificationToken,
+          emailVerificationExpires: verificationExpires,
+          oauthSub: data.oauthSub,
           createdAt: user.createdAt,
           updatedAt: user.updatedAt
         };
         this.users.set(userId, user);
         this.userAccounts.set(normalizedEmail, account);
+        if (isEmailVerified) {
+          user = this.bindFounderRoleIfVerified(user, true);
+        }
         const token = this.createSession(userId);
         this.saveToDiskSync();
         if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), "saveUserAndAccount");
           this.persistEntity("users", user.id, null, user);
         }
-        return { user, token };
+        return { user, token, verificationToken };
       }
       getUserAccount(email) {
         const normalizedEmail = email.trim().toLowerCase();
@@ -2607,12 +2803,32 @@ var init_store = __esm({
         return user;
       }
       /**
-       * Binds immutable founder SUPER_ADMIN role only after verified authentication of dilip.madagari@gmail.com.
+       * Binds immutable founder SUPER_ADMIN role strictly after verified email ownership
+       * of dilip.madagari@gmail.com and locks privilege to that immutable user ID.
        */
-      bindFounderRoleIfVerified(user, verifiedAuth = false) {
-        if (!verifiedAuth || !user?.email) return user;
+      bindFounderRoleIfVerified(user, trustedEmailOwnership = false) {
+        if (!trustedEmailOwnership || !user?.email) return user;
         if (user.email.trim().toLowerCase() !== FOUNDER_EMAIL) return user;
+        if (!user.emailVerified) return user;
         if (user.id === DEMO_USER_ID || user.id === "usr_default_founder") return user;
+        if (!this.verifiedFounderUserId) {
+          for (const existing of this.users.values()) {
+            if (existing.email?.trim().toLowerCase() === FOUNDER_EMAIL && existing.emailVerified && existing.isFounder && existing.role === "SUPER_ADMIN") {
+              this.verifiedFounderUserId = existing.id;
+              break;
+            }
+          }
+        }
+        if (this.verifiedFounderUserId && this.verifiedFounderUserId !== user.id) {
+          this.recordSecurityEvent({
+            type: "AUTHZ_DENIED",
+            actorUserId: user.id,
+            actorEmailMasked: this.maskEmail(user.email),
+            summary: `Blocked secondary user ID ${user.id} from inheriting founder privilege bound to ${this.verifiedFounderUserId}`
+          });
+          return user;
+        }
+        this.verifiedFounderUserId = user.id;
         if (user.role !== "SUPER_ADMIN" || !user.isFounder) {
           user.role = "SUPER_ADMIN";
           user.isFounder = true;
@@ -2624,7 +2840,7 @@ var init_store = __esm({
             actorUserId: user.id,
             actorEmailMasked: this.maskEmail(user.email),
             targetUserId: user.id,
-            summary: `Bound immutable founder SUPER_ADMIN role to verified user ID ${user.id}`
+            summary: `Bound immutable founder SUPER_ADMIN role to verified email owner user ID ${user.id}`
           });
           if (neonAdapter.isAvailable()) {
             this.trackNeonWrite(neonAdapter.saveUser(user), "bindFounderUser");
@@ -2632,6 +2848,72 @@ var init_store = __esm({
           this.scheduleSave();
         }
         return user;
+      }
+      issueEmailVerificationToken(email) {
+        const normalizedEmail = email.trim().toLowerCase();
+        const account = this.getUserAccount(normalizedEmail);
+        if (!account) return null;
+        const token = `vrf_${crypto.randomBytes(24).toString("hex")}`;
+        account.emailVerificationToken = token;
+        account.emailVerificationExpires = Date.now() + 24 * 60 * 60 * 1e3;
+        account.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.userAccounts.set(normalizedEmail, account);
+        this.saveToDiskSync();
+        const user = this.getUser(account.id);
+        if (user && neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), "issueEmailVerificationToken");
+        }
+        return token;
+      }
+      verifyEmailByToken(token) {
+        const clean = (token || "").trim();
+        if (!clean) return null;
+        let matchedAccount;
+        for (const acc of this.userAccounts.values()) {
+          if (acc.emailVerificationToken && acc.emailVerificationToken === clean) {
+            matchedAccount = acc;
+            break;
+          }
+        }
+        if (!matchedAccount) return null;
+        if (matchedAccount.emailVerificationExpires && Date.now() > matchedAccount.emailVerificationExpires) {
+          return null;
+        }
+        matchedAccount.emailVerified = true;
+        matchedAccount.emailVerificationToken = void 0;
+        matchedAccount.emailVerificationExpires = void 0;
+        matchedAccount.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.userAccounts.set(matchedAccount.email.trim().toLowerCase(), matchedAccount);
+        let user = this.getUser(matchedAccount.id);
+        if (!user) {
+          user = {
+            id: matchedAccount.id,
+            email: matchedAccount.email,
+            name: matchedAccount.name,
+            displayName: matchedAccount.displayName || matchedAccount.name,
+            avatarType: matchedAccount.avatarType || "INITIALS",
+            avatarValue: matchedAccount.avatarValue || this.computeInitials(matchedAccount.name),
+            avatarUrl: matchedAccount.avatarUrl || "",
+            profileImageUrl: matchedAccount.profileImageUrl || "",
+            role: "USER",
+            isFounder: false,
+            status: "ACTIVE",
+            authProvider: "PASSWORD",
+            emailVerified: true,
+            createdAt: matchedAccount.createdAt,
+            updatedAt: matchedAccount.updatedAt
+          };
+        } else {
+          user.emailVerified = true;
+          user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        }
+        this.users.set(user.id, user);
+        user = this.bindFounderRoleIfVerified(user, true);
+        this.saveToDiskSync();
+        if (neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, matchedAccount), "verifyEmailByToken");
+        }
+        return { user, account: matchedAccount };
       }
       authenticateUser(email, password) {
         if (!password || !password.trim()) {
@@ -2674,7 +2956,10 @@ var init_store = __esm({
         if (user.status === "SUSPENDED") {
           return null;
         }
-        user = this.bindFounderRoleIfVerified(user, true);
+        if (account.emailVerified && !user.emailVerified) {
+          user.emailVerified = true;
+        }
+        user = this.bindFounderRoleIfVerified(user, Boolean(user.emailVerified));
         const token = this.createSession(user.id);
         this.saveToDiskSync();
         return { user, token };
@@ -2741,13 +3026,16 @@ var init_store = __esm({
         if (user.status === "SUSPENDED") {
           return null;
         }
-        user = this.bindFounderRoleIfVerified(user, true);
+        if (account.emailVerified && !user.emailVerified) {
+          user.emailVerified = true;
+        }
+        user = this.bindFounderRoleIfVerified(user, Boolean(user.emailVerified));
         const token = this.createSession(user.id);
         this.saveToDiskSync();
         return { user, token };
       }
       /**
-       * Issues a session ONLY after external cryptographic identity verification (e.g. verified Google OAuth id_token).
+       * Issues a session ONLY after external cryptographic identity verification (verified Google OAuth ID token).
        */
       issueSessionForVerifiedOAuth(params) {
         const normalizedEmail = params.email.trim().toLowerCase();
@@ -2760,19 +3048,120 @@ var init_store = __esm({
             email: normalizedEmail,
             password: randomPassword,
             name: params.name?.trim() || normalizedEmail.split("@")[0],
-            avatarUrl: params.avatarUrl
+            avatarUrl: params.avatarUrl,
+            emailVerified: true,
+            oauthSub: params.oauthSub
           });
-          user = reg.user;
-          user.authProvider = "GOOGLE_OAUTH";
-          user = this.bindFounderRoleIfVerified(user, true);
-          return { user, token: reg.token, isNewUser };
+          return { user: reg.user, token: reg.token, isNewUser };
         }
         if (user.status === "SUSPENDED") {
           throw new Error("Account is suspended. Contact administrator.");
         }
+        if (user.oauthSub && params.oauthSub && user.oauthSub !== params.oauthSub) {
+          this.recordSecurityEvent({
+            type: "AUTHZ_DENIED",
+            actorUserId: user.id,
+            actorEmailMasked: this.maskEmail(user.email),
+            summary: `Rejected Google OAuth subject mismatch for user ${user.id}`
+          });
+          throw new Error("Google account subject mismatch.");
+        }
+        user.emailVerified = true;
+        user.authProvider = "GOOGLE_OAUTH";
+        if (params.oauthSub && !user.oauthSub) {
+          user.oauthSub = params.oauthSub;
+        }
+        const account = this.getUserAccount(normalizedEmail);
+        if (account) {
+          account.emailVerified = true;
+          if (params.oauthSub && !account.oauthSub) account.oauthSub = params.oauthSub;
+          this.userAccounts.set(normalizedEmail, account);
+          if (neonAdapter.isAvailable()) {
+            this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), "oauthVerifyPersist");
+          }
+        }
         user = this.bindFounderRoleIfVerified(user, true);
         const token = this.createSession(user.id);
         return { user, token, isNewUser };
+      }
+      evictExpiredDemoWorkspaces() {
+        const now = Date.now();
+        for (const [tok, entry] of this.ephemeralDemoSessions.entries()) {
+          if (entry.expiresAt <= now) {
+            this.ephemeralDemoSessions.delete(tok);
+            this.workspaces.delete(entry.workspaceId);
+          }
+        }
+      }
+      createEphemeralDemoSession() {
+        this.evictExpiredDemoWorkspaces();
+        const demoUser = this.getUser(DEMO_USER_ID) || DEFAULT_USER;
+        const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
+        const suffix = crypto.randomBytes(6).toString("hex");
+        const sessWsId = `ws_demo_sess_${suffix}`;
+        const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
+        const sessWorkspace = {
+          ...baseWs,
+          id: sessWsId,
+          name: `${baseWs.name} (Session Sandbox)`,
+          createdAt: nowIso2,
+          updatedAt: nowIso2
+        };
+        this.workspaces.set(sessWsId, sessWorkspace);
+        for (const j of this.researchJobs.values()) {
+          if (j.workspaceId === DEMO_WORKSPACE_ID) {
+            const cloneId = `${j.id}_${suffix}`;
+            this.researchJobs.set(cloneId, { ...j, id: cloneId, workspaceId: sessWsId });
+          }
+        }
+        for (const t of this.tasks.values()) {
+          if (t.workspaceId === DEMO_WORKSPACE_ID) {
+            const cloneId = `${t.id}_${suffix}`;
+            this.tasks.set(cloneId, { ...t, id: cloneId, workspaceId: sessWsId });
+          }
+        }
+        const secret = process.env.JWT_SECRET || "researchflow_development_secret_key_2026";
+        const expiresAtMs = Date.now() + 2 * 60 * 60 * 1e3;
+        const payloadBase64 = Buffer.from(JSON.stringify({
+          uid: demoUser.id,
+          email: demoUser.email,
+          name: demoUser.name,
+          demoWsId: sessWsId,
+          isDemoSession: true,
+          iat: Date.now(),
+          exp: expiresAtMs
+        })).toString("base64url");
+        const signature = crypto.createHmac("sha256", secret).update(payloadBase64).digest("base64url");
+        const token = `tok_${payloadBase64}.${signature}`;
+        this.sessions.set(token, {
+          token,
+          userId: demoUser.id,
+          demoWorkspaceId: sessWsId,
+          createdAt: nowIso2,
+          expiresAt: new Date(expiresAtMs).toISOString()
+        });
+        this.ephemeralDemoSessions.set(token, { workspaceId: sessWsId, expiresAt: expiresAtMs });
+        return { user: demoUser, token, workspace: sessWorkspace };
+      }
+      getDemoSessionWorkspaceId(token) {
+        if (!token) return null;
+        this.evictExpiredDemoWorkspaces();
+        const sess = this.sessions.get(token);
+        if (sess?.demoWorkspaceId) return sess.demoWorkspaceId;
+        const ephem = this.ephemeralDemoSessions.get(token);
+        if (ephem) return ephem.workspaceId;
+        if (token.startsWith("tok_") && token.includes(".")) {
+          try {
+            const payloadBase64 = token.substring(4).split(".")[0];
+            const raw = Buffer.from(payloadBase64, "base64url").toString("utf-8");
+            const payload = JSON.parse(raw);
+            if (payload?.isDemoSession && typeof payload?.demoWsId === "string") {
+              return payload.demoWsId;
+            }
+          } catch {
+          }
+        }
+        return null;
       }
       createSession(userId) {
         const user = this.getUser(userId);
@@ -2866,12 +3255,22 @@ var init_store = __esm({
             if (user.status === "SUSPENDED") {
               return null;
             }
-            if (user.email?.toLowerCase() === FOUNDER_EMAIL && this.userAccounts.has(FOUNDER_EMAIL)) {
+            if (user.email?.toLowerCase() === FOUNDER_EMAIL && user.emailVerified && this.userAccounts.has(FOUNDER_EMAIL)) {
               user = this.bindFounderRoleIfVerified(user, true);
+            }
+            if (payload.isDemoSession && payload.demoWsId && !this.workspaces.has(payload.demoWsId)) {
+              const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
+              this.workspaces.set(payload.demoWsId, {
+                ...baseWs,
+                id: payload.demoWsId,
+                name: `${baseWs.name} (Session Sandbox)`
+              });
+              this.ephemeralDemoSessions.set(token, { workspaceId: payload.demoWsId, expiresAt: payload.exp });
             }
             this.sessions.set(token, {
               token,
               userId: user.id,
+              demoWorkspaceId: payload.demoWsId,
               createdAt: new Date(payload.iat || Date.now()).toISOString(),
               expiresAt: new Date(payload.exp).toISOString()
             });
@@ -2885,9 +3284,17 @@ var init_store = __esm({
       }
       invalidateSession(token) {
         if (!token) return false;
+        const ephem = this.ephemeralDemoSessions.get(token);
+        if (ephem) {
+          this.workspaces.delete(ephem.workspaceId);
+          this.ephemeralDemoSessions.delete(token);
+        }
         this.sessions.delete(token);
         this.revokedTokens.add(token);
         this.saveToDiskSync();
+        if (neonAdapter.isAvailable()) {
+          this.trackNeonWrite(neonAdapter.revokeSession(token), "revokeSession");
+        }
         logger.info("[AUTH] Session invalidated on logout");
         return true;
       }
@@ -12470,6 +12877,160 @@ Generate JSON with:
   }
 });
 
+// server/crawler/ssrfGuard.ts
+import dns from "dns";
+function isPrivateIPv4(ip) {
+  const trimmed = ip.trim();
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(trimmed)) {
+    return true;
+  }
+  const ipv4Regex = /^(\d{1,3}|0x[0-9a-f]+|0\d+)\.(\d{1,3}|0x[0-9a-f]+|0\d+)\.(\d{1,3}|0x[0-9a-f]+|0\d+)\.(\d{1,3}|0x[0-9a-f]+|0\d+)$/i;
+  const match = trimmed.match(ipv4Regex);
+  if (!match) return false;
+  const parseOctet = (s) => s.startsWith("0x") || s.startsWith("0X") ? parseInt(s, 16) : s.length > 1 && s.startsWith("0") ? parseInt(s, 8) : parseInt(s, 10);
+  const a = parseOctet(match[1]);
+  const b = parseOctet(match[2]);
+  const c = parseOctet(match[3]);
+  const d = parseOctet(match[4]);
+  if ([a, b, c, d].some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 0) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
+}
+function isPrivateIPv6(ip) {
+  const normalized = ip.toLowerCase().trim().replace(/^\[|\]$/g, "").split("%")[0];
+  if (!normalized.includes(":")) return false;
+  if (normalized === "::1" || normalized === "::" || normalized === "0:0:0:0:0:0:0:1") return true;
+  if (/^fe[89ab][0-9a-f]:/.test(normalized)) return true;
+  if (/^(fc|fd)[0-9a-f]{2}:/.test(normalized)) return true;
+  if (normalized.startsWith("::ffff:")) {
+    const mapped = normalized.replace("::ffff:", "");
+    if (mapped.includes(".")) return isPrivateIPv4(mapped);
+    const hexParts = mapped.split(":").map((p) => parseInt(p, 16));
+    if (hexParts.length === 2 && hexParts.every((n) => !Number.isNaN(n))) {
+      const hi = hexParts[0];
+      const lo = hexParts[1];
+      const dotted = `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
+      return isPrivateIPv4(dotted);
+    }
+    return true;
+  }
+  return false;
+}
+async function validateSafeUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return { isValid: false, reason: "Empty or non-string URL provided." };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { isValid: false, reason: "Invalid URL syntax." };
+  }
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    return {
+      isValid: false,
+      reason: `Unsupported protocol "${parsed.protocol}". Only HTTP and HTTPS are permitted.`
+    };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const forbiddenHostnames = [
+    "localhost",
+    "localhost.localdomain",
+    "ip6-localhost",
+    "ip6-loopback",
+    "instance-data",
+    "metadata.google.internal",
+    "metadata"
+  ];
+  if (forbiddenHostnames.includes(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
+    return {
+      isValid: false,
+      isPrivateOrInternal: true,
+      reason: `Access to internal host "${hostname}" is blocked for security (SSRF prevention).`
+    };
+  }
+  if (isPrivateIPv4(hostname) || isPrivateIPv6(hostname)) {
+    return {
+      isValid: false,
+      isPrivateOrInternal: true,
+      reason: `Access to private IP address "${hostname}" is blocked (SSRF prevention).`
+    };
+  }
+  try {
+    const lookup = await dns.promises.lookup(hostname, { all: true });
+    for (const record of lookup) {
+      if (record.family === 4 && isPrivateIPv4(record.address)) {
+        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv4 ${record.address}`);
+        return {
+          isValid: false,
+          isPrivateOrInternal: true,
+          reason: `Domain ${hostname} resolves to private/internal network IP (${record.address}). Access denied.`
+        };
+      }
+      if (record.family === 6 && isPrivateIPv6(record.address)) {
+        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv6 ${record.address}`);
+        return {
+          isValid: false,
+          isPrivateOrInternal: true,
+          reason: `Domain ${hostname} resolves to private/internal IPv6 address (${record.address}). Access denied.`
+        };
+      }
+    }
+  } catch (dnsErr) {
+    const isPublicTld = /\.(com|org|net|io|ai|dev|co|app|tech|edu|gov)$/i.test(hostname);
+    if (isPublicTld && !hostname.includes("localhost") && !hostname.includes("internal")) {
+      return {
+        isValid: true,
+        sanitizedUrl: parsed.toString()
+      };
+    }
+    return {
+      isValid: false,
+      reason: `Cannot resolve domain "${hostname}": ${dnsErr.message || "DNS lookup failed."}`
+    };
+  }
+  return {
+    isValid: true,
+    sanitizedUrl: parsed.toString()
+  };
+}
+async function safeFetchWithRedirectGuard(rawUrl, init = {}, maxRedirects = 3) {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const check = await validateSafeUrl(currentUrl);
+    if (!check.isValid || !check.sanitizedUrl) {
+      throw new Error(check.reason || "SSRF validation rejected URL.");
+    }
+    const res = await fetch(check.sanitizedUrl, {
+      ...init,
+      redirect: "manual"
+    });
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const loc = res.headers.get("location");
+      if (!loc) return res;
+      if (hop === maxRedirects) {
+        throw new Error(`Exceeded maximum redirect hops (${maxRedirects}).`);
+      }
+      currentUrl = new URL(loc, check.sanitizedUrl).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error("Redirect limit exceeded during safe fetch.");
+}
+var init_ssrfGuard = __esm({
+  "server/crawler/ssrfGuard.ts"() {
+    init_logger();
+  }
+});
+
 // server/research/fetcher.ts
 import crypto3 from "crypto";
 import * as cheerio from "cheerio";
@@ -12502,6 +13063,7 @@ var init_fetcher = __esm({
   "server/research/fetcher.ts"() {
     init_logger();
     init_gemini();
+    init_ssrfGuard();
     FETCH_CACHE_TTL_MS = 10 * 60 * 1e3;
     HttpResearchTool = class {
       constructor(timeoutMs = 12e3, maxContentLength = 15e3) {
@@ -12558,7 +13120,19 @@ var init_fetcher = __esm({
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.timeoutMs);
         try {
-          const response = await fetch(validUrl.toString(), {
+          const ssrfCheck = await validateSafeUrl(validUrl.toString());
+          if (!ssrfCheck.isValid) {
+            return {
+              title: "Blocked Private Network URL",
+              rawTextSnippet: "",
+              wordCount: 0,
+              httpStatus: 403,
+              success: false,
+              failureReason: "BLOCKED",
+              errorMessage: ssrfCheck.reason || "URL blocked by SSRF security policy."
+            };
+          }
+          const response = await safeFetchWithRedirectGuard(validUrl.toString(), {
             signal: controller.signal,
             headers: {
               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -12571,7 +13145,7 @@ var init_fetcher = __esm({
           let activeResponse = response;
           if (activeResponse.status === 429) {
             await new Promise((resolve) => setTimeout(resolve, 600));
-            activeResponse = await fetch(validUrl.toString(), {
+            activeResponse = await safeFetchWithRedirectGuard(validUrl.toString(), {
               headers: {
                 "User-Agent": "ResearchFlowAI/1.0 (+https://researchflow.ai)",
                 Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -15401,6 +15975,8 @@ var init_researchService = __esm({
                   workspaceId: resolvedWsId
                 });
                 for (const item of extracted) {
+                  const hasSupport = Boolean(item.supportingText && item.supportingText.trim().length >= 12 && src.url);
+                  const verificationStatus = item.evidenceType === "INFERENCE" || item.evidenceType === "RECOMMENDATION" ? "AI_INTERPRETATION" : hasSupport ? "SOURCE_SUPPORTED" : "UNVERIFIED_INFERENCE";
                   const ev = {
                     id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                     researchJobId: job.id,
@@ -15414,7 +15990,10 @@ var init_researchService = __esm({
                     retrievedAt: src.retrievedAt,
                     evidenceType: item.evidenceType,
                     confidence: item.confidence,
-                    normalizedValue: item.normalizedValue
+                    normalizedValue: item.normalizedValue,
+                    isVerified: false,
+                    verificationStatus,
+                    verificationRationale: verificationStatus === "SOURCE_SUPPORTED" ? "Direct excerpt captured from retrieved source; content hash checks integrity only, not external truth." : verificationStatus === "AI_INTERPRETATION" ? "Derived by AI analysis from retrieved source text; requires factual corroboration or user confirmation." : "Unsupported inference lacking verbatim source excerpt."
                   };
                   db.saveEvidence(ev);
                   extractedCount++;
@@ -16796,9 +17375,11 @@ import express from "express";
 // server/api/routes.ts
 init_store();
 init_researchService();
+init_ssrfGuard();
 init_conflictService();
 init_evaluationService();
 import crypto11 from "crypto";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Router } from "express";
 
 // server/services/demoService.ts
@@ -20270,127 +20851,16 @@ init_logger();
 // server/services/companyIntelligenceService.ts
 init_store();
 init_logger();
-
-// server/crawler/ssrfGuard.ts
-init_logger();
-import dns from "dns";
-function isPrivateIPv4(ip) {
-  const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-  const match = ip.trim().match(ipv4Regex);
-  if (!match) return false;
-  const a = parseInt(match[1], 10);
-  const b = parseInt(match[2], 10);
-  const c = parseInt(match[3], 10);
-  const d = parseInt(match[4], 10);
-  if (a > 255 || b > 255 || c > 255 || d > 255) return true;
-  if (a === 127) return true;
-  if (a === 10) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 0) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224 && a <= 239) return true;
-  if (a >= 240) return true;
-  return false;
-}
-function isPrivateIPv6(ip) {
-  if (!ip.includes(":")) return false;
-  const normalized = ip.toLowerCase().trim();
-  if (normalized === "::1" || normalized === "::") return true;
-  if (normalized.startsWith("fe80:") || normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) return true;
-  if (normalized.startsWith("fc00:") || normalized.startsWith("fd")) return true;
-  if (normalized.startsWith("::ffff:")) {
-    const ipv4 = normalized.replace("::ffff:", "");
-    return isPrivateIPv4(ipv4);
-  }
-  return false;
-}
-async function validateSafeUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") {
-    return { isValid: false, reason: "Empty or non-string URL provided." };
-  }
-  let parsed;
-  try {
-    parsed = new URL(rawUrl.trim());
-  } catch {
-    return { isValid: false, reason: "Invalid URL syntax." };
-  }
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    return {
-      isValid: false,
-      reason: `Unsupported protocol "${parsed.protocol}". Only HTTP and HTTPS are permitted.`
-    };
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const forbiddenHostnames = [
-    "localhost",
-    "localhost.localdomain",
-    "ip6-localhost",
-    "ip6-loopback",
-    "instance-data",
-    "metadata.google.internal",
-    "metadata"
-  ];
-  if (forbiddenHostnames.includes(hostname) || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) {
-    return {
-      isValid: false,
-      isPrivateOrInternal: true,
-      reason: `Access to internal host "${hostname}" is blocked for security (SSRF prevention).`
-    };
-  }
-  if (isPrivateIPv4(hostname) || isPrivateIPv6(hostname)) {
-    return {
-      isValid: false,
-      isPrivateOrInternal: true,
-      reason: `Access to private IP address "${hostname}" is blocked (SSRF prevention).`
-    };
-  }
-  try {
-    const lookup = await dns.promises.lookup(hostname, { all: true });
-    for (const record of lookup) {
-      if (record.family === 4 && isPrivateIPv4(record.address)) {
-        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv4 ${record.address}`);
-        return {
-          isValid: false,
-          isPrivateOrInternal: true,
-          reason: `Domain ${hostname} resolves to private/internal network IP (${record.address}). Access denied.`
-        };
-      }
-      if (record.family === 6 && isPrivateIPv6(record.address)) {
-        logger.warn(`SSRF Block: Domain ${hostname} resolves to private IPv6 ${record.address}`);
-        return {
-          isValid: false,
-          isPrivateOrInternal: true,
-          reason: `Domain ${hostname} resolves to private/internal IPv6 address (${record.address}). Access denied.`
-        };
-      }
-    }
-  } catch (dnsErr) {
-    const isPublicTld = /\.(com|org|net|io|ai|dev|co|app|tech|edu|gov)$/i.test(hostname);
-    if (isPublicTld && !hostname.includes("localhost") && !hostname.includes("internal")) {
-      return {
-        isValid: true,
-        sanitizedUrl: parsed.toString()
-      };
-    }
-    return {
-      isValid: false,
-      reason: `Cannot resolve domain "${hostname}": ${dnsErr.message || "DNS lookup failed."}`
-    };
-  }
-  return {
-    isValid: true,
-    sanitizedUrl: parsed.toString()
-  };
-}
+init_ssrfGuard();
 
 // server/crawler/deepCrawler.ts
 init_logger();
+init_ssrfGuard();
 import crypto8 from "crypto";
 
 // server/crawler/sitemapParser.ts
 init_logger();
+init_ssrfGuard();
 function categorizeUrlPath(urlStr) {
   try {
     const parsed = new URL(urlStr);
@@ -20653,14 +21123,13 @@ var DeepCompanyCrawler = class {
         currentUrl: current.url
       });
       try {
-        const response = await fetch(safeCheck.sanitizedUrl, {
+        const response = await safeFetchWithRedirectGuard(safeCheck.sanitizedUrl, {
           headers: {
             "User-Agent": this.userAgent,
             Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9"
           },
-          signal: AbortSignal.timeout(timeoutMs),
-          redirect: "follow"
+          signal: AbortSignal.timeout(timeoutMs)
         });
         const status = response.status;
         if (!response.ok) {
@@ -20938,60 +21407,121 @@ var CompanyIntelligenceService = class {
   constructor() {
     this.crawler = new DeepCompanyCrawler();
   }
+  isRealUserValue(val) {
+    if (!val) return false;
+    const clean = val.trim();
+    if (!clean) return false;
+    const lower = clean.toLowerCase();
+    if (lower.startsWith("autonomous market intelligence and campaign workspace for ") || lower === "technology & digital services" || lower === "founders, marketers, and decision makers" || clean.endsWith("'s Product") || clean.endsWith("'s Company")) {
+      return false;
+    }
+    return true;
+  }
   /**
    * Calculates profile completeness score (0-100) strictly from actual user-supplied fields
-   * and returns the exact list of missing fields (zero fabricated defaults).
+   * and returns field-level weights and missing fields (zero fabricated defaults).
    */
   calculateCompletenessDetails(profile) {
+    const specs = [
+      { field: "companyName", label: "Company Name", weight: 10, check: () => this.isRealUserValue(profile.companyName) && (profile.companyName?.trim().length || 0) > 1 },
+      { field: "website", label: "Official Website URL", weight: 15, check: () => this.isRealUserValue(profile.website) && (profile.website?.trim().length || 0) > 3 },
+      { field: "description", label: "Company Description", weight: 15, check: () => this.isRealUserValue(profile.description) && (profile.description?.trim().length || 0) > 20 },
+      { field: "industry", label: "Industry Category", weight: 10, check: () => this.isRealUserValue(profile.industry) && (profile.industry?.trim().length || 0) > 2 },
+      { field: "businessModel", label: "Business Model (B2B/B2C/SaaS)", weight: 10, check: () => Boolean(profile.businessModel) },
+      { field: "stage", label: "Company Stage", weight: 10, check: () => Boolean(profile.stage) },
+      { field: "marketsServed", label: "Target Markets", weight: 10, check: () => Array.isArray(profile.marketsServed) && profile.marketsServed.some((m) => this.isRealUserValue(m)) },
+      { field: "primaryObjective", label: "Primary Strategic Objective", weight: 10, check: () => this.isRealUserValue(profile.primaryObjective) && (profile.primaryObjective?.trim().length || 0) > 10 },
+      { field: "customerSegments", label: "Target Customer Segments", weight: 10, check: () => Array.isArray(profile.customerSegments) && profile.customerSegments.some((s) => this.isRealUserValue(s)) }
+    ];
     let score = 0;
     const missingFields = [];
-    if (profile.companyName && profile.companyName.trim().length > 1) score += 10;
-    else missingFields.push("Company Name");
-    if (profile.website && profile.website.trim().length > 3) score += 15;
-    else missingFields.push("Official Website URL");
-    if (profile.description && profile.description.trim().length > 20) score += 15;
-    else missingFields.push("Company Description");
-    if (profile.industry && profile.industry.trim().length > 2) score += 10;
-    else missingFields.push("Industry Category");
-    if (profile.businessModel) score += 10;
-    else missingFields.push("Business Model (B2B/B2C/SaaS)");
-    if (profile.stage) score += 10;
-    else missingFields.push("Company Stage");
-    if (profile.marketsServed && profile.marketsServed.length > 0) score += 10;
-    else missingFields.push("Target Markets");
-    if (profile.primaryObjective && profile.primaryObjective.trim().length > 10) score += 10;
-    else missingFields.push("Primary Strategic Objective");
-    if (profile.customerSegments && profile.customerSegments.length > 0) score += 10;
-    else missingFields.push("Target Customer Segments");
+    const breakdown = specs.map((spec) => {
+      const populated = spec.check();
+      if (populated) score += spec.weight;
+      else missingFields.push(spec.label);
+      return {
+        field: spec.field,
+        label: spec.label,
+        weight: spec.weight,
+        populated,
+        source: populated ? "USER_SUPPLIED" : "EMPTY"
+      };
+    });
+    const clamped = Math.min(100, Math.max(0, score));
     return {
-      score: Math.min(100, Math.max(0, score)),
-      missingFields
+      score: clamped,
+      initialized: clamped > 0,
+      missingFields,
+      breakdown
     };
   }
   calculateCompleteness(profile) {
     return this.calculateCompletenessDetails(profile).score;
   }
   /**
-   * Computes empirical verification coverage (0-100) separately from profile completeness.
+   * Computes empirical Evidence Coverage, Verification Coverage, Source Connectivity, and Research Freshness
+   * completely separate from user-entered Profile Completeness and content SHA-256 checksums.
    */
-  calculateVerificationCoverage(workspaceId) {
+  computeEmpiricalMetrics(workspaceId) {
     const props = db.getDigitalProperties(workspaceId);
+    const connectedCount = props.filter((p) => p.status === "CONNECTED").length;
+    const sourceConnectivity = props.length > 0 ? Math.round(connectedCount / props.length * 100) : 0;
+    const jobs = db.listResearchJobs(workspaceId);
+    const evidenceList = jobs.flatMap((j) => db.listEvidence(j.id));
+    const allSources = jobs.flatMap((j) => db.listSources(j.id));
+    const supportedCount = evidenceList.filter((e) => Boolean(e.supportingText && e.sourceUrl)).length;
+    const evidenceCoverage = evidenceList.length > 0 ? Math.round(supportedCount / evidenceList.length * 100) : 0;
     const bi = db.getBusinessIntelligenceProfile(workspaceId);
-    const verifiedFacts = (bi?.whatWeKnow?.filter((f) => Boolean(f.sourceUrl) || f.isUserVerified).length || 0) + (bi?.whatIndependentSourcesConfirm?.length || 0);
-    const activeSources = props.filter((p) => p.status === "CONNECTED").length;
-    if (verifiedFacts === 0 && activeSources === 0) return 0;
-    return Math.min(100, Math.round(activeSources * 15 + verifiedFacts * 10));
+    const biVerifiedCount = (bi?.whatIndependentSourcesConfirm?.length || 0) + (bi?.whatWeKnow?.filter((f) => f.isUserVerified).length || 0);
+    const confirmedEvidenceCount = evidenceList.filter(
+      (e) => e.isVerified || e.verificationStatus === "CORROBORATED" || e.verificationStatus === "USER_CONFIRMED"
+    ).length;
+    const totalClaims = evidenceList.length + (bi?.whatWeKnow?.length || 0);
+    const verificationCoverage = totalClaims > 0 ? Math.min(100, Math.round((confirmedEvidenceCount + biVerifiedCount) / totalClaims * 100)) : 0;
+    const timestamps = [
+      ...allSources.map((s) => s.retrievedAt).filter(Boolean),
+      ...db.getDeepCrawlJobs(workspaceId).map((c) => c.completedAt || c.startedAt).filter(Boolean)
+    ].map((t) => new Date(t).getTime()).filter((ms) => !Number.isNaN(ms));
+    if (timestamps.length === 0) {
+      return {
+        evidenceCoverage,
+        verificationCoverage,
+        sourceConnectivity,
+        researchFreshness: { status: "NONE" }
+      };
+    }
+    const latestMs = Math.max(...timestamps);
+    const ageDays = (Date.now() - latestMs) / (1e3 * 60 * 60 * 24);
+    const status = ageDays <= 7 ? "FRESH" : ageDays <= 30 ? "AGING" : "STALE";
+    return {
+      evidenceCoverage,
+      verificationCoverage,
+      sourceConnectivity,
+      researchFreshness: {
+        status,
+        lastRetrievedAt: new Date(latestMs).toISOString()
+      }
+    };
+  }
+  calculateVerificationCoverage(workspaceId) {
+    return this.computeEmpiricalMetrics(workspaceId).verificationCoverage;
   }
   /**
    * Retrieves existing CompanyProfile or initializes an honest minimal baseline from user-provided Workspace metadata
    */
   async getOrInitProfile(workspaceId) {
     const existing = db.getCompanyProfile(workspaceId);
+    const emp = this.computeEmpiricalMetrics(workspaceId);
     if (existing) {
       const details2 = this.calculateCompletenessDetails(existing);
+      existing.profileInitialized = details2.initialized;
       existing.profileCompleteness = details2.score;
+      existing.completenessBreakdown = details2.breakdown;
       existing.missingFields = details2.missingFields;
-      existing.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
+      existing.evidenceCoverage = emp.evidenceCoverage;
+      existing.verificationCoverage = emp.verificationCoverage;
+      existing.sourceConnectivity = emp.sourceConnectivity;
+      existing.researchFreshness = emp.researchFreshness;
       return existing;
     }
     const ws = db.getWorkspace(workspaceId);
@@ -20999,23 +21529,29 @@ var CompanyIntelligenceService = class {
     const initial = {
       id: `cp_${workspaceId}`,
       workspaceId,
-      companyName: ws?.businessName?.trim() || "",
+      companyName: this.isRealUserValue(ws?.businessName) ? ws.businessName.trim() : "",
       website: "",
-      description: ws?.description?.trim() || "",
-      industry: ws?.industry?.trim() || "",
+      description: this.isRealUserValue(ws?.description) ? ws.description.trim() : "",
+      industry: this.isRealUserValue(ws?.industry) ? ws.industry.trim() : "",
       businessModel: void 0,
       stage: void 0,
       marketsServed: [],
       primaryObjective: "",
-      customerSegments: ws?.targetAudience?.trim() ? [ws.targetAudience.trim()] : [],
+      customerSegments: this.isRealUserValue(ws?.targetAudience) ? [ws.targetAudience.trim()] : [],
+      profileInitialized: false,
       profileCompleteness: 0,
-      verificationCoverage: 0,
+      evidenceCoverage: emp.evidenceCoverage,
+      verificationCoverage: emp.verificationCoverage,
+      sourceConnectivity: emp.sourceConnectivity,
+      researchFreshness: emp.researchFreshness,
       missingFields: [],
       createdAt: now,
       updatedAt: now
     };
     const details = this.calculateCompletenessDetails(initial);
+    initial.profileInitialized = details.initialized;
     initial.profileCompleteness = details.score;
+    initial.completenessBreakdown = details.breakdown;
     initial.missingFields = details.missingFields;
     return db.saveCompanyProfile(initial);
   }
@@ -21031,9 +21567,15 @@ var CompanyIntelligenceService = class {
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     const details = this.calculateCompletenessDetails(updated);
+    const emp = this.computeEmpiricalMetrics(workspaceId);
+    updated.profileInitialized = details.initialized;
     updated.profileCompleteness = details.score;
+    updated.completenessBreakdown = details.breakdown;
     updated.missingFields = details.missingFields;
-    updated.verificationCoverage = this.calculateVerificationCoverage(workspaceId);
+    updated.evidenceCoverage = emp.evidenceCoverage;
+    updated.verificationCoverage = emp.verificationCoverage;
+    updated.sourceConnectivity = emp.sourceConnectivity;
+    updated.researchFreshness = emp.researchFreshness;
     db.saveCompanyProfile(updated);
     const ws = db.getWorkspace(workspaceId);
     if (ws) {
@@ -22288,6 +22830,44 @@ var EmailService = class {
       return { success: false, error: err.message };
     }
   }
+  async sendVerificationEmail(params) {
+    if (!this.isConfigured()) {
+      return { success: false, error: "Email service is not configured" };
+    }
+    const { to, verificationToken, userName = "Founder", origin } = params;
+    const baseUrl = origin || process.env.APP_URL || "https://research-flow-ai-nine.vercel.app";
+    const verifyUrl = `${baseUrl}/#verify-email?token=${encodeURIComponent(verificationToken)}`;
+    const htmlContent = `
+      <div style="font-family:Inter,-apple-system,sans-serif;max-width:540px;margin:0 auto;padding:24px;background:#0A0B0F;color:#F8FAFC;border-radius:12px;">
+        <h2 style="margin:0 0 12px 0;color:#F8FAFC;">Verify your ResearchFlow AI email</h2>
+        <p style="color:#CBD5E1;font-size:14px;line-height:1.6;">Hello ${userName}, confirm your email address to activate verified workspace &amp; account security controls.</p>
+        <p style="margin:24px 0;"><a href="${verifyUrl}" style="display:inline-block;background:#1D4ED8;color:#FFFFFF;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;">Verify Email Address</a></p>
+        <p style="color:#64748B;font-size:12px;">Token expires in 24 hours.</p>
+      </div>
+    `;
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`
+        },
+        body: JSON.stringify({
+          from: this.fromEmail,
+          to: [to],
+          subject: "Verify your ResearchFlow AI email address",
+          html: htmlContent
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        return { success: false, error: data.message || "Failed to deliver verification email" };
+      }
+      return { success: true, messageId: data.id };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }
 };
 var emailService = new EmailService();
 
@@ -23221,7 +23801,37 @@ var moatEvaluationService = {
 // server/api/routes.ts
 init_jsonParser();
 var apiRouter = Router();
+var GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
+var rateLimitBuckets = /* @__PURE__ */ new Map();
+function checkRateLimit(key, maxRequests, windowMs) {
+  const now = Date.now();
+  const existing = rateLimitBuckets.get(key);
+  if (!existing || now > existing.resetAt) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  existing.count += 1;
+  if (existing.count > maxRequests) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1e3)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+function getRequestToken(req) {
+  const authHeader = req.headers["authorization"] || "";
+  return authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : (req.headers["x-session-token"] || "").trim();
+}
+function sendHttpError(res, status, error, code) {
+  return res.status(status).json({ error, ...code ? { code } : {} });
+}
 apiRouter.use(async (req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("X-XSS-Protection", "0");
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
   try {
     await db.ensureHydrated();
     if (req.method !== "OPTIONS") {
@@ -23232,7 +23842,21 @@ apiRouter.use(async (req, res, next) => {
   }
   if (req.method !== "OPTIONS") {
     const reqPath = (req.path || "").toLowerCase();
-    const isPublicRoute = reqPath === "/health" || reqPath === "/auth/login" || reqPath === "/auth/signup" || reqPath === "/auth/register" || reqPath === "/auth/forgot-password" || reqPath === "/auth/reset-password" || reqPath === "/auth/logout" || reqPath === "/auth/google" || reqPath === "/auth/demo" || reqPath === "/billing/plans" || reqPath === "/billing/webhook" || reqPath.startsWith("/share/research/");
+    const clientIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "unknown";
+    if (reqPath.startsWith("/auth/") && reqPath !== "/auth/me" && reqPath !== "/auth/profile") {
+      const rl = checkRateLimit(`auth:${clientIp}:${reqPath}`, 40, 6e4);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Too many authentication attempts. Please wait briefly.", retryAfterSec: rl.retryAfterSec });
+      }
+    } else if (req.method === "POST" && (reqPath === "/research/jobs" || reqPath === "/company/crawl" || reqPath === "/ai/openrouter/collaborate")) {
+      const rl = checkRateLimit(`heavy:${clientIp}:${reqPath}`, 20, 6e4);
+      if (!rl.allowed) {
+        res.setHeader("Retry-After", String(rl.retryAfterSec));
+        return res.status(429).json({ error: "Rate limit exceeded for heavy intelligence operation.", retryAfterSec: rl.retryAfterSec });
+      }
+    }
+    const isPublicRoute = reqPath === "/health" || reqPath === "/auth/login" || reqPath === "/auth/signup" || reqPath === "/auth/register" || reqPath === "/auth/forgot-password" || reqPath === "/auth/reset-password" || reqPath === "/auth/verify-email" || reqPath === "/auth/logout" || reqPath === "/auth/google" || reqPath === "/auth/demo" || reqPath === "/billing/plans" || reqPath === "/billing/webhook" || reqPath.startsWith("/share/research/");
     if (!isPublicRoute) {
       const user = getAuthUser(req);
       const isDemoSandbox = req.headers["x-demo-mode"] === "true" && !req.headers["authorization"];
@@ -23246,10 +23870,32 @@ apiRouter.use(async (req, res, next) => {
             summary: `Blocked unauthenticated request targeting workspace ${attemptedWs}`
           });
         }
-        return res.status(401).json({ error: "Authentication required. Please log in or enter Demo Mode." });
+        return sendHttpError(res, 401, "Authentication required. Please log in or enter Demo Mode.", "UNAUTHENTICATED");
       }
       if (user && user.status === "SUSPENDED") {
-        return res.status(403).json({ error: "Account suspended. Contact administrator." });
+        return sendHttpError(res, 403, "Account suspended. Contact administrator.", "ACCOUNT_SUSPENDED");
+      }
+      const requestedWsId = (req.headers["x-workspace-id"] || "").trim();
+      if (requestedWsId) {
+        try {
+          const authorizedWsId = getWorkspaceId(req, res);
+          if (authorizedWsId === DEMO_WORKSPACE_ID && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+            return sendHttpError(
+              res,
+              403,
+              "Reference demo workspace is read-only. Start an interactive Demo Session via /api/auth/demo or sign up for your private workspace.",
+              "DEMO_READ_ONLY"
+            );
+          }
+        } catch (authErr) {
+          if (authErr?.message === "UNAUTHENTICATED") {
+            return sendHttpError(res, 401, "Authentication required. Please sign in.", "UNAUTHENTICATED");
+          }
+          if (authErr?.message === "UNAUTHORIZED_WORKSPACE" || authErr?.message === "ACCOUNT_SUSPENDED") {
+            return sendHttpError(res, 403, "Access denied: You are not authorized for this workspace.", "UNAUTHORIZED_WORKSPACE");
+          }
+          return sendHttpError(res, 403, authErr?.message || "Workspace authorization failed.", "UNAUTHORIZED_WORKSPACE");
+        }
       }
     }
   }
@@ -23267,8 +23913,7 @@ apiRouter.use(async (req, res, next) => {
   next();
 });
 function getAuthUser(req) {
-  const authHeader = req.headers["authorization"] || "";
-  const tokenFromHeader = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : req.headers["x-session-token"];
+  const tokenFromHeader = getRequestToken(req);
   if (tokenFromHeader) {
     const user = db.getSessionUser(tokenFromHeader);
     if (!user || user.status === "SUSPENDED") return null;
@@ -23282,19 +23927,22 @@ function getAuthUser(req) {
 }
 function getWorkspaceId(req, res) {
   const user = getAuthUser(req);
+  const tokenFromHeader = getRequestToken(req);
   const requestedWsId = (req.headers["x-workspace-id"] || "").trim();
   const isDemoHeader = req.headers["x-demo-mode"] === "true";
   if (!user) {
     if (isDemoHeader && !req.headers["authorization"]) {
       return DEMO_WORKSPACE_ID;
     }
-    throw new Error("UNAUTHENTICATED");
+    throw Object.assign(new Error("UNAUTHENTICATED"), { statusCode: 401 });
   }
   if (user.status === "SUSPENDED") {
-    throw new Error("ACCOUNT_SUSPENDED");
+    throw Object.assign(new Error("ACCOUNT_SUSPENDED"), { statusCode: 403 });
   }
   if (user.id === "usr_demo_founder") {
-    if (requestedWsId && requestedWsId !== DEMO_WORKSPACE_ID) {
+    const ephemWsId = db.getDemoSessionWorkspaceId(tokenFromHeader);
+    const allowedDemoWs = ephemWsId || DEMO_WORKSPACE_ID;
+    if (requestedWsId && requestedWsId !== allowedDemoWs && requestedWsId !== DEMO_WORKSPACE_ID) {
       db.recordSecurityEvent({
         type: "CROSS_TENANT_BLOCKED",
         actorUserId: user.id,
@@ -23302,9 +23950,12 @@ function getWorkspaceId(req, res) {
         endpoint: req.originalUrl,
         summary: `Blocked demo session from accessing workspace ${requestedWsId}`
       });
-      throw new Error("UNAUTHORIZED_WORKSPACE");
+      throw Object.assign(new Error("UNAUTHORIZED_WORKSPACE"), { statusCode: 403 });
     }
-    return DEMO_WORKSPACE_ID;
+    if (requestedWsId === DEMO_WORKSPACE_ID) {
+      return DEMO_WORKSPACE_ID;
+    }
+    return allowedDemoWs;
   }
   const userWorkspaces = db.getWorkspacesForUser(user.id);
   if (requestedWsId) {
@@ -23321,7 +23972,7 @@ function getWorkspaceId(req, res) {
         endpoint: req.originalUrl,
         summary: `Blocked unauthorized workspace access to ${requestedWsId}`
       });
-      throw new Error("UNAUTHORIZED_WORKSPACE");
+      throw Object.assign(new Error("UNAUTHORIZED_WORKSPACE"), { statusCode: 403 });
     }
     return requestedWsId;
   }
@@ -23333,9 +23984,11 @@ var handleGetProfile = async (req, res) => {
   if (!user) {
     return res.status(401).json({ error: "Unauthenticated" });
   }
+  const token = getRequestToken(req);
+  const ephemWsId = db.getDemoSessionWorkspaceId(token);
   const isDemo = req.headers["x-demo-mode"] === "true" || user.id === "usr_demo_founder" || user.id === "usr_default_founder";
-  const workspaces = isDemo ? [db.getWorkspace("ws_demo_sandbox") || db.getWorkspace("ws_default_prod")].filter(Boolean) : db.getWorkspacesForUser(user.id);
-  const activeWsId = isDemo ? "ws_demo_sandbox" : workspaces[0]?.id || "";
+  const workspaces = isDemo ? [db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID)].filter(Boolean) : db.getWorkspacesForUser(user.id);
+  const activeWsId = isDemo ? ephemWsId || DEMO_WORKSPACE_ID : workspaces[0]?.id || "";
   res.json({
     success: true,
     user,
@@ -23474,11 +24127,11 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
         if (workspaces2.length === 0) {
           const fallbackWs = db.createWorkspace({
             id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            name: workspaceName || `${authResult.user.name}'s Workspace`,
-            businessName: businessName || `${authResult.user.name}'s Product`,
-            description: req.body.description || `Autonomous market intelligence and campaign workspace for ${businessName || authResult.user.name}.`,
-            industry: industry || "Technology & Digital Services",
-            targetAudience: targetAudience || "Founders, marketers, and decision makers",
+            name: workspaceName?.trim() || `${authResult.user.name}'s Workspace`,
+            businessName: businessName?.trim() || "",
+            description: typeof req.body.description === "string" ? req.body.description.trim() : "",
+            industry: industry?.trim() || "",
+            targetAudience: targetAudience?.trim() || "",
             ownerId: authResult.user.id,
             createdAt: (/* @__PURE__ */ new Date()).toISOString(),
             updatedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -23489,8 +24142,8 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
             name: authResult.user.name,
             email: authResult.user.email,
             role: "OWNER",
-            title: "Founder & CEO",
-            department: "Leadership",
+            title: "Owner",
+            department: "Executive",
             avatarUrl: authResult.user.avatarUrl,
             joinedAt: (/* @__PURE__ */ new Date()).toISOString()
           });
@@ -23510,22 +24163,33 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
         email: normalizedEmail
       });
     }
-    const { user, token } = await db.registerUserAsync({
+    const { user, token, verificationToken } = await db.registerUserAsync({
       email: normalizedEmail,
       password: password.trim(),
       name: name.trim(),
-      avatarUrl
+      avatarUrl,
+      emailVerified: false
     });
+    if (verificationToken && !normalizedEmail.endsWith(".local")) {
+      const origin = `${req.protocol}://${req.get("host") || "researchflow.ai"}`;
+      emailService.sendVerificationEmail({
+        to: normalizedEmail,
+        verificationToken,
+        userName: user.name,
+        origin
+      }).catch(() => {
+      });
+    }
     const existingWorkspaces = db.getWorkspacesForUser(user.id);
     let activeWorkspaceId = existingWorkspaces[0]?.id;
     if (existingWorkspaces.length === 0) {
       const initialWorkspace = db.createWorkspace({
         id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: workspaceName || `${name}'s Workspace`,
-        businessName: businessName || `${name}'s Product`,
-        description: req.body.description || `Autonomous market intelligence and campaign workspace for ${businessName || name}.`,
-        industry: industry || "Technology & Digital Services",
-        targetAudience: targetAudience || "Founders, marketers, and decision makers",
+        name: workspaceName?.trim() || `${name.trim()}'s Workspace`,
+        businessName: businessName?.trim() || "",
+        description: typeof req.body.description === "string" ? req.body.description.trim() : "",
+        industry: industry?.trim() || "",
+        targetAudience: targetAudience?.trim() || "",
         ownerId: user.id,
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -23536,8 +24200,8 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
         name: user.name,
         email: user.email,
         role: "OWNER",
-        title: "Founder & CEO",
-        department: "Leadership",
+        title: "Owner",
+        department: "Executive",
         avatarUrl: user.avatarUrl,
         joinedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
@@ -23548,15 +24212,62 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
       user,
       token,
       workspaces,
-      activeWorkspaceId: activeWorkspaceId || workspaces[0]?.id || ""
+      activeWorkspaceId: activeWorkspaceId || workspaces[0]?.id || "",
+      emailVerificationRequired: !user.emailVerified,
+      ...verificationToken && !process.env.VERCEL && normalizedEmail.endsWith(".local") ? { verificationToken } : {}
     });
   } catch (err) {
     logger.warn("Signup failed:", err.message);
     res.status(400).json({ error: err.message });
   }
 });
+apiRouter.post("/auth/send-verification", async (req, res) => {
+  const user = getAuthUser(req);
+  const targetEmail = (req.body?.email || user?.email || "").toString().trim().toLowerCase();
+  if (!targetEmail) {
+    return res.status(400).json({ error: "Email address is required." });
+  }
+  const token = db.issueEmailVerificationToken(targetEmail);
+  if (!token) {
+    return res.status(404).json({ error: "Account not found." });
+  }
+  if (!targetEmail.endsWith(".local")) {
+    const origin = `${req.protocol}://${req.get("host") || "researchflow.ai"}`;
+    await emailService.sendVerificationEmail({
+      to: targetEmail,
+      verificationToken: token,
+      origin
+    }).catch(() => {
+    });
+  }
+  res.json({
+    success: true,
+    message: "Verification email dispatched.",
+    ...!process.env.VERCEL && targetEmail.endsWith(".local") ? { verificationToken: token } : {}
+  });
+});
+apiRouter.post("/auth/verify-email", (req, res) => {
+  const token = (req.body?.token || "").toString().trim();
+  if (!token) {
+    return res.status(400).json({ error: "Verification token is required." });
+  }
+  const verified = db.verifyEmailByToken(token);
+  if (!verified) {
+    return res.status(400).json({ error: "Verification token is invalid or expired." });
+  }
+  const sessionToken = db.createSession(verified.user.id);
+  const workspaces = db.getWorkspacesForUser(verified.user.id);
+  res.json({
+    success: true,
+    message: "Email ownership verified successfully.",
+    user: verified.user,
+    token: sessionToken,
+    workspaces,
+    activeWorkspaceId: workspaces[0]?.id || ""
+  });
+});
 apiRouter.post("/auth/login", async (req, res) => {
-  const { email, password, clientAccountSync } = req.body;
+  const { email, password } = req.body;
   if (!email || typeof email !== "string" || !email.trim()) {
     return res.status(400).json({ error: "Email address is required." });
   }
@@ -23564,41 +24275,7 @@ apiRouter.post("/auth/login", async (req, res) => {
     return res.status(400).json({ error: "Password is required." });
   }
   const normalizedEmail = email.trim().toLowerCase();
-  let authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
-  if (!authResult && clientAccountSync && clientAccountSync.name && password) {
-    try {
-      const reg = await db.registerUserAsync({
-        email: normalizedEmail,
-        password: password.trim(),
-        name: clientAccountSync.name
-      });
-      const ws = db.createWorkspace({
-        id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        name: clientAccountSync.workspaceName || `${clientAccountSync.name}'s Workspace`,
-        businessName: clientAccountSync.businessName || `${clientAccountSync.name}'s Product`,
-        description: `Autonomous market intelligence and campaign workspace for ${clientAccountSync.businessName || clientAccountSync.name}.`,
-        industry: clientAccountSync.industry || "Technology & Digital Services",
-        targetAudience: "Founders, marketers, and decision makers",
-        ownerId: reg.user.id,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      db.addMember({
-        id: `mem_${Date.now()}`,
-        workspaceId: ws.id,
-        name: reg.user.name,
-        email: reg.user.email,
-        role: "OWNER",
-        title: "Founder & CEO",
-        department: "Leadership",
-        avatarUrl: reg.user.avatarUrl,
-        joinedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      authResult = { user: reg.user, token: reg.token };
-    } catch (syncErr) {
-      logger.warn("Client sync recovery attempt:", syncErr.message);
-    }
-  }
+  const authResult = await db.authenticateUserAsync(normalizedEmail, password.trim());
   if (!authResult) {
     const existingAccount = await db.getUserAccountAsync(normalizedEmail);
     if (existingAccount) {
@@ -23630,17 +24307,12 @@ apiRouter.post("/auth/login", async (req, res) => {
   });
 });
 apiRouter.post("/auth/demo", (_req, res) => {
-  const demoUser = db.getUser("usr_demo_founder");
-  const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
-  if (!demoUser || !demoWs) {
-    return res.status(503).json({ error: "Demo sandbox unavailable." });
-  }
-  const token = db.createSession(demoUser.id);
+  const demoSession = db.createEphemeralDemoSession();
   res.json({
-    user: demoUser,
-    token,
-    workspaces: [demoWs],
-    activeWorkspaceId: DEMO_WORKSPACE_ID,
+    user: demoSession.user,
+    token: demoSession.token,
+    workspaces: [demoSession.workspace],
+    activeWorkspaceId: demoSession.workspace.id,
     isDemo: true
   });
 });
@@ -23659,32 +24331,49 @@ apiRouter.post("/auth/google", async (req, res) => {
     });
   }
   try {
-    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenStr)}`);
-    if (!verifyRes.ok) {
-      return res.status(401).json({ error: "Google ID token verification failed." });
-    }
-    const payload = await verifyRes.json();
     const expectedClientId = process.env.GOOGLE_CLIENT_ID;
-    if (expectedClientId && payload.aud !== expectedClientId) {
-      return res.status(401).json({ error: "Google token audience mismatch." });
+    let verifiedPayload = null;
+    try {
+      const { payload } = await jwtVerify(tokenStr, GOOGLE_JWKS, {
+        issuer: ["https://accounts.google.com", "accounts.google.com"],
+        ...expectedClientId ? { audience: expectedClientId } : {}
+      });
+      verifiedPayload = payload;
+    } catch (jwksErr) {
+      const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenStr)}`);
+      if (!verifyRes.ok) {
+        return res.status(401).json({ error: `Google ID token verification failed: ${jwksErr?.message || verifyRes.status}` });
+      }
+      verifiedPayload = await verifyRes.json();
+      if (!["https://accounts.google.com", "accounts.google.com"].includes(String(verifiedPayload.iss || ""))) {
+        return res.status(401).json({ error: "Google token issuer invalid." });
+      }
+      if (expectedClientId && verifiedPayload.aud !== expectedClientId) {
+        return res.status(401).json({ error: "Google token audience mismatch." });
+      }
+      if (!verifiedPayload.exp || Number(verifiedPayload.exp) * 1e3 < Date.now()) {
+        return res.status(401).json({ error: "Google token expired." });
+      }
     }
-    if (payload.email_verified !== "true" && payload.email_verified !== true) {
+    if (verifiedPayload.email_verified !== "true" && verifiedPayload.email_verified !== true) {
       return res.status(401).json({ error: "Google account email is not verified." });
     }
-    const verifiedEmail = String(payload.email || "").trim().toLowerCase();
-    if (!verifiedEmail) {
-      return res.status(400).json({ error: "Google token missing email claim." });
+    const verifiedEmail = String(verifiedPayload.email || "").trim().toLowerCase();
+    const oauthSub = String(verifiedPayload.sub || "").trim();
+    if (!verifiedEmail || !oauthSub) {
+      return res.status(400).json({ error: "Google token missing verified email or subject claim." });
     }
     const session = db.issueSessionForVerifiedOAuth({
       email: verifiedEmail,
-      name: payload.name,
-      avatarUrl: payload.picture
+      name: verifiedPayload.name,
+      avatarUrl: verifiedPayload.picture,
+      oauthSub
     });
     if (session.isNewUser) {
       const newWs = db.createWorkspace({
         id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         name: `${session.user.name}'s Workspace`,
-        businessName: `${session.user.name}'s Company`,
+        businessName: "",
         description: "",
         industry: "",
         targetAudience: "",
@@ -23698,7 +24387,7 @@ apiRouter.post("/auth/google", async (req, res) => {
         name: session.user.name,
         email: session.user.email,
         role: "OWNER",
-        title: "Founder",
+        title: "Owner",
         department: "Executive",
         avatarUrl: session.user.avatarUrl,
         joinedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -23993,13 +24682,13 @@ apiRouter.post("/research/jobs", async (req, res) => {
     businessDescription,
     campaignObjective,
     targetAudience,
-    competitorUrls,
-    additionalUrls
+    competitorUrls: competitorUrls2,
+    additionalUrls: additionalUrls2
   } = req.body;
   if (!businessName || !String(businessName).trim()) {
     return res.status(400).json({ error: "Business name is required." });
   }
-  const allUrls = [...competitorUrls || [], ...additionalUrls || []].filter(Boolean);
+  const allUrls = [...competitorUrls2 || [], ...additionalUrls2 || []].filter(Boolean);
   if (allUrls.length === 0) {
     return res.status(400).json({ error: "At least one competitor or research URL is required." });
   }
@@ -24020,6 +24709,19 @@ apiRouter.post("/research/jobs", async (req, res) => {
     });
   }
   try {
+    const allCandidateUrls = [
+      ...Array.isArray(competitorUrls2) ? competitorUrls2 : [],
+      ...Array.isArray(additionalUrls2) ? additionalUrls2 : []
+    ].filter((u) => typeof u === "string" && u.trim().length > 0);
+    for (const rawUrl of allCandidateUrls) {
+      const urlCheck = await validateSafeUrl(rawUrl);
+      if (!urlCheck.isValid) {
+        return res.status(400).json({
+          error: urlCheck.reason || `Blocked unsafe URL: ${rawUrl}`,
+          code: urlCheck.isPrivateOrInternal ? "SSRF_BLOCKED" : "INVALID_URL"
+        });
+      }
+    }
     const preferredModel = typeof req.body?.preferredModel === "string" ? req.body.preferredModel.trim() : "";
     if (preferredModel) {
       db.updateWorkspaceAIConfig(wsId, {
@@ -24034,8 +24736,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
           businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
           campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
           targetAudience: targetAudience || "Target buyers and decision makers",
-          competitorUrls: competitorUrls || [],
-          additionalUrls: additionalUrls || []
+          competitorUrls: competitorUrls2 || [],
+          additionalUrls: additionalUrls2 || []
         },
         wsId
       );
@@ -24049,8 +24751,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
         businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
         campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
         targetAudience: targetAudience || "Target buyers and decision makers",
-        competitorUrls: competitorUrls || [],
-        additionalUrls: additionalUrls || []
+        competitorUrls: competitorUrls2 || [],
+        additionalUrls: additionalUrls2 || []
       },
       wsId
     );
@@ -25177,6 +25879,19 @@ apiRouter.post("/templates/:id/run", async (req, res) => {
   const template = db.getTemplate(req.params.id, wsId);
   if (!template) return res.status(404).json({ error: "Template not found" });
   try {
+    const allCandidateUrls = [
+      ...Array.isArray(competitorUrls) ? competitorUrls : [],
+      ...Array.isArray(additionalUrls) ? additionalUrls : []
+    ].filter((u) => typeof u === "string" && u.trim().length > 0);
+    for (const rawUrl of allCandidateUrls) {
+      const urlCheck = await validateSafeUrl(rawUrl);
+      if (!urlCheck.isValid) {
+        return res.status(400).json({
+          error: urlCheck.reason || `Blocked unsafe URL: ${rawUrl}`,
+          code: urlCheck.isPrivateOrInternal ? "SSRF_BLOCKED" : "INVALID_URL"
+        });
+      }
+    }
     const preferredModel = typeof req.body?.preferredModel === "string" ? req.body.preferredModel.trim() : "";
     if (preferredModel) {
       db.updateWorkspaceAIConfig(wsId, {

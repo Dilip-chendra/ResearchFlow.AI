@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { logger } from '../utils/logger';
-import { validateSafeUrl } from './ssrfGuard';
+import { validateSafeUrl, safeFetchWithRedirectGuard } from './ssrfGuard';
 import { inspectRobotsTxt, discoverSitemapUrls, categorizeUrlPath } from './sitemapParser';
 import { CrawlPageRecord, DeepCrawlJob } from '../types';
 
@@ -177,14 +177,13 @@ export class DeepCompanyCrawler {
       });
 
       try {
-        const response = await fetch(safeCheck.sanitizedUrl!, {
+        const response = await safeFetchWithRedirectGuard(safeCheck.sanitizedUrl!, {
           headers: {
             'User-Agent': this.userAgent,
             Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.9',
           },
           signal: AbortSignal.timeout(timeoutMs),
-          redirect: 'follow',
         });
 
         const status = response.status;

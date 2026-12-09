@@ -286,12 +286,23 @@ export class NeonDatabaseAdapter {
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS is_founder BOOLEAN DEFAULT FALSE`;
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'ACTIVE'`;
       await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_provider TEXT`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE`;
+      await this.sql`ALTER TABLE app_users ADD COLUMN IF NOT EXISTS oauth_sub TEXT`;
 
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS display_name TEXT`;
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
       await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS profile_image_url TEXT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS verification_token TEXT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS verification_token_expires BIGINT`;
+      await this.sql`ALTER TABLE app_user_accounts ADD COLUMN IF NOT EXISTS oauth_sub TEXT`;
+
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_members_ws ON app_workspace_members(workspace_id)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_sessions_user ON app_sessions(user_id, expires_at)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_app_entities_ws_col ON app_entities(workspace_id, collection)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws_status ON app_research_jobs(workspace_id, status)`;
 
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
@@ -361,6 +372,46 @@ export class NeonDatabaseAdapter {
       `;
       await this.sql`CREATE INDEX IF NOT EXISTS idx_eie_sources_ws ON eie_source_profiles(workspace_id, domain)`;
 
+      // Tenant-scoped PostgreSQL Row-Level Security (RLS) across workspace-owned tables
+      const rlsTables = [
+        'app_research_jobs',
+        'app_sources',
+        'app_evidence',
+        'app_campaign_briefs',
+        'app_campaign_assets',
+        'app_execution_tasks',
+        'app_byok_keys',
+        'app_workspace_ai_configs',
+        'app_change_radar',
+        'app_strategic_decisions',
+        'app_schedules',
+        'rig_nodes',
+        'rig_edges',
+        'tmm_observations',
+        'eie_knowledge_gaps',
+        'eie_source_profiles',
+      ];
+      for (const tbl of rlsTables) {
+        try {
+          await this.sql.query(`ALTER TABLE ${tbl} ENABLE ROW LEVEL SECURITY`);
+          await this.sql.query(`ALTER TABLE ${tbl} FORCE ROW LEVEL SECURITY`);
+          await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation ON ${tbl}`);
+          await this.sql.query(`
+            CREATE POLICY tenant_ws_isolation ON ${tbl}
+            USING (
+              workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
+              OR current_setting('app.rls_mode', true) = 'system_sync'
+            )
+            WITH CHECK (
+              workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
+              OR current_setting('app.rls_mode', true) = 'system_sync'
+            )
+          `);
+        } catch (rlsErr: any) {
+          logger.warn(`[NEON] RLS policy setup warning on ${tbl}: ${rlsErr?.message || rlsErr}`);
+        }
+      }
+
       this.isInitialized = true;
       logger.info('[NEON] PostgreSQL schema initialized successfully.');
     } catch (err: any) {
@@ -407,6 +458,8 @@ export class NeonDatabaseAdapter {
         isFounder: Boolean(r.is_founder),
         status: r.status || 'ACTIVE',
         authProvider: r.auth_provider || 'PASSWORD',
+        emailVerified: Boolean(r.email_verified),
+        oauthSub: r.oauth_sub || undefined,
         createdAt: new Date(r.created_at).toISOString(),
         updatedAt: new Date(r.updated_at).toISOString(),
       }));
@@ -422,6 +475,10 @@ export class NeonDatabaseAdapter {
         profileImageUrl: r.profile_image_url || '',
         passwordHash: r.password_hash,
         salt: r.salt,
+        emailVerified: Boolean(r.email_verified),
+        emailVerificationToken: r.verification_token || undefined,
+        emailVerificationExpires: r.verification_token_expires ? Number(r.verification_token_expires) : undefined,
+        oauthSub: r.oauth_sub || undefined,
         resetToken: r.reset_token || undefined,
         resetTokenExpires: r.reset_token_expires ? Number(r.reset_token_expires) : undefined,
         createdAt: new Date(r.created_at).toISOString(),
@@ -468,8 +525,8 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, email_verified, oauth_sub, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${Boolean(user.emailVerified)}, ${user.oauthSub || null}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -482,17 +539,23 @@ export class NeonDatabaseAdapter {
           is_founder = EXCLUDED.is_founder,
           status = EXCLUDED.status,
           auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
+          email_verified = (app_users.email_verified OR EXCLUDED.email_verified),
+          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_users.oauth_sub),
           updated_at = NOW()
       `;
 
       await this.sql`
-        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, created_at, updated_at)
-        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || 'INITIALS'}, ${account.avatarValue || user.avatarValue || ''}, ${account.avatarUrl || user.avatarUrl || ''}, ${account.profileImageUrl || user.profileImageUrl || ''}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
+        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, email_verified, verification_token, verification_token_expires, oauth_sub, created_at, updated_at)
+        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || 'INITIALS'}, ${account.avatarValue || user.avatarValue || ''}, ${account.avatarUrl || user.avatarUrl || ''}, ${account.profileImageUrl || user.profileImageUrl || ''}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${Boolean(account.emailVerified ?? user.emailVerified)}, ${account.emailVerificationToken || null}, ${account.emailVerificationExpires || null}, ${account.oauthSub || user.oauthSub || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
         ON CONFLICT (email) DO UPDATE SET
           password_hash = EXCLUDED.password_hash,
           salt = EXCLUDED.salt,
           reset_token = EXCLUDED.reset_token,
           reset_token_expires = EXCLUDED.reset_token_expires,
+          email_verified = (app_user_accounts.email_verified OR EXCLUDED.email_verified),
+          verification_token = EXCLUDED.verification_token,
+          verification_token_expires = EXCLUDED.verification_token_expires,
+          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_user_accounts.oauth_sub),
           name = EXCLUDED.name,
           display_name = EXCLUDED.display_name,
           avatar_type = EXCLUDED.avatar_type,
@@ -515,8 +578,8 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, email_verified, oauth_sub, created_at, updated_at)
+        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${Boolean(user.emailVerified)}, ${user.oauthSub || null}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           name = EXCLUDED.name,
@@ -529,6 +592,8 @@ export class NeonDatabaseAdapter {
           is_founder = EXCLUDED.is_founder,
           status = EXCLUDED.status,
           auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
+          email_verified = (app_users.email_verified OR EXCLUDED.email_verified),
+          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_users.oauth_sub),
           updated_at = NOW()
       `;
 
@@ -656,6 +721,8 @@ export class NeonDatabaseAdapter {
         profileImageUrl: accRow.profile_image_url || '',
         passwordHash: accRow.password_hash,
         salt: accRow.salt,
+        emailVerified: Boolean(accRow.email_verified),
+        oauthSub: accRow.oauth_sub || undefined,
         resetToken: accRow.reset_token || undefined,
         resetTokenExpires: accRow.reset_token_expires ? Number(accRow.reset_token_expires) : undefined,
         createdAt: new Date(accRow.created_at).toISOString(),
@@ -681,6 +748,8 @@ export class NeonDatabaseAdapter {
           isFounder: Boolean(uRow.is_founder),
           status: uRow.status || 'ACTIVE',
           authProvider: uRow.auth_provider || 'PASSWORD',
+          emailVerified: Boolean(uRow.email_verified ?? account.emailVerified),
+          oauthSub: uRow.oauth_sub || account.oauthSub || undefined,
           createdAt: new Date(uRow.created_at).toISOString(),
           updatedAt: new Date(uRow.updated_at).toISOString(),
         };
@@ -715,6 +784,8 @@ export class NeonDatabaseAdapter {
         profileImageUrl: accRow.profile_image_url || '',
         passwordHash: accRow.password_hash,
         salt: accRow.salt,
+        emailVerified: Boolean(accRow.email_verified),
+        oauthSub: accRow.oauth_sub || undefined,
         resetToken: accRow.reset_token || undefined,
         resetTokenExpires: accRow.reset_token_expires ? Number(accRow.reset_token_expires) : undefined,
         createdAt: new Date(accRow.created_at).toISOString(),
@@ -740,6 +811,8 @@ export class NeonDatabaseAdapter {
           isFounder: Boolean(uRow.is_founder),
           status: uRow.status || 'ACTIVE',
           authProvider: uRow.auth_provider || 'PASSWORD',
+          emailVerified: Boolean(uRow.email_verified ?? account.emailVerified),
+          oauthSub: uRow.oauth_sub || account.oauthSub || undefined,
           createdAt: new Date(uRow.created_at).toISOString(),
           updatedAt: new Date(uRow.updated_at).toISOString(),
         };
@@ -793,149 +866,205 @@ export class NeonDatabaseAdapter {
     }
   }
 
+  private requireWsId(workspaceId: string | undefined, op: string): string {
+    const clean = (workspaceId || '').trim();
+    if (!clean) {
+      throw new Error(`[NEON] Tenant safety violation: missing workspaceId on ${op}`);
+    }
+    return clean;
+  }
+
+  public async saveSession(token: string, userId: string, expiresAt: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO app_sessions (token, user_id, created_at, expires_at)
+        VALUES (${token}, ${userId}, NOW(), ${expiresAt}::timestamptz)
+        ON CONFLICT (token) DO UPDATE SET expires_at = EXCLUDED.expires_at
+      `;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to save session:', err.message);
+    }
+  }
+
+  public async revokeSession(token: string): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`DELETE FROM app_sessions WHERE token = ${token}`;
+    } catch (err: any) {
+      logger.warn('[NEON] Failed to revoke session:', err.message);
+    }
+  }
+
   /**
-   * Persists a research job to Neon Postgres.
+   * Persists a research job to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveResearchJob(job: ResearchJob): Promise<void> {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
-        VALUES (
-          ${job.id},
-          ${job.workspaceId || 'ws_default_prod'},
-          ${job.status},
-          ${job.businessName || ''},
-          ${job.createdAt},
-          ${job.startedAt || job.createdAt},
-          ${JSON.stringify(job)}
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          query = EXCLUDED.query,
-          updated_at = NOW(),
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(job.workspaceId, 'saveResearchJob');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
+          VALUES (
+            ${job.id},
+            ${wsId},
+            ${job.status},
+            ${job.businessName || ''},
+            ${job.createdAt},
+            ${job.startedAt || job.createdAt},
+            ${JSON.stringify(job)}
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            query = EXCLUDED.query,
+            updated_at = NOW(),
+            data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save research job to Postgres:', err.message);
     }
   }
 
   /**
-   * Persists a research source to Neon Postgres.
+   * Persists a research source to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveSource(source: ResearchSource): Promise<void> {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_sources (id, job_id, workspace_id, url, created_at, data)
-        VALUES (
-          ${source.id},
-          ${source.jobId},
-          ${source.workspaceId || 'ws_default_prod'},
-          ${source.url},
-          ${source.retrievedAt || new Date().toISOString()},
-          ${JSON.stringify(source)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(source.workspaceId, 'saveSource');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_sources (id, job_id, workspace_id, url, created_at, data)
+          VALUES (
+            ${source.id},
+            ${source.jobId},
+            ${wsId},
+            ${source.url},
+            ${source.retrievedAt || new Date().toISOString()},
+            ${JSON.stringify(source)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save source to Postgres:', err.message);
     }
   }
 
   /**
-   * Persists evidence to Neon Postgres.
+   * Persists evidence to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveEvidence(evidence: Evidence): Promise<void> {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_evidence (id, job_id, workspace_id, source_id, created_at, data)
-        VALUES (
-          ${evidence.id},
-          ${(evidence as any).researchJobId || (evidence as any).jobId || 'job_unknown'},
-          ${evidence.workspaceId || 'ws_default_prod'},
-          ${evidence.sourceId || null},
-          ${(evidence as any).capturedAt || (evidence as any).retrievedAt || (evidence as any).createdAt || new Date().toISOString()},
-          ${JSON.stringify(evidence)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(evidence.workspaceId, 'saveEvidence');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_evidence (id, job_id, workspace_id, source_id, created_at, data)
+          VALUES (
+            ${evidence.id},
+            ${(evidence as any).researchJobId || (evidence as any).jobId || 'job_unknown'},
+            ${wsId},
+            ${evidence.sourceId || null},
+            ${(evidence as any).capturedAt || (evidence as any).retrievedAt || (evidence as any).createdAt || new Date().toISOString()},
+            ${JSON.stringify(evidence)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save evidence to Postgres:', err.message);
     }
   }
 
   /**
-   * Persists a campaign brief to Neon Postgres.
+   * Persists a campaign brief to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveCampaignBrief(brief: CampaignBrief): Promise<void> {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_campaign_briefs (id, workspace_id, job_id, created_at, data)
-        VALUES (
-          ${brief.id},
-          ${brief.workspaceId || 'ws_default_prod'},
-          ${brief.jobId || null},
-          ${brief.generatedAt || new Date().toISOString()},
-          ${JSON.stringify(brief)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(brief.workspaceId, 'saveCampaignBrief');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_campaign_briefs (id, workspace_id, job_id, created_at, data)
+          VALUES (
+            ${brief.id},
+            ${wsId},
+            ${brief.jobId || null},
+            ${brief.generatedAt || new Date().toISOString()},
+            ${JSON.stringify(brief)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save campaign brief to Postgres:', err.message);
     }
   }
 
   /**
-   * Persists a campaign asset to Neon Postgres.
+   * Persists a campaign asset to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveCampaignAsset(asset: CampaignAsset): Promise<void> {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_campaign_assets (id, workspace_id, brief_id, created_at, data)
-        VALUES (
-          ${asset.id},
-          ${asset.workspaceId || 'ws_default_prod'},
-          ${asset.briefId || null},
-          ${asset.generatedAt || new Date().toISOString()},
-          ${JSON.stringify(asset)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(asset.workspaceId, 'saveCampaignAsset');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_campaign_assets (id, workspace_id, brief_id, created_at, data)
+          VALUES (
+            ${asset.id},
+            ${wsId},
+            ${asset.briefId || null},
+            ${asset.generatedAt || new Date().toISOString()},
+            ${JSON.stringify(asset)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save campaign asset to Postgres:', err.message);
     }
   }
 
   /**
-   * Persists an execution task to Neon Postgres.
+   * Persists an execution task to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveExecutionTask(task: ExecutionTask): Promise<void> {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_execution_tasks (id, workspace_id, status, created_at, data)
-        VALUES (
-          ${task.id},
-          ${task.workspaceId || 'ws_default_prod'},
-          ${task.status},
-          ${task.createdAt || new Date().toISOString()},
-          ${JSON.stringify(task)}
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(task.workspaceId, 'saveExecutionTask');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_execution_tasks (id, workspace_id, status, created_at, data)
+          VALUES (
+            ${task.id},
+            ${wsId},
+            ${task.status},
+            ${task.createdAt || new Date().toISOString()},
+            ${JSON.stringify(task)}
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save execution task to Postgres:', err.message);
     }
@@ -976,17 +1105,21 @@ export class NeonDatabaseAdapter {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_byok_keys (id, workspace_id, provider, created_at, data)
-        VALUES (
-          ${key.id},
-          ${key.workspaceId},
-          ${key.provider},
-          ${key.createdAt},
-          ${JSON.stringify(key)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(key.workspaceId, 'saveBYOKKey');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_byok_keys (id, workspace_id, provider, created_at, data)
+          VALUES (
+            ${key.id},
+            ${wsId},
+            ${key.provider},
+            ${key.createdAt},
+            ${JSON.stringify(key)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save BYOK key to Postgres:', err.message);
     }
@@ -999,9 +1132,11 @@ export class NeonDatabaseAdapter {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        DELETE FROM app_byok_keys WHERE workspace_id = ${workspaceId} AND provider = ${provider}
-      `;
+      const wsId = this.requireWsId(workspaceId, 'deleteBYOKKey');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`DELETE FROM app_byok_keys WHERE workspace_id = ${wsId} AND provider = ${provider}`,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to delete BYOK key from Postgres:', err.message);
     }
@@ -1014,17 +1149,21 @@ export class NeonDatabaseAdapter {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_workspace_ai_configs (workspace_id, updated_at, data)
-        VALUES (
-          ${config.workspaceId},
-          ${config.updatedAt || new Date().toISOString()},
-          ${JSON.stringify(config)}
-        )
-        ON CONFLICT (workspace_id) DO UPDATE SET
-          updated_at = NOW(),
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(config.workspaceId, 'saveWorkspaceAIConfig');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_workspace_ai_configs (workspace_id, updated_at, data)
+          VALUES (
+            ${wsId},
+            ${config.updatedAt || new Date().toISOString()},
+            ${JSON.stringify(config)}
+          )
+          ON CONFLICT (workspace_id) DO UPDATE SET
+            updated_at = NOW(),
+            data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save workspace AI config to Postgres:', err.message);
     }
@@ -1037,17 +1176,21 @@ export class NeonDatabaseAdapter {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_change_radar (id, workspace_id, significance, created_at, data)
-        VALUES (
-          ${item.id},
-          ${item.workspaceId || 'ws_default_prod'},
-          ${item.significance || 'MEDIUM'},
-          ${item.detectedAt || new Date().toISOString()},
-          ${JSON.stringify(item)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(item.workspaceId, 'saveChangeItem');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_change_radar (id, workspace_id, significance, created_at, data)
+          VALUES (
+            ${item.id},
+            ${wsId},
+            ${item.significance || 'MEDIUM'},
+            ${item.detectedAt || new Date().toISOString()},
+            ${JSON.stringify(item)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save change item to Postgres:', err.message);
     }
@@ -1060,19 +1203,23 @@ export class NeonDatabaseAdapter {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_strategic_decisions (id, workspace_id, status, created_at, data)
-        VALUES (
-          ${decision.id},
-          ${decision.workspaceId || 'ws_default_prod'},
-          ${decision.status || 'PENDING_EVALUATION'},
-          ${decision.decidedAt || new Date().toISOString()},
-          ${JSON.stringify(decision)}
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(decision.workspaceId, 'saveStrategicDecision');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_strategic_decisions (id, workspace_id, status, created_at, data)
+          VALUES (
+            ${decision.id},
+            ${wsId},
+            ${decision.status || 'PENDING_EVALUATION'},
+            ${decision.decidedAt || new Date().toISOString()},
+            ${JSON.stringify(decision)}
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save strategic decision to Postgres:', err.message);
     }
@@ -1085,16 +1232,20 @@ export class NeonDatabaseAdapter {
     if (!this.sql) return;
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_schedules (id, workspace_id, created_at, data)
-        VALUES (
-          ${schedule.id},
-          ${schedule.workspaceId || 'ws_default_prod'},
-          ${schedule.createdAt || new Date().toISOString()},
-          ${JSON.stringify(schedule)}
-        )
-        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(schedule.workspaceId, 'saveSchedule');
+      await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql`
+          INSERT INTO app_schedules (id, workspace_id, created_at, data)
+          VALUES (
+            ${schedule.id},
+            ${wsId},
+            ${schedule.createdAt || new Date().toISOString()},
+            ${JSON.stringify(schedule)}
+          )
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save schedule to Postgres:', err.message);
     }
@@ -1137,6 +1288,7 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       const [
+        _rlsCfg,
         jobRows,
         sourceRows,
         evidenceRows,
@@ -1149,7 +1301,8 @@ export class NeonDatabaseAdapter {
         changeRows,
         decisionRows,
         scheduleRows,
-      ] = (await Promise.all([
+      ] = (await this.sql.transaction([
+        this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
         this.sql`SELECT data FROM app_research_jobs`,
         this.sql`SELECT data FROM app_sources`,
         this.sql`SELECT data FROM app_evidence`,
@@ -1162,7 +1315,7 @@ export class NeonDatabaseAdapter {
         this.sql`SELECT data FROM app_change_radar`,
         this.sql`SELECT data FROM app_strategic_decisions`,
         this.sql`SELECT data FROM app_schedules`,
-      ])) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
+      ])) as [any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[], any[]];
 
       const parseJson = (r: any) => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data);
 
@@ -1312,14 +1465,15 @@ export class NeonDatabaseAdapter {
     }
     try {
       await this.ensureSchema();
-      const [jobRows, sourceRows, evidenceRows, briefRows, assetRows, taskRows] = (await Promise.all([
+      const [_rlsCfg, jobRows, sourceRows, evidenceRows, briefRows, assetRows, taskRows] = (await this.sql.transaction([
+        this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
         this.sql`SELECT data FROM app_research_jobs WHERE id = ${jobId}`,
         this.sql`SELECT data FROM app_sources WHERE job_id = ${jobId}`,
         this.sql`SELECT data FROM app_evidence WHERE job_id = ${jobId}`,
         this.sql`SELECT data FROM app_campaign_briefs WHERE job_id = ${jobId}`,
         this.sql`SELECT data FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
         this.sql`SELECT data FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
-      ])) as [any[], any[], any[], any[], any[], any[]];
+      ])) as [any[], any[], any[], any[], any[], any[], any[]];
 
       const parseJson = (r: any) => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data);
       return {
@@ -1341,12 +1495,15 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await Promise.all([
-        this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
-        this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
-        this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
-        this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
-        this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
-        this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+        this.sql.transaction([
+          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+          this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
+          this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
+          this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
+          this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
+          this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
+          this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+        ]),
         this.deleteEntity('research_jobs', jobId),
       ]);
     } catch (err: any) {
@@ -1359,7 +1516,10 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await Promise.all([
-        this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`,
+        this.sql.transaction([
+          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+          this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`,
+        ]),
         this.deleteEntity('campaign_briefs', id),
       ]);
     } catch (err: any) {
@@ -1372,7 +1532,10 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await Promise.all([
-        this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`,
+        this.sql.transaction([
+          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+          this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`,
+        ]),
         this.deleteEntity('tasks', id),
       ]);
     } catch (err: any) {
@@ -1385,7 +1548,10 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       await Promise.all([
-        this.sql`DELETE FROM app_schedules WHERE id = ${id}`,
+        this.sql.transaction([
+          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+          this.sql`DELETE FROM app_schedules WHERE id = ${id}`,
+        ]),
         this.deleteEntity('schedules', id),
       ]);
     } catch (err: any) {
@@ -1418,65 +1584,85 @@ export class NeonDatabaseAdapter {
 
   public saveRigNode(node: IntelligenceEntityNode): Promise<void> {
     return this.execNeonWrite(`saveRigNode(${node.id})`, async () => {
-      await this.sql!`
-        INSERT INTO rig_nodes (id, workspace_id, entity_type, canonical_key, label, confidence_score, updated_at, deleted, data)
-        VALUES (${node.id}, ${node.workspaceId}, ${node.entityType}, ${node.canonicalKey}, ${node.label}, ${node.confidenceScore}, ${node.updatedAt}, false, ${JSON.stringify(node)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          label = EXCLUDED.label,
-          confidence_score = EXCLUDED.confidence_score,
-          updated_at = EXCLUDED.updated_at,
-          deleted = false,
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(node.workspaceId, 'saveRigNode');
+      await this.sql!.transaction([
+        this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql!`
+          INSERT INTO rig_nodes (id, workspace_id, entity_type, canonical_key, label, confidence_score, updated_at, deleted, data)
+          VALUES (${node.id}, ${wsId}, ${node.entityType}, ${node.canonicalKey}, ${node.label}, ${node.confidenceScore}, ${node.updatedAt}, false, ${JSON.stringify(node)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            label = EXCLUDED.label,
+            confidence_score = EXCLUDED.confidence_score,
+            updated_at = EXCLUDED.updated_at,
+            deleted = false,
+            data = EXCLUDED.data
+        `,
+      ]);
     });
   }
 
   public saveRigEdge(edge: IntelligenceEdge): Promise<void> {
     return this.execNeonWrite(`saveRigEdge(${edge.id})`, async () => {
-      await this.sql!`
-        INSERT INTO rig_edges (id, workspace_id, source_node_id, target_node_id, relation_type, updated_at, deleted, data)
-        VALUES (${edge.id}, ${edge.workspaceId}, ${edge.sourceNodeId}, ${edge.targetNodeId}, ${edge.relationType}, ${edge.updatedAt}, false, ${JSON.stringify(edge)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          updated_at = EXCLUDED.updated_at,
-          deleted = false,
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(edge.workspaceId, 'saveRigEdge');
+      await this.sql!.transaction([
+        this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql!`
+          INSERT INTO rig_edges (id, workspace_id, source_node_id, target_node_id, relation_type, updated_at, deleted, data)
+          VALUES (${edge.id}, ${wsId}, ${edge.sourceNodeId}, ${edge.targetNodeId}, ${edge.relationType}, ${edge.updatedAt}, false, ${JSON.stringify(edge)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            updated_at = EXCLUDED.updated_at,
+            deleted = false,
+            data = EXCLUDED.data
+        `,
+      ]);
     });
   }
 
   public saveTmmObservation(obs: MarketObservation): Promise<void> {
     return this.execNeonWrite(`saveTmmObservation(${obs.id})`, async () => {
-      await this.sql!`
-        INSERT INTO tmm_observations (id, workspace_id, entity_node_id, field_changed, recorded_at, data)
-        VALUES (${obs.id}, ${obs.workspaceId}, ${obs.entityNodeId}, ${obs.fieldChanged}, ${obs.recordedAt}, ${JSON.stringify(obs)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(obs.workspaceId, 'saveTmmObservation');
+      await this.sql!.transaction([
+        this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql!`
+          INSERT INTO tmm_observations (id, workspace_id, entity_node_id, field_changed, recorded_at, data)
+          VALUES (${obs.id}, ${wsId}, ${obs.entityNodeId}, ${obs.fieldChanged}, ${obs.recordedAt}, ${JSON.stringify(obs)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            data = EXCLUDED.data
+        `,
+      ]);
     });
   }
 
   public saveKnowledgeGap(gap: KnowledgeGapItem): Promise<void> {
     return this.execNeonWrite(`saveKnowledgeGap(${gap.id})`, async () => {
-      await this.sql!`
-        INSERT INTO eie_knowledge_gaps (id, workspace_id, status, updated_at, data)
-        VALUES (${gap.id}, ${gap.workspaceId}, ${gap.status}, ${gap.resolvedAt || gap.detectedAt}, ${JSON.stringify(gap)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          status = EXCLUDED.status,
-          updated_at = EXCLUDED.updated_at,
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(gap.workspaceId, 'saveKnowledgeGap');
+      await this.sql!.transaction([
+        this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql!`
+          INSERT INTO eie_knowledge_gaps (id, workspace_id, status, updated_at, data)
+          VALUES (${gap.id}, ${wsId}, ${gap.status}, ${gap.resolvedAt || gap.detectedAt}, ${JSON.stringify(gap)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            status = EXCLUDED.status,
+            updated_at = EXCLUDED.updated_at,
+            data = EXCLUDED.data
+        `,
+      ]);
     });
   }
 
   public saveSourceQualityProfile(profile: SourceQualityProfile): Promise<void> {
     return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
-      await this.sql!`
-        INSERT INTO eie_source_profiles (id, workspace_id, domain, updated_at, data)
-        VALUES (${profile.id}, ${profile.workspaceId}, ${profile.domain}, ${profile.lastAuditedAt}, ${JSON.stringify(profile)}::jsonb)
-        ON CONFLICT (id) DO UPDATE SET
-          updated_at = EXCLUDED.updated_at,
-          data = EXCLUDED.data
-      `;
+      const wsId = this.requireWsId(profile.workspaceId, 'saveSourceQualityProfile');
+      await this.sql!.transaction([
+        this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+        this.sql!`
+          INSERT INTO eie_source_profiles (id, workspace_id, domain, updated_at, data)
+          VALUES (${profile.id}, ${wsId}, ${profile.domain}, ${profile.lastAuditedAt}, ${JSON.stringify(profile)}::jsonb)
+          ON CONFLICT (id) DO UPDATE SET
+            updated_at = EXCLUDED.updated_at,
+            data = EXCLUDED.data
+        `,
+      ]);
     });
   }
 }
