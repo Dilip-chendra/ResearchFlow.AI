@@ -153,10 +153,20 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
         researchJobId: job.id,
         title: item.title,
         description: item.description,
+        businessContext: item.businessContext,
+        specificProblem: item.specificProblem,
+        recommendedAction: item.recommendedAction,
+        expectedOutcome: item.expectedOutcome,
+        estimatedEffort: item.estimatedEffort,
+        suggestedOwner: item.suggestedOwner,
+        dueDateRecommendation: item.dueDateRecommendation,
+        acceptanceCriteria: item.acceptanceCriteria,
         priority: item.priority,
         category: item.category,
         reason: item.reason,
         evidenceReference: item.evidenceReference,
+        sourceEvidenceIds: item.sourceEvidenceIds,
+        relatedCompetitorOrOpportunity: item.relatedCompetitorOrOpportunity,
       });
 
       setSyncedTitles((prev) => new Set([...prev, item.title.toLowerCase().trim()]));
@@ -186,10 +196,20 @@ export const ActionableTasksExtractor: React.FC<ActionableTasksExtractorProps> =
         researchJobId: job.id,
         title: item.title,
         description: item.description,
+        businessContext: item.businessContext,
+        specificProblem: item.specificProblem,
+        recommendedAction: item.recommendedAction,
+        expectedOutcome: item.expectedOutcome,
+        estimatedEffort: item.estimatedEffort,
+        suggestedOwner: item.suggestedOwner,
+        dueDateRecommendation: item.dueDateRecommendation,
+        acceptanceCriteria: item.acceptanceCriteria,
         priority: item.priority,
         category: item.category,
         reason: item.reason,
         evidenceReference: item.evidenceReference,
+        sourceEvidenceIds: item.sourceEvidenceIds,
+        relatedCompetitorOrOpportunity: item.relatedCompetitorOrOpportunity,
       }));
 
       const res = await api.createTasksBatch(payload);

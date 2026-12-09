@@ -272,8 +272,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  runResearchJob: (id: string) =>
-    request<ResearchJob>(`/api/research/jobs/${id}/run`, { method: 'POST' }),
+  runResearchJob: (id: string, mode: 'async' | 'step' | 'sync' = 'step') =>
+    request<ResearchJob>(`/api/research/jobs/${id}/run`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+  advanceResearchJob: (id: string, opts?: { retryStageKey?: string; forceRecoverStalled?: boolean }) =>
+    request<ResearchJob>(`/api/research/jobs/${id}/advance`, {
+      method: 'POST',
+      body: JSON.stringify(opts || {}),
+    }),
+  retryResearchStage: (id: string, stageKey?: string) =>
+    request<ResearchJob>(`/api/research/jobs/${id}/retry-stage`, {
+      method: 'POST',
+      body: JSON.stringify({ stageKey }),
+    }),
   deleteResearchJob: (id: string) =>
     request<{ success: boolean }>(`/api/research/jobs/${id}`, { method: 'DELETE' }),
   getAllEvidence: () => request<Evidence[]>('/api/evidence'),
@@ -325,10 +338,12 @@ export const api = {
     }),
   updateTask: (id: string, updates: Partial<ExecutionTask>) =>
     request<ExecutionTask>(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(updates) }),
-  extractTasksFromJobNotes: (jobId: string, customNotes?: string) =>
-    request<{ tasks: ActionableTaskItem[]; noteSnippet: string; jobId: string }>(
+  deleteTask: (id: string) =>
+    request<{ success: boolean }>(`/api/tasks/${id}`, { method: 'DELETE' }),
+  extractTasksFromJobNotes: (jobId: string, customNotes?: string, persist = false) =>
+    request<{ tasks: ActionableTaskItem[]; persistedCount?: number; noteSnippet: string; jobId: string }>(
       `/api/research/jobs/${jobId}/extract-tasks`,
-      { method: 'POST', body: JSON.stringify({ customNotes }) }
+      { method: 'POST', body: JSON.stringify({ customNotes, persist }) }
     ),
   extractTasksFromNotes: (data: {
     notes: string;
@@ -532,9 +547,13 @@ export const api = {
   duplicateResearchJob: (id: string) => request<ResearchJob>(`/api/research/jobs/${id}/duplicate`, { method: 'POST' }),
   archiveResearchJob: (id: string, isArchived = true) =>
     request<ResearchJob>(`/api/research/jobs/${id}/archive`, { method: 'POST', body: JSON.stringify({ isArchived }) }),
-  pauseResearchJob: (id: string) => request<{ success: boolean; status: string }>(`/api/research/jobs/${id}/pause`, { method: 'POST' }),
-  resumeResearchJob: (id: string) => request<ResearchJob>(`/api/research/jobs/${id}/resume`, { method: 'POST' }),
-  cancelResearchJob: (id: string) => request<{ success: boolean; status: string }>(`/api/research/jobs/${id}/cancel`, { method: 'POST' }),
+  pauseResearchJob: (id: string) => request<{ success: boolean; status: string; job?: ResearchJob }>(`/api/research/jobs/${id}/pause`, { method: 'POST' }),
+  resumeResearchJob: (id: string, mode: 'async' | 'step' = 'step') =>
+    request<ResearchJob>(`/api/research/jobs/${id}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+  cancelResearchJob: (id: string) => request<{ success: boolean; status: string; job?: ResearchJob }>(`/api/research/jobs/${id}/cancel`, { method: 'POST' }),
   getResearchHealth: (id: string) => request<any>(`/api/research/jobs/${id}/health`),
   compareResearchRuns: (jobA: string, jobB: string) =>
     request<any>(`/api/research/compare?jobA=${encodeURIComponent(jobA)}&jobB=${encodeURIComponent(jobB)}`),

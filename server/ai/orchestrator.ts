@@ -186,20 +186,22 @@ export class AIOrchestrator {
     });
 
     // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless hangs)
-    const hasBansosCandidate = candidateChain.some(id => bansosProvider.isRegisteredModel(id));
-    const hasDlNewCandidate = candidateChain.some(id => dlNewProvider.isRegisteredModel(id));
-    const maxLoopBudgetMs = hasBansosCandidate || hasDlNewCandidate
-      ? Math.max((options.timeoutPerModelMs || 48_000) * 3, 120_000)
-      : Math.max((options.timeoutPerModelMs || 15_000) * 3, 45_000);
+    const perModelBaseTimeout = options.timeoutPerModelMs || 12_000;
+    const maxLoopBudgetMs = options.timeoutPerModelMs
+      ? Math.min(Math.max(options.timeoutPerModelMs * 2, 16_000), 38_000)
+      : 22_000;
     for (let i = 0; i < candidateChain.length; i++) {
-      if (i > 0 && Date.now() - startTime > maxLoopBudgetMs) {
-        logger.warn(`Orchestrator elapsed ${Date.now() - startTime}ms > budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back early.`);
+      const elapsedMs = Date.now() - startTime;
+      const remainingBudgetMs = maxLoopBudgetMs - elapsedMs;
+      if (i > 0 && remainingBudgetMs <= 1500) {
+        logger.warn(`Orchestrator elapsed ${elapsedMs}ms >= budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back cleanly.`);
         break;
       }
 
       const modelId = candidateChain[i];
       attemptsCount++;
       fallbackChainUsed.push(modelId);
+      const boundedAttemptTimeout = Math.max(4000, Math.min(perModelBaseTimeout, remainingBudgetMs > 0 ? remainingBudgetMs : perModelBaseTimeout));
 
       // Check test failure injection simulation for the first attempt if active
       if (this.testMode.failureInjectionEnabled && i === 0) {
@@ -235,7 +237,7 @@ export class AIOrchestrator {
             temperature: options.temperature ?? 0.2,
             workspaceId,
             userId: options.userId,
-            timeoutMs: options.timeoutPerModelMs || 45_000,
+            timeoutMs: boundedAttemptTimeout,
           });
         } else if (isBansosModel && bansosProvider.isConfigured(workspaceId)) {
           res = await bansosProvider.generateStructured<T>(modelId, {
@@ -246,7 +248,7 @@ export class AIOrchestrator {
             temperature: options.temperature ?? 0.2,
             workspaceId,
             userId: options.userId,
-            timeoutMs: options.timeoutPerModelMs || bansosProvider.getConfig(workspaceId).perModelTimeoutMs,
+            timeoutMs: Math.min(boundedAttemptTimeout, bansosProvider.getConfig(workspaceId).perModelTimeoutMs || boundedAttemptTimeout),
           });
         } else if (isOpenRouterModel && openRouterProvider.isConfigured(workspaceId)) {
           res = await openRouterProvider.generateStructured<T>(modelId, {
@@ -263,7 +265,7 @@ export class AIOrchestrator {
             requiresVision: options.requiresVision,
             requiresTools: options.requiresTools,
             allowPaidInference: options.allowPaidInference,
-            timeoutMs: options.timeoutPerModelMs || freeModelRegistry.getControlConfig('GLOBAL').defaultTimeoutMs || 18000,
+            timeoutMs: boundedAttemptTimeout,
           });
         } else if (isGeminiModel && geminiProvider.isConfigured()) {
           res = await geminiProvider.generateStructured<T>(modelId, {
@@ -273,7 +275,7 @@ export class AIOrchestrator {
             schema: options.schema,
             temperature: options.temperature ?? 0.2,
             workspaceId,
-            timeoutMs: options.timeoutPerModelMs || 6000,
+            timeoutMs: Math.min(boundedAttemptTimeout, 10_000),
           });
         } else {
           // Provider not configured, skip
@@ -500,17 +502,18 @@ export class AIOrchestrator {
         chain.push(...bansosModels.slice(0, 3));
       }
     } else if (this.routingMode === 'FREE_ONLY') {
+      // Three-tier free orchestration: keep chain compact (top 3 healthy OpenRouter -> dl.new/bansos -> healthy Gemini fast)
       if (openRouterModels.length > 0) {
-        chain.push(...openRouterModels.slice(0, 5));
+        chain.push(...openRouterModels.slice(0, 3));
+      }
+      if (hasGemini && activeGemini.length > 0) {
+        chain.push(...activeGemini.slice(0, 2));
       }
       if (hasDlNew && dlNewModels.length > 0) {
         chain.push(...dlNewModels.slice(0, 2));
       }
       if (hasBansos && bansosModels.length > 0) {
         chain.push(...bansosModels.slice(0, 2));
-      }
-      if (hasGemini && activeGemini.length > 0) {
-        chain.push(...activeGemini.slice(0, 2));
       }
     } else {
       if (options.preferredModel) chain.push(options.preferredModel);

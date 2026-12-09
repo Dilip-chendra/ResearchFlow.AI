@@ -61,7 +61,12 @@ import {
   Award,
   Download,
   Printer,
-  Eye
+  Eye,
+  Pause,
+  Square,
+  Clock,
+  RefreshCw,
+  Trash2,
 } from 'lucide-react';
 
 export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
@@ -136,7 +141,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
     loadJob(0);
   }, [jobId, activeWorkspace?.id]);
 
-  // Polling when job is actively running
+  // Step-driven stage progression (Vercel serverless safe — each /advance executes one bounded stage < 25s)
   useEffect(() => {
     if (!jobData?.job) return;
     const runningStatuses = [
@@ -147,50 +152,94 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
       'normalizing',
       'analyzing',
       'generating',
+      'generating_tasks',
+      'quality_check',
       'validating_output',
     ];
 
-    if (runningStatuses.includes(jobData.job.status)) {
-      setIsRunning(true);
-      const interval = setInterval(async () => {
-        try {
-          const updated = await api.getResearchJob(jobId);
-          setJobData(prev => ({
-            job: updated,
-            sources: updated.sources || [],
-            evidence: updated.evidence || [],
-            conflicts: updated.conflicts || [],
-            intelligence: updated.intelligence,
-            campaignBrief: updated.campaignBrief,
-            assets: updated.assets || [],
-            tasks: updated.tasks || [],
-            shareLinks: updated.shareLinks ?? prev?.shareLinks ?? [],
-            reviewAssignments: updated.reviewAssignments ?? prev?.reviewAssignments ?? [],
-          }));
-          if (!runningStatuses.includes(updated.status)) {
-            setIsRunning(false);
-            clearInterval(interval);
-            if (updated.status === 'completed' || updated.status === 'awaiting_review' || updated.status === 'partial') {
-              titleManager.notifyHiddenEvent({
-                id: `job_${updated.id}_completed`,
-                label: 'Research Finished',
-              });
-            } else if (updated.status === 'failed') {
-              titleManager.notifyHiddenEvent({
-                id: `job_${updated.id}_failed`,
-                label: 'Research Alert',
-              });
-            }
-          }
-        } catch (e) {
-          console.error(e);
-        }
-      }, 1500);
-
-      return () => clearInterval(interval);
-    } else {
+    if (!runningStatuses.includes(jobData.job.status)) {
       setIsRunning(false);
+      return;
     }
+
+    setIsRunning(true);
+    let cancelled = false;
+    let advancing = false;
+
+    const tick = async () => {
+      if (cancelled || advancing) return;
+      advancing = true;
+      try {
+        // Advance one bounded stage on server, then hydrate full job payload
+        const advanced = await api.advanceResearchJob(jobId);
+        if (cancelled) return;
+        const full = await api.getResearchJob(jobId);
+        if (cancelled) return;
+        setJobData(prev => ({
+          job: full,
+          sources: full.sources || [],
+          evidence: full.evidence || [],
+          conflicts: full.conflicts || [],
+          intelligence: full.intelligence,
+          campaignBrief: full.campaignBrief,
+          assets: full.assets || [],
+          tasks: full.tasks || [],
+          shareLinks: full.shareLinks ?? prev?.shareLinks ?? [],
+          reviewAssignments: full.reviewAssignments ?? prev?.reviewAssignments ?? [],
+        }));
+
+        if (!runningStatuses.includes(full.status)) {
+          setIsRunning(false);
+          if (full.status === 'completed' || full.status === 'awaiting_review' || full.status === 'partial') {
+            titleManager.notifyHiddenEvent({
+              id: `job_${full.id}_completed`,
+              label: 'Research Finished',
+            });
+          } else if (full.status === 'failed') {
+            titleManager.notifyHiddenEvent({
+              id: `job_${full.id}_failed`,
+              label: 'Research Alert',
+            });
+          }
+        } else if (!cancelled && advanced.status === full.status) {
+          // Schedule next stage advance quickly
+          setTimeout(() => {
+            if (!cancelled) tick();
+          }, 350);
+        }
+      } catch (e) {
+        console.error('Stage advance poll warning:', e);
+      } finally {
+        advancing = false;
+      }
+    };
+
+    const kickoffTimer = setTimeout(tick, 300);
+    const pollInterval = setInterval(async () => {
+      if (cancelled || advancing) return;
+      try {
+        const updated = await api.getResearchJob(jobId);
+        if (cancelled) return;
+        setJobData(prev => ({
+          job: updated,
+          sources: updated.sources || [],
+          evidence: updated.evidence || [],
+          conflicts: updated.conflicts || [],
+          intelligence: updated.intelligence,
+          campaignBrief: updated.campaignBrief,
+          assets: updated.assets || [],
+          tasks: updated.tasks || [],
+          shareLinks: updated.shareLinks ?? prev?.shareLinks ?? [],
+          reviewAssignments: updated.reviewAssignments ?? prev?.reviewAssignments ?? [],
+        }));
+      } catch {}
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(kickoffTimer);
+      clearInterval(pollInterval);
+    };
   }, [jobData?.job?.status, jobId]);
 
   if (loadError && !jobData) {
@@ -234,12 +283,68 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
   const handleRunPipeline = async () => {
     try {
       setIsRunning(true);
-      addToast('Triggering research & synthesis pipeline...', 'info');
-      await api.runResearchJob(jobId);
-      loadJob();
+      addToast('Starting bounded multi-stage pipeline...', 'info');
+      await api.runResearchJob(jobId, 'step');
+      await loadJob();
     } catch (err: any) {
       addToast(err.message, 'error');
       setIsRunning(false);
+    }
+  };
+
+  const handlePauseJob = async () => {
+    try {
+      await api.pauseResearchJob(jobId);
+      addToast('Research paused cleanly. Completed stages are preserved.', 'info');
+      await loadJob();
+    } catch (err: any) {
+      addToast(err.message, 'error');
+    }
+  };
+
+  const handleResumeJob = async () => {
+    try {
+      setIsRunning(true);
+      addToast('Resuming research from last incomplete checkpoint...', 'info');
+      await api.resumeResearchJob(jobId, 'step');
+      await loadJob();
+    } catch (err: any) {
+      addToast(err.message, 'error');
+      setIsRunning(false);
+    }
+  };
+
+  const handleCancelJob = async () => {
+    try {
+      await api.cancelResearchJob(jobId);
+      addToast('Research job cancelled.', 'warning');
+      setIsRunning(false);
+      await loadJob();
+    } catch (err: any) {
+      addToast(err.message, 'error');
+    }
+  };
+
+  const handleRetryStage = async (stageKey?: string) => {
+    try {
+      setIsRunning(true);
+      addToast(stageKey ? `Retrying stage ${stageKey}...` : 'Recovering and advancing stalled pipeline...', 'info');
+      await api.retryResearchStage(jobId, stageKey);
+      await loadJob();
+    } catch (err: any) {
+      addToast(err.message, 'error');
+      setIsRunning(false);
+    }
+  };
+
+  const handleRegenerateTasks = async () => {
+    try {
+      addToast('Generating evidence-grounded execution tasks...', 'info');
+      const res = await api.extractTasksFromJobNotes(jobId, '', true);
+      addToast(`Synced ${res.persistedCount ?? res.tasks.length} execution task(s) to board.`, 'success');
+      await loadJob();
+    } catch (err: any) {
+      addToast(err.message || 'Task generation failed.', 'error');
     }
   };
 
@@ -343,10 +448,59 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           {/* Action Buttons */}
           <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
             {isRunning ? (
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 border border-indigo-200 rounded-lg text-xs font-semibold text-indigo-700 animate-pulse">
-                <div className="w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
-                <span>Running Pipeline ({job.progressPercent}%)</span>
-              </div>
+              <>
+                <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 border border-indigo-200 rounded-lg text-xs font-semibold text-indigo-700 animate-pulse">
+                  <div className="w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
+                  <span>Running Pipeline ({job.progressPercent}%)</span>
+                </div>
+                {job.isStalled && (
+                  <button
+                    id="btn-recover-stalled-job"
+                    onClick={() => handleRetryStage()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-300 transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Recover Stalled</span>
+                  </button>
+                )}
+                <button
+                  id="btn-pause-job"
+                  onClick={handlePauseJob}
+                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg border border-zinc-200 transition-colors"
+                  title="Pause after active stage"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>Pause</span>
+                </button>
+                <button
+                  id="btn-cancel-job"
+                  onClick={handleCancelJob}
+                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition-colors"
+                  title="Cancel running job"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </>
+            ) : ['paused', 'failed', 'cancelled', 'partial'].includes(job.status) ? (
+              <>
+                <button
+                  id="btn-resume-job"
+                  onClick={handleResumeJob}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-2xs transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{job.status === 'paused' ? 'Resume Pipeline' : 'Retry Incomplete Stages'}</span>
+                </button>
+                <button
+                  id="btn-run-pipeline"
+                  onClick={handleRunPipeline}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg border border-zinc-200 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-zinc-600" />
+                  <span>Full Re-run</span>
+                </button>
+              </>
             ) : (
               <button
                 id="btn-run-pipeline"
@@ -690,57 +844,115 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
       {activeTab === 'pipeline' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-zinc-200 p-6">
-            <h3 className="text-sm font-bold text-zinc-900 mb-4 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-indigo-600" />
-              <span>Multi-Stage State Machine Execution</span>
+            <h3 className="text-sm font-bold text-zinc-900 mb-4 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-600" />
+                <span>Checkpointed Multi-Stage Execution Lifecycle</span>
+              </span>
+              {job.durationMs && (
+                <span className="text-[11px] font-mono text-zinc-500 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  {(job.durationMs / 1000).toFixed(1)}s total
+                </span>
+              )}
             </h3>
 
-            <div className="space-y-3">
-              {[
-                { key: 'queued', title: '1. Queued & Input Validation', desc: 'Verify business parameters, deduplicate source URLs, protocol sanity.' },
-                { key: 'researching', title: '2. Source Retrieval & Scraping', desc: 'Execute bounded HTTP requests, parse HTML, extract clean text, classify failures.' },
-                { key: 'extracting', title: '3. Structured Evidence Extraction', desc: 'Extract explicit claims into 11 categories: Product, Pricing, Features, Audience, etc.' },
-                { key: 'normalizing', title: '4. Normalization & Conflict Engine', desc: 'Detect pricing disparities ($19 vs $29) and feature contradictions across sources.' },
-                { key: 'analyzing', title: '5. Intelligence Synthesis', desc: 'Formulate competitive landscape, audience signals, messaging patterns, and market gaps.' },
-                { key: 'generating', title: '6. Evidence-Backed Campaign Strategy', desc: 'Synthesize positioning, campaign angle, primary messaging, and channel drafts.' },
-                { key: 'validating_output', title: '7. Output & Traceability Verification', desc: 'Verify citations, prevent unsupported hallucinations, and compute confidence score.' },
-                { key: 'awaiting_review', title: '8. Human Review & Execution Layer', desc: 'Human inspects brief, resolves conflicts, and generates prioritized execution tasks.' },
-              ].map((step, idx) => {
-                const isCurrent = job.status === step.key;
-                const isPassed =
-                  ['awaiting_review', 'approved', 'partial', 'completed'].includes(job.status) ||
-                  (job.progressPercent >= (idx + 1) * 12.5);
+            {job.errorMessage && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{job.errorMessage}</span>
+                </div>
+                <button
+                  onClick={() => handleRetryStage()}
+                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold shrink-0"
+                >
+                  Retry Failed Stage
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {(job.stages && job.stages.length > 0
+                ? job.stages
+                : [
+                    { key: 'QUEUED', label: '1. Queued', description: 'Job registered and queued.', status: 'completed', attempts: 1, maxAttempts: 1, timeoutMs: 10000 },
+                    { key: 'VALIDATING', label: '2. Input & URL Validation', description: 'Validate parameters and URLs.', status: job.progressPercent >= 10 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 15000 },
+                    { key: 'COLLECTING_SOURCES', label: '3. Source Retrieval', description: 'Fetch web sources with bounded timeouts.', status: job.progressPercent >= 25 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 35000 },
+                    { key: 'EXTRACTING_EVIDENCE', label: '4. Evidence Extraction', description: 'Extract structured source-grounded claims.', status: job.progressPercent >= 40 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 35000 },
+                    { key: 'VERIFYING', label: '5. Verification & Conflicts', description: 'Verify claims and detect contradictions.', status: job.progressPercent >= 52 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 20000 },
+                    { key: 'ANALYZING', label: '6. Market & Graph Analysis', description: 'Update Intelligence Graph & TMM.', status: job.progressPercent >= 62 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 20000 },
+                    { key: 'GENERATING_INTELLIGENCE', label: '7. Intelligence Synthesis', description: 'Synthesize market gaps & opportunities.', status: job.progressPercent >= 72 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 30000 },
+                    { key: 'GENERATING_CAMPAIGNS', label: '8. Campaign & Drafts', description: 'Build campaign brief & LinkedIn/Email/SEO assets.', status: job.progressPercent >= 84 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 35000 },
+                    { key: 'GENERATING_TASKS', label: '9. Actionable Task Generation', description: 'Convert verified findings into Kanban tasks.', status: job.progressPercent >= 93 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 25000 },
+                    { key: 'QUALITY_CHECK', label: '10. Quality & Safety Gate', description: 'Verify citations and task completeness.', status: job.progressPercent >= 98 ? 'completed' : 'pending', attempts: 1, maxAttempts: 2, timeoutMs: 20000 },
+                    { key: 'COMPLETED', label: '11. Ready for Execution', description: 'Pipeline complete.', status: ['awaiting_review', 'approved', 'completed', 'partial'].includes(job.status) ? 'completed' : 'pending', attempts: 1, maxAttempts: 1, timeoutMs: 5000 },
+                  ]
+              ).map((stage) => {
+                const isRunningStage = stage.status === 'running';
+                const isDone = stage.status === 'completed';
+                const isPartial = stage.status === 'partial';
+                const isFailed = stage.status === 'failed' || stage.status === 'cancelled';
 
                 return (
                   <div
-                    key={step.key}
+                    key={stage.key}
                     className={`p-3.5 rounded-xl border flex items-start gap-3 transition-all ${
-                      isCurrent
+                      isRunningStage
                         ? 'border-indigo-500 bg-indigo-50/40 shadow-xs'
-                        : isPassed
+                        : isFailed
+                        ? 'border-rose-300 bg-rose-50/40'
+                        : isDone || isPartial
                         ? 'border-zinc-200 bg-white'
-                        : 'border-zinc-100 bg-zinc-50/50 opacity-60'
+                        : 'border-zinc-100 bg-zinc-50/50 opacity-70'
                     }`}
                   >
-                    <div className="mt-0.5">
-                      {isPassed ? (
+                    <div className="mt-0.5 shrink-0">
+                      {isDone ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      ) : isCurrent ? (
+                      ) : isPartial ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-500" />
+                      ) : isFailed ? (
+                        <XCircle className="w-4 h-4 text-rose-600" />
+                      ) : isRunningStage ? (
                         <div className="w-4 h-4 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin" />
                       ) : (
                         <div className="w-4 h-4 rounded-full border border-zinc-300" />
                       )}
                     </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-zinc-900">{step.title}</span>
-                        {isCurrent && (
-                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">
-                            ACTIVE STEP
-                          </span>
-                        )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-zinc-900">{stage.label}</span>
+                        <div className="flex items-center gap-2">
+                          {typeof stage.completedItems === 'number' && typeof stage.totalItems === 'number' && stage.totalItems > 0 && (
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 border border-zinc-200">
+                              {stage.completedItems}/{stage.totalItems} items
+                            </span>
+                          )}
+                          {typeof stage.durationMs === 'number' && stage.durationMs > 0 && (
+                            <span className="text-[10px] font-mono text-zinc-500">
+                              {(stage.durationMs / 1000).toFixed(1)}s
+                            </span>
+                          )}
+                          {isRunningStage && (
+                            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded">
+                              RUNNING
+                            </span>
+                          )}
+                          {isFailed && (
+                            <button
+                              onClick={() => handleRetryStage(stage.key)}
+                              className="text-[10px] font-bold text-rose-700 bg-rose-100 hover:bg-rose-200 px-2 py-0.5 rounded border border-rose-200"
+                            >
+                              Retry Stage
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <p className="text-xs text-zinc-600 mt-0.5">{step.desc}</p>
+                      <p className="text-xs text-zinc-600 mt-0.5">{stage.outputSummary || stage.description}</p>
+                      {stage.error && (
+                        <p className="text-[11px] text-rose-700 font-mono mt-1">{stage.error}</p>
+                      )}
                     </div>
                   </div>
                 );
@@ -1381,22 +1593,34 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                   Strategic Execution Checklist ({tasks.length})
                 </h3>
                 <p className="text-xs text-zinc-500 mt-0.5">
-                  Tasks synced from research notes, intelligence findings, and approved campaign directives.
+                  Tasks grounded in verified findings, opportunities, conflicts, and campaign directives.
                 </p>
               </div>
-              <span className="text-xs font-semibold text-zinc-600 bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg">
-                Completed: <strong className="text-emerald-600">{tasks.filter(t => t.status === 'COMPLETED').length}</strong> / {tasks.length}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  id="btn-regenerate-job-tasks"
+                  onClick={handleRegenerateTasks}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Generate / Refresh Tasks</span>
+                </button>
+                <span className="text-xs font-semibold text-zinc-600 bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg">
+                  Completed: <strong className="text-emerald-600">{tasks.filter(t => t.status === 'COMPLETED').length}</strong> / {tasks.length}
+                </span>
+              </div>
             </div>
 
             {tasks.length === 0 ? (
-              <div className="p-8 text-center bg-zinc-50 rounded-xl border border-zinc-200 text-zinc-500 text-xs">
-                <CheckSquare className="w-8 h-8 text-zinc-400 mx-auto mb-2" />
-                <p className="font-semibold text-zinc-900">No Execution Tasks Created Yet</p>
-                <p className="text-zinc-500 mt-1">Use the Actionable Task Identification Engine above or approve the campaign brief to generate tasks.</p>
+              <div className="p-8 text-center bg-zinc-50 rounded-xl border border-zinc-200 text-zinc-500 text-xs space-y-3">
+                <CheckSquare className="w-8 h-8 text-zinc-400 mx-auto" />
+                <div>
+                  <p className="font-semibold text-zinc-900">No Execution Tasks Created Yet</p>
+                  <p className="text-zinc-500 mt-1">Click &quot;Generate / Refresh Tasks&quot; above to derive verified Kanban tasks from this research.</p>
+                </div>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 {tasks.map((task) => {
                   const isDone = task.status === 'COMPLETED';
                   return (
@@ -1410,7 +1634,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                     >
                       <button
                         onClick={() => handleToggleTask(task)}
-                        className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center border transition-colors ${
+                        className={`mt-0.5 w-5 h-5 rounded-md flex items-center justify-center border transition-colors shrink-0 ${
                           isDone
                             ? 'bg-emerald-600 border-emerald-600 text-white'
                             : 'border-zinc-300 bg-white hover:border-zinc-400'
@@ -1419,20 +1643,72 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                         {isDone && <Check className="w-3.5 h-3.5" />}
                       </button>
 
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`text-xs font-bold ${isDone ? 'line-through text-zinc-500' : 'text-zinc-900'}`}>
-                            {task.title}
-                          </span>
-                          <SeverityBadge severity={task.priority} />
-                          <span className="text-[10px] font-semibold px-2 py-0.2 bg-zinc-100 text-zinc-700 rounded border border-zinc-200">
-                            {task.category}
-                          </span>
+                      <div className="flex-1 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`text-xs font-bold ${isDone ? 'line-through text-zinc-500' : 'text-zinc-900'}`}>
+                              {task.title}
+                            </span>
+                            <SeverityBadge severity={task.priority} />
+                            <span className="text-[10px] font-semibold px-2 py-0.5 bg-zinc-100 text-zinc-700 rounded border border-zinc-200">
+                              {task.category}
+                            </span>
+                            {task.suggestedOwner && (
+                              <span className="text-[10px] font-medium px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-200">
+                                {task.suggestedOwner}
+                              </span>
+                            )}
+                            {task.estimatedEffort && (
+                              <span className="text-[10px] font-mono text-zinc-500">
+                                ⏱ {task.estimatedEffort}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            onClick={async () => {
+                              try {
+                                await api.deleteTask(task.id);
+                                loadJob();
+                                addToast('Task deleted', 'info');
+                              } catch (err: any) {
+                                addToast(err.message, 'error');
+                              }
+                            }}
+                            className="p-1 text-zinc-400 hover:text-rose-600 rounded"
+                            title="Delete task"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                        <p className="text-xs text-zinc-600 mt-1">{task.description}</p>
-                        {task.reason && (
-                          <p className="text-[11px] text-zinc-500 mt-1 font-mono">
-                            <span className="font-semibold text-zinc-700">Origin Reason:</span> {task.reason}
+
+                        <p className="text-xs text-zinc-700">{task.recommendedAction || task.description}</p>
+
+                        {(task.specificProblem || task.expectedOutcome) && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-[11px]">
+                            {task.specificProblem && (
+                              <div className="p-2 rounded-lg bg-amber-50/50 border border-amber-100 text-zinc-700">
+                                <span className="font-semibold text-amber-900">Problem:</span> {task.specificProblem}
+                              </div>
+                            )}
+                            {task.expectedOutcome && (
+                              <div className="p-2 rounded-lg bg-emerald-50/50 border border-emerald-100 text-zinc-700">
+                                <span className="font-semibold text-emerald-900">Expected Outcome:</span> {task.expectedOutcome}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {task.acceptanceCriteria && task.acceptanceCriteria.length > 0 && (
+                          <div className="text-[11px] text-zinc-600 pt-0.5">
+                            <span className="font-semibold text-zinc-800">Acceptance Criteria:</span>{' '}
+                            {task.acceptanceCriteria.join(' • ')}
+                          </div>
+                        )}
+
+                        {(task.evidenceReference || task.reason) && (
+                          <p className="text-[11px] text-zinc-500 font-mono">
+                            <span className="font-semibold text-zinc-700">Evidence / Origin:</span>{' '}
+                            {task.evidenceReference || task.reason}
                           </p>
                         )}
                       </div>

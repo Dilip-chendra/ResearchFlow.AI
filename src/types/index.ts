@@ -12,6 +12,8 @@ export type JobStatus =
   | 'normalizing'
   | 'analyzing'
   | 'generating'
+  | 'generating_tasks'
+  | 'quality_check'
   | 'validating_output'
   | 'awaiting_review'
   | 'approved'
@@ -23,6 +25,45 @@ export type JobStatus =
   | 'cancelled'
   | 'archived'
   | 'completed';
+
+export type ResearchStageKey =
+  | 'QUEUED'
+  | 'VALIDATING'
+  | 'COLLECTING_SOURCES'
+  | 'EXTRACTING_EVIDENCE'
+  | 'VERIFYING'
+  | 'ANALYZING'
+  | 'GENERATING_INTELLIGENCE'
+  | 'GENERATING_CAMPAIGNS'
+  | 'GENERATING_TASKS'
+  | 'QUALITY_CHECK'
+  | 'COMPLETED';
+
+export type ResearchStageStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'partial'
+  | 'failed'
+  | 'skipped'
+  | 'cancelled';
+
+export interface ResearchStageState {
+  key: ResearchStageKey;
+  label: string;
+  description: string;
+  status: ResearchStageStatus;
+  startedAt?: string;
+  completedAt?: string;
+  durationMs?: number;
+  attempts: number;
+  maxAttempts: number;
+  timeoutMs: number;
+  outputSummary?: string;
+  completedItems?: number;
+  totalItems?: number;
+  error?: string;
+}
 
 export type SourceStatus = 'pending' | 'fetching' | 'completed' | 'partial' | 'failed';
 
@@ -428,15 +469,26 @@ export interface ExecutionTask {
   channel?: string;
   assigneeName?: string;
   assignedTo?: string;
+  suggestedOwner?: string;
   title: string;
   description?: string;
+  businessContext?: string;
+  specificProblem?: string;
+  recommendedAction?: string;
+  expectedOutcome?: string;
+  estimatedEffort?: string;
+  dueDateRecommendation?: string;
+  acceptanceCriteria?: string[];
   priority?: 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
   category?: 'POSITIONING' | 'CONTENT' | 'VERIFICATION' | 'DISTRIBUTION' | 'LANDING_PAGE' | string;
   status: 'PENDING' | 'TODO' | 'IN_PROGRESS' | 'COMPLETED';
   reason?: string;
   evidenceReference?: string;
+  sourceEvidenceIds?: string[];
   evidenceGrounding?: string[];
   evidenceCount?: number;
+  relatedCompetitorOrOpportunity?: string;
+  parentCampaignId?: string;
   estimatedHours?: number;
   sourceOrigin?: string;
   decisionId?: string;
@@ -449,10 +501,21 @@ export interface ExecutionTask {
 export interface ActionableTaskItem {
   title: string;
   description: string;
+  businessContext?: string;
+  specificProblem?: string;
+  recommendedAction?: string;
+  expectedOutcome?: string;
+  estimatedEffort?: string;
+  suggestedOwner?: string;
+  dueDateRecommendation?: string;
+  acceptanceCriteria?: string[];
   priority: 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
   category: 'POSITIONING' | 'CONTENT' | 'VERIFICATION' | 'DISTRIBUTION' | 'LANDING_PAGE';
   reason: string;
   evidenceReference?: string;
+  sourceEvidenceIds?: string[];
+  relatedCompetitorOrOpportunity?: string;
+  parentCampaignId?: string;
   sourceNoteSnippet?: string;
   suggestedFrom?: string;
 }
@@ -585,16 +648,29 @@ export interface ResearchJob {
   competitorUrls: string[];
   additionalUrls?: string[];
   status: JobStatus;
+  currentStage?: ResearchStageKey;
+  stages?: ResearchStageState[];
   currentStepMessage?: string;
   progressPercent: number;
   sourcesCount: number;
   evidenceCount: number;
   conflictsCount: number;
+  tasksCount?: number;
   isDemo?: boolean;
   createdAt: string;
   startedAt?: string;
   completedAt?: string;
   durationMs?: number;
+  deadlineAt?: string;
+  lastHeartbeatAt?: string;
+  cancelRequested?: boolean;
+  pauseRequested?: boolean;
+  isStalled?: boolean;
+  tokenBudget?: number;
+  tokensUsed?: number;
+  executionLockToken?: string;
+  lockExpiresAt?: string;
+  retryCount?: number;
   errorMessage?: string;
   briefId?: string;
   intelligenceId?: string;

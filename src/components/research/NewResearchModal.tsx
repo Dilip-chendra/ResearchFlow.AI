@@ -383,8 +383,8 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
       setSelectedJobId(job.id);
       setActiveView('research');
 
-      // Auto trigger execution and surface any error cleanly
-      api.runResearchJob(job.id)
+      // Trigger bounded stage-1 kickoff cleanly without blocking HTTP > 60s
+      api.runResearchJob(job.id, 'step')
         .then(() => refreshWorkspaces())
         .catch(err => {
           console.error('Job run error:', err);

@@ -81,13 +81,18 @@ export const StatusBadge: React.FC<{ status: JobStatus | string }> = ({ status }
       case 'normalizing':
       case 'analyzing':
       case 'generating':
+      case 'generating_tasks':
+      case 'quality_check':
       case 'validating':
       case 'validating_output':
         return 'bg-blue-50 text-blue-800 border-blue-200 animate-pulse';
+      case 'paused':
+        return 'bg-amber-50 text-amber-800 border-amber-200';
       case 'partial':
         return 'bg-orange-50 text-orange-800 border-orange-200';
       case 'failed':
       case 'rejected':
+      case 'cancelled':
         return 'bg-rose-50 text-rose-800 border-rose-200';
       case 'queued':
       case 'draft':
@@ -108,11 +113,14 @@ export const StatusBadge: React.FC<{ status: JobStatus | string }> = ({ status }
       case 'normalizing':
       case 'analyzing':
       case 'generating':
+      case 'generating_tasks':
+      case 'quality_check':
       case 'validating':
       case 'validating_output':
         return <Loader2 className="w-3.5 h-3.5 text-blue-600 shrink-0 animate-spin" />;
       case 'failed':
       case 'rejected':
+      case 'cancelled':
         return <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />;
       default:
         return <CircleDashed className="w-3.5 h-3.5 text-zinc-500 shrink-0" />;

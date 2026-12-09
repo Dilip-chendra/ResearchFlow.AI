@@ -584,10 +584,10 @@ Return JSON with exact structure:
         "id": "li_thought_leadership",
         "type": "THOUGHT_LEADERSHIP",
         "title": "Thought Leadership & Industry Counter-Perspective",
-        "hook": "Most resume advice tells candidates to add more keywords. The better question: can a reviewer verify the evidence?",
-        "opening": "We looked closely at recent hiring data and applicant screening benchmarks.",
-        "body": "Full nuanced thought leadership post discussing market shift, evidence over promises, and strategic positioning...",
-        "cta": "👉 Read the full evidence teardown (link in comments).",
+        "hook": "Most advice for ${params.campaignBrief.audience} focuses on feature checklists. The real question: where does the evidence actually break down?",
+        "opening": "We analyzed verified documentation and buyer pain points across the category for ${params.businessName}.",
+        "body": "Full nuanced thought leadership post discussing verified market shifts, evidence-backed claims, and concrete differentiation for ${params.businessName}...",
+        "cta": "Read the full competitive evidence breakdown (link in comments).",
         "evidenceReferences": [],
         "qualityScore": 9.2,
         "wordCount": 185
@@ -596,10 +596,10 @@ Return JSON with exact structure:
         "id": "li_tactical",
         "type": "TACTICAL",
         "title": "Tactical 3-Point Framework",
-        "hook": "Here is the 3-step checklist to replace generic claims with verifiable career evidence:",
-        "opening": "If you are applying for competitive roles this quarter, avoid these common traps.",
-        "body": "Detailed 3-step breakdown explaining Step 1, Step 2, and Step 3 with concrete examples...",
-        "cta": "📌 Save this post for your next application sprint.",
+        "hook": "A 3-step benchmark checklist for ${params.campaignBrief.audience} evaluating alternatives:",
+        "opening": "When comparing vendors for ${params.businessName}'s category, audit these three verifiable criteria first.",
+        "body": "Detailed 3-step breakdown explaining Step 1, Step 2, and Step 3 grounded directly in observed competitor gaps...",
+        "cta": "Save this benchmark checklist for your next evaluation sprint.",
         "evidenceReferences": [],
         "qualityScore": 9.0,
         "wordCount": 195
@@ -608,10 +608,10 @@ Return JSON with exact structure:
         "id": "li_product_led",
         "type": "PRODUCT_LED",
         "title": "Product-Led Evidence Comparison",
-        "hook": "Why legacy tools continue charging for cosmetic templates while failing to verify claims.",
-        "opening": "A quick look at current market pricing reveals an interesting gap.",
-        "body": "Side-by-side comparison of opaque legacy tools versus evidence-grounded positioning with transparent pricing...",
-        "cta": "🚀 Test your positioning with ${params.businessName} today.",
+        "hook": "Why legacy tools keep charging premium tiers while leaving core buyer friction unresolved.",
+        "opening": "A side-by-side audit of public vendor capabilities and pricing models highlights an immediate gap.",
+        "body": "Concrete comparison of incumbent friction versus ${params.businessName}'s differentiated architecture and transparent value...",
+        "cta": "Test ${params.businessName} against your current benchmark today.",
         "evidenceReferences": [],
         "qualityScore": 8.9,
         "wordCount": 175
@@ -621,18 +621,18 @@ Return JSON with exact structure:
   },
   "email": {
     "sequenceName": "3-Step Evidence-Backed Outreach Sequence",
-    "subject": "The hidden cost of generic vendor promises",
-    "previewText": "Why evidence-backed positioning outperforms standard keywords.",
-    "body": "Full email body...",
+    "subject": "Verified market gaps impacting ${params.campaignBrief.audience}",
+    "previewText": "Why evidence-backed positioning outperforms legacy vendor assumptions.",
+    "body": "Full email body tailored strictly to ${params.businessName} and its target buyers...",
     "cta": "Review the live benchmark report.",
     "emails": [
       {
         "id": "email_seq_1",
         "sequenceStep": 1,
-        "subject": "Why standard resumes get filtered out (and what actually works)",
-        "previewText": "The difference between keyword stuffing and verifiable skill evidence.",
+        "subject": "Closing the efficiency gap for ${params.campaignBrief.audience}",
+        "previewText": "Verified findings from our category benchmark for ${params.businessName}.",
         "greeting": "Hi {{firstName}},",
-        "body": "When reviewing candidate applications, most recruiters don't need another generic list of buzzwords. They look for tangible evidence of problems you've solved.\\n\\nOur recent research benchmark across hiring tools showed that generic templates create friction for both candidates and hiring teams.\\n\\nAt ${params.businessName}, we built a way to ground your application in verified deliverables rather than empty promises.\\n\\nWould you be interested in a 5-minute walkthrough of how it works?",
+        "body": "When teams in ${params.campaignBrief.audience} evaluate new platforms, generic promises rarely translate to operational speed.\\n\\nOur recent market audit identified concrete friction points around legacy pricing tiers and workflow complexity.\\n\\nAt ${params.businessName}, we built a verifiable alternative designed directly around what competitors miss.\\n\\nWould you be open to a brief 5-minute walkthrough of the benchmark comparison?",
         "cta": "Explore the evidence framework →",
         "evidenceReferences": [],
         "qualityScore": 9.1
@@ -640,10 +640,10 @@ Return JSON with exact structure:
       {
         "id": "email_seq_2",
         "sequenceStep": 2,
-        "subject": "Real evidence vs. keyword density (Case Breakdown)",
-        "previewText": "How candidates are doubling interview callbacks with structured proof.",
+        "subject": "Concrete differentiation vs. legacy suites (${params.businessName})",
+        "previewText": "Side-by-side comparison grounded in public market evidence.",
         "greeting": "Hi {{firstName}},",
-        "body": "Following up on my previous note—wanted to share a quick teardown of how top applicants structure their experience.\\n\\nInstead of writing 'Experienced in Python and AI', top candidates highlight specific project outcomes with verifiable metrics.\\n\\n${params.businessName} automates this alignment, mapping your genuine accomplishments directly to job requirements with zero guesswork.\\n\\nHere is the breakdown of the framework:",
+        "body": "Following up on my previous note with a practical teardown from our competitive research.\\n\\nRather than adding unnecessary complexity, high-performing teams in ${params.campaignBrief.audience} prioritize measurable reliability and transparent terms.\\n\\n${params.businessName} automates this workflow directly from verified signals without hidden lock-in.\\n\\nHere is how the comparison breaks down:",
         "cta": "See the before/after teardown →",
         "evidenceReferences": [],
         "qualityScore": 8.8
@@ -651,11 +651,11 @@ Return JSON with exact structure:
       {
         "id": "email_seq_3",
         "sequenceStep": 3,
-        "subject": "Ready to calibrate your career positioning?",
-        "previewText": "Zero lock-in, transparent pricing, and instant setup.",
+        "subject": "Next steps for ${params.businessName} evaluation",
+        "previewText": "Zero lock-in, transparent terms, and immediate verification.",
         "greeting": "Hi {{firstName}},",
-        "body": "If you're gearing up for your next career move, you don't need an expensive monthly subscription that locks you into opaque contracts.\\n\\nWe built ${params.businessName} to give you complete transparency, verifiable precision, and immediate results on your own schedule.\\n\\nLet us know if you'd like to test your current profile against live job benchmarks today.",
-        "cta": "Start your free evaluation →",
+        "body": "If your team is reviewing alternatives this quarter, you shouldn't have to trade transparency for capability.\\n\\nWe designed ${params.businessName} so ${params.campaignBrief.audience} can validate real outcomes immediately.\\n\\nHappy to share the tailored benchmark deck whenever useful.",
+        "cta": "Start your evaluation →",
         "evidenceReferences": [],
         "qualityScore": 9.0
       }
@@ -664,28 +664,28 @@ Return JSON with exact structure:
   "seo": {
     "topic": "Comprehensive Guide: Evidence-Backed Solutions for ${params.campaignBrief.audience}",
     "searchIntent": "Commercial Investigation / Decision Guide",
-    "primaryKeyword": "evidence-backed career positioning for ${params.campaignBrief.audience.toLowerCase().slice(0, 40)}",
+    "primaryKeyword": "evidence-backed ${params.businessName.toLowerCase()} alternatives for ${params.campaignBrief.audience.toLowerCase().slice(0, 35)}",
     "secondaryKeywords": [
-      "best resume builder for engineers 2026",
-      "ATS keyword verification framework",
-      "verifiable skill claims vs generic resumes",
-      "transparent pricing career tools"
+      "best solutions for ${params.campaignBrief.audience.toLowerCase().slice(0, 30)} 2026",
+      "${params.businessName.toLowerCase()} vs competitors benchmark",
+      "transparent pricing comparison ${params.businessName.toLowerCase()}",
+      "verified evaluation guide ${params.campaignBrief.audience.toLowerCase().slice(0, 25)}"
     ],
-    "suggestedTitle": "Best Career Positioning Platforms in 2026: Evidence Over Promises",
-    "metaDescription": "Discover how evidence-backed career positioning helps candidates stand out without generic keyword stuffing or opaque subscriptions.",
-    "h1": "Why Evidence-Backed Career Positioning Is Replacing Generic Resumes in 2026",
+    "suggestedTitle": "Top Alternatives & Benchmarks for ${params.campaignBrief.audience} in 2026",
+    "metaDescription": "Discover how ${params.businessName} addresses verified competitor gaps with transparent pricing and measurable outcomes.",
+    "h1": "Evidence-Backed Benchmark Guide for ${params.campaignBrief.audience} in 2026",
     "outline": [
-      "1. The Problem With Keyword Stuffing in Modern Hiring",
-      "2. What Hiring Managers Actually Look For in 2026",
-      "3. The 3 Core Pillars of Verifiable Skill Proof",
-      "4. Comparing Incumbent Tools: Features vs. Real Outcomes",
-      "5. Step-by-Step Guide to Crafting an Evidence-Backed Profile",
-      "6. Frequently Asked Questions & Checklist"
+      "1. Market Bottlenecks Facing ${params.campaignBrief.audience}",
+      "2. What Buyers Actually Require in 2026",
+      "3. The 3 Core Pillars of Verifiable Proof",
+      "4. Comparing Incumbent Tools: Capabilities vs. Real Friction",
+      "5. Step-by-Step Implementation Playbook with ${params.businessName}",
+      "6. Frequently Asked Questions & Evaluation Checklist"
     ],
     "keyQuestions": [
-      "Do ATS systems penalize keyword stuffing?",
-      "How do I prove technical skills on a single page?",
-      "Why do incumbent tools charge ongoing monthly fees?"
+      "How does ${params.businessName} compare against incumbent alternatives?",
+      "What hidden friction should buyers verify before signing annual contracts?",
+      "How quickly can teams validate measurable outcomes?"
     ],
     "internalLinking": [
       "/intelligence/benchmarks",
@@ -1120,6 +1120,333 @@ Return JSON schema:
   },
 
   /**
+   * Generate rich, evidence-grounded execution tasks directly from verified findings, conflicts, and campaign brief.
+   * Rejects vague fluff and deduplicates against existing tasks.
+   */
+  async generateExecutionTasksForJob(params: {
+    businessName: string;
+    businessDescription?: string;
+    campaignObjective: string;
+    targetAudience: string;
+    evidenceList: Evidence[];
+    findings: Finding[];
+    opportunities: Opportunity[];
+    conflicts?: { description: string; severity: string }[];
+    campaignBrief?: CampaignBriefResult;
+    notes?: string;
+    workspaceId?: string;
+  }): Promise<ActionableTaskItem[]> {
+    const isGenericFluff = (title: string): boolean => {
+      const normalized = title.toLowerCase().replace(/[^\w\s]/g, '').trim();
+      if (normalized.length < 12) return true;
+      const genericPhrases = [
+        'improve marketing',
+        'analyze competitors',
+        'increase engagement',
+        'build better features',
+        'optimize strategy',
+        'boost sales',
+        'improve product',
+      ];
+      return genericPhrases.some(g => normalized === g || normalized === `${g} now`);
+    };
+
+    const evidenceSummary = params.evidenceList.slice(0, 12).map(e => ({
+      id: e.id,
+      category: e.category,
+      claim: e.claim.slice(0, 220),
+      sourceTitle: e.sourceTitle,
+      sourceUrl: e.sourceUrl,
+    }));
+
+    const findingsSummary = (params.findings || []).slice(0, 6).map(f => ({
+      title: f.title,
+      statement: f.statement,
+      type: f.type,
+      evidenceIds: f.evidenceIds,
+    }));
+
+    const oppSummary = (params.opportunities || []).slice(0, 5).map(o => ({
+      title: o.title,
+      description: o.description,
+      impact: o.impact,
+      recommendedAction: o.recommendedAction,
+      evidenceIds: o.evidenceIds,
+    }));
+
+    const prompt = `You are a Principal Go-To-Market & Product Execution Director for "${params.businessName}".
+Convert the verified market intelligence below into 4 to 6 concrete, immediately executable tasks for the team Kanban board.
+
+STRICT QUALITY RULES:
+1. NEVER write vague titles like "Improve marketing", "Analyze competitors", "Increase engagement", or "Build better features".
+2. Every task MUST reference a specific verified finding, opportunity, pricing conflict, or channel deliverable from the data below.
+3. Every task MUST include concrete execution details:
+   - title (imperative, specific, 4-10 words)
+   - businessContext (why this matters for ${params.businessName})
+   - specificProblem (exact market gap, competitor weakness, or buyer pain observed)
+   - recommendedAction (exact concrete deliverable to create/ship/verify)
+   - expectedOutcome (measurable business or conversion outcome)
+   - priority: "URGENT" | "HIGH" | "MEDIUM" | "LOW"
+   - category: "POSITIONING" | "CONTENT" | "VERIFICATION" | "DISTRIBUTION" | "LANDING_PAGE"
+   - estimatedEffort (e.g. "2 hours", "1 day", "3 days")
+   - suggestedOwner (role e.g. "Product Marketing Lead", "Growth Engineer", "Outbound Lead", "Founder / PMM")
+   - dueDateRecommendation (e.g. "Within 48 hours", "This sprint (5 days)", "Next week")
+   - acceptanceCriteria (array of 2-3 objective done checks)
+   - evidenceReference (exact supporting claim or URL snippet)
+   - sourceEvidenceIds (array of matching evidence id strings from input)
+   - relatedCompetitorOrOpportunity (name of gap, competitor, or campaign angle)
+   - reason (why prioritized now)
+
+Business: "${params.businessName}"
+Description: "${params.businessDescription || ''}"
+Objective: "${params.campaignObjective}"
+Audience: "${params.targetAudience}"
+${params.campaignBrief ? `Selected Campaign Angle: "${params.campaignBrief.campaignAngle}"\nCore Message: "${params.campaignBrief.primaryMessage}"` : ''}
+${params.notes ? `Operator Notes:\n${params.notes.slice(0, 1000)}` : ''}
+
+Verified Evidence:
+${JSON.stringify(evidenceSummary, null, 2)}
+
+Intelligence Findings:
+${JSON.stringify(findingsSummary, null, 2)}
+
+Opportunities:
+${JSON.stringify(oppSummary, null, 2)}
+
+Conflicts:
+${JSON.stringify((params.conflicts || []).slice(0, 4), null, 2)}
+
+Return STRICT JSON:
+{
+  "tasks": [
+    {
+      "title": "...",
+      "description": "Concise 2-sentence actionable instruction combining problem and deliverable.",
+      "businessContext": "...",
+      "specificProblem": "...",
+      "recommendedAction": "...",
+      "expectedOutcome": "...",
+      "priority": "HIGH",
+      "category": "POSITIONING",
+      "estimatedEffort": "4 hours",
+      "suggestedOwner": "Product Marketing Lead",
+      "dueDateRecommendation": "Within 48 hours",
+      "acceptanceCriteria": ["...", "..."],
+      "evidenceReference": "...",
+      "sourceEvidenceIds": ["..."],
+      "relatedCompetitorOrOpportunity": "...",
+      "reason": "...",
+      "suggestedFrom": "Competitor Finding"
+    }
+  ]
+}`;
+
+    const buildDeterministicTasks = (): ActionableTaskItem[] => {
+      const items: ActionableTaskItem[] = [];
+      const bName = params.businessName;
+      const aud = params.targetAudience || 'target buyers';
+
+      if (params.conflicts && params.conflicts.length > 0) {
+        const c = params.conflicts[0];
+        items.push({
+          title: `Resolve competitor discrepancy on pricing or positioning claims`,
+          description: `Audit and document "${c.description.slice(0, 120)}" before publishing comparison messaging for ${aud}.`,
+          businessContext: `${bName} needs verified comparison claims to win trust with ${aud}.`,
+          specificProblem: c.description,
+          recommendedAction: `Verify the conflicting claims across primary vendor pricing pages and update the battlecard with timestamped screenshots.`,
+          expectedOutcome: `100% citation accuracy across outbound comparison collateral.`,
+          priority: c.severity === 'HIGH' ? 'URGENT' : 'HIGH',
+          category: 'VERIFICATION',
+          estimatedEffort: '2 hours',
+          suggestedOwner: 'Competitive Intelligence Lead',
+          dueDateRecommendation: 'Within 24 hours',
+          acceptanceCriteria: [
+            'Primary source URL re-checked with retrieval date recorded',
+            'Winning source claim documented in Evidence Explorer',
+          ],
+          evidenceReference: c.description.slice(0, 160),
+          sourceEvidenceIds: params.evidenceList.slice(0, 2).map(e => e.id),
+          relatedCompetitorOrOpportunity: 'Competitor Conflict Audit',
+          reason: 'Unresolved source conflict blocks verifiable competitive claims.',
+          suggestedFrom: 'Competitor Finding',
+        });
+      }
+
+      for (const opp of (params.opportunities || []).slice(0, 2)) {
+        const evId = opp.evidenceIds?.[0] || params.evidenceList[0]?.id;
+        const matchedEv = params.evidenceList.find(e => e.id === evId) || params.evidenceList[0];
+        items.push({
+          title: `Launch comparison wedge: ${opp.title.slice(0, 58)}`,
+          description: `${opp.recommendedAction || opp.description} Targeting ${aud} for ${bName}.`,
+          businessContext: `${bName} can capture high-intent switchers by exploiting documented incumbent gaps.`,
+          specificProblem: opp.description,
+          recommendedAction: opp.recommendedAction || `Create comparison landing block and outbound talk-track demonstrating ${bName}'s advantage.`,
+          expectedOutcome: `Higher conversion relevance among ${aud} evaluating alternatives.`,
+          priority: opp.impact === 'HIGH' ? 'URGENT' : 'HIGH',
+          category: 'LANDING_PAGE',
+          estimatedEffort: '1 day',
+          suggestedOwner: 'Product Marketing Lead',
+          dueDateRecommendation: 'This sprint (3 days)',
+          acceptanceCriteria: [
+            `Published comparison section tailored to ${aud}`,
+            `Linked supporting citation (${matchedEv?.sourceUrl || 'verified evidence'})`,
+          ],
+          evidenceReference: matchedEv ? `${matchedEv.claim} (${matchedEv.sourceUrl})` : opp.description,
+          sourceEvidenceIds: opp.evidenceIds?.length ? opp.evidenceIds : (matchedEv ? [matchedEv.id] : []),
+          relatedCompetitorOrOpportunity: opp.title,
+          reason: `High-impact market opportunity discovered in intelligence synthesis.`,
+          suggestedFrom: 'Market Gap',
+        });
+      }
+
+      for (const finding of (params.findings || []).slice(0, 2)) {
+        const evId = finding.evidenceIds?.[0] || params.evidenceList[0]?.id;
+        const matchedEv = params.evidenceList.find(e => e.id === evId) || params.evidenceList[0];
+        const cat = finding.type === 'RISK' ? 'VERIFICATION' : finding.type === 'AUDIENCE' ? 'CONTENT' : 'POSITIONING';
+        items.push({
+          title: `Counter ${finding.type.toLowerCase()} signal: ${finding.title.slice(0, 48)}`,
+          description: `Translate insight "${finding.statement.slice(0, 140)}" into battlecard objections and landing copy.`,
+          businessContext: `Align ${bName}'s messaging with verified ${finding.category} evidence.`,
+          specificProblem: finding.statement,
+          recommendedAction: `Draft concrete FAQ & sales objection rebuttal card grounded in cited evidence from ${matchedEv?.sourceTitle || 'research sources'}.`,
+          expectedOutcome: `Sales and landing messaging directly pre-empts buyer objections.`,
+          priority: finding.confidence === 'HIGH' ? 'HIGH' : 'MEDIUM',
+          category: cat,
+          estimatedEffort: '3 hours',
+          suggestedOwner: cat === 'CONTENT' ? 'Content Strategist' : 'Product Marketing Lead',
+          dueDateRecommendation: 'Within 5 days',
+          acceptanceCriteria: [
+            'Objection talk track reviewed against verified evidence claims',
+            'Approved copy added to active campaign brief',
+          ],
+          evidenceReference: matchedEv ? `${matchedEv.claim} (${matchedEv.sourceUrl})` : finding.statement,
+          sourceEvidenceIds: finding.evidenceIds?.length ? finding.evidenceIds : (matchedEv ? [matchedEv.id] : []),
+          relatedCompetitorOrOpportunity: finding.title,
+          reason: `Derived from ${finding.type} finding (${finding.confidence} confidence).`,
+          suggestedFrom: 'Competitor Finding',
+        });
+      }
+
+      if (params.campaignBrief) {
+        const ref = params.campaignBrief.evidenceReferences?.[0] || params.evidenceList[0];
+        items.push({
+          title: `Publish ${bName} LinkedIn & Outbound sequence ("${(params.campaignBrief.campaignAngle || bName).slice(0, 36)}")`,
+          description: `Deploy the generated LinkedIn variants and 3-step outreach sequence targeting ${aud} under objective "${params.campaignObjective.slice(0, 80)}".`,
+          businessContext: `Operationalize ${bName}'s primary campaign brief into measurable pipeline experiments.`,
+          specificProblem: `Verified market intelligence remains unmonetized until channel assets are shipped to ${aud}.`,
+          recommendedAction: `Schedule the 3 LinkedIn post variants and configure the 3-step email sequence with UTM tracking and evidence links.`,
+          expectedOutcome: `Live multi-channel distribution tracking replies and landing conversions for ${bName}.`,
+          priority: 'HIGH',
+          category: 'DISTRIBUTION',
+          estimatedEffort: '4 hours',
+          suggestedOwner: 'Growth / Demand Gen Lead',
+          dueDateRecommendation: 'This week (4 days)',
+          acceptanceCriteria: [
+            'All 3 LinkedIn post variants reviewed with zero unverified metrics',
+            '3-step email sequence configured with personalization tokens',
+            'UTM & conversion outcome tracking active in Decision Ledger',
+          ],
+          evidenceReference: ref ? `${ref.claim} (${ref.sourceUrl})` : params.campaignBrief.primaryMessage,
+          sourceEvidenceIds: params.evidenceList.slice(0, 3).map(e => e.id),
+          relatedCompetitorOrOpportunity: params.campaignBrief.campaignAngle,
+          reason: 'Ready-to-ship campaign distribution deliverable grounded in research.',
+          suggestedFrom: 'Campaign Directive',
+        });
+      }
+
+      if (params.notes && params.notes.trim().length > 10) {
+        const noteTasks = this.heuristicIdentifyTasks({
+          notes: params.notes,
+          businessName: bName,
+          campaignObjective: params.campaignObjective,
+          targetAudience: aud,
+        });
+        for (const nt of noteTasks.slice(0, 2)) {
+          if (!items.some(existing => existing.title.toLowerCase() === nt.title.toLowerCase())) {
+            items.push({
+              ...nt,
+              businessContext: `${bName} operator directive captured during sprint briefing.`,
+              specificProblem: nt.sourceNoteSnippet || nt.reason,
+              recommendedAction: nt.description,
+              expectedOutcome: `Completes user-specified execution requirement for ${aud}.`,
+              estimatedEffort: '2 hours',
+              suggestedOwner: 'Sprint Owner',
+              dueDateRecommendation: 'Within 72 hours',
+              acceptanceCriteria: ['Action item implemented and verified against brief notes'],
+              sourceEvidenceIds: params.evidenceList.slice(0, 1).map(e => e.id),
+              relatedCompetitorOrOpportunity: 'Operator Directive',
+            });
+          }
+        }
+      }
+
+      return items.slice(0, 6);
+    };
+
+    try {
+      const res = await aiOrchestrator.orchestrateStructured<{ tasks?: any[] }>(
+        {
+          taskType: 'TASK_IDENTIFICATION',
+          prompt,
+          systemInstruction: 'You are a Principal Go-To-Market Operations Director. Return strict JSON containing 4-6 specific, non-generic, evidence-grounded execution tasks.',
+          workspaceId: params.workspaceId,
+          timeoutPerModelMs: 14000,
+        },
+        () => ({ tasks: buildDeterministicTasks() })
+      );
+
+      const rawList = Array.isArray(res.data?.tasks) ? res.data.tasks : [];
+      const fallbackList = buildDeterministicTasks();
+      const sourcePool = rawList.length > 0 ? rawList : fallbackList;
+
+      const seenTitles = new Set<string>();
+      const cleaned: ActionableTaskItem[] = [];
+
+      for (const raw of sourcePool) {
+        const title = String(raw?.title || '').trim();
+        if (!title || isGenericFluff(title)) continue;
+        const normKey = title.toLowerCase().replace(/\s+/g, ' ');
+        if (seenTitles.has(normKey)) continue;
+        seenTitles.add(normKey);
+
+        const validCat = ['POSITIONING', 'CONTENT', 'VERIFICATION', 'DISTRIBUTION', 'LANDING_PAGE'].includes(raw?.category)
+          ? raw.category
+          : 'POSITIONING';
+        const validPrio = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'].includes(raw?.priority) ? raw.priority : 'MEDIUM';
+
+        cleaned.push({
+          title,
+          description: String(raw?.description || raw?.recommendedAction || title).trim(),
+          businessContext: raw?.businessContext || `${params.businessName} strategic execution for ${params.targetAudience}.`,
+          specificProblem: raw?.specificProblem || raw?.reason || 'Identified in competitive research synthesis.',
+          recommendedAction: raw?.recommendedAction || raw?.description || title,
+          expectedOutcome: raw?.expectedOutcome || `Improves positioning clarity and conversion for ${params.targetAudience}.`,
+          estimatedEffort: raw?.estimatedEffort || '3 hours',
+          suggestedOwner: raw?.suggestedOwner || 'Product Marketing Lead',
+          dueDateRecommendation: raw?.dueDateRecommendation || 'This sprint (5 days)',
+          acceptanceCriteria: Array.isArray(raw?.acceptanceCriteria) && raw.acceptanceCriteria.length > 0
+            ? raw.acceptanceCriteria.map((c: any) => String(c))
+            : ['Deliverable published and linked to verified evidence citation'],
+          priority: validPrio,
+          category: validCat,
+          reason: String(raw?.reason || 'Grounded in verified research intelligence.').trim(),
+          evidenceReference: raw?.evidenceReference || params.evidenceList[0]?.claim || '',
+          sourceEvidenceIds: Array.isArray(raw?.sourceEvidenceIds)
+            ? raw.sourceEvidenceIds
+            : params.evidenceList.slice(0, 2).map(e => e.id),
+          relatedCompetitorOrOpportunity: raw?.relatedCompetitorOrOpportunity || params.opportunities?.[0]?.title || params.businessName,
+          suggestedFrom: raw?.suggestedFrom || 'Competitor Finding',
+        });
+      }
+
+      return cleaned.length > 0 ? cleaned.slice(0, 6) : fallbackList;
+    } catch (err) {
+      logger.warn('generateExecutionTasksForJob fell back to deterministic builder:', err);
+      return buildDeterministicTasks();
+    }
+  },
+
+  /**
    * Automatically identifies actionable execution tasks from research notes, field directives, and competitor findings
    */
   async identifyTasksFromNotes(params: {
@@ -1428,12 +1755,12 @@ Return a JSON array of actionable task objects.`;
     const refs = params.evidenceList.slice(0, 3);
 
     return {
-      coreMessage: `Ground your ${aud} strategy in verifiable evidence recruiters and leaders can actually trust.`,
+      coreMessage: `Position ${bName} on verifiable evidence that ${aud} can audit directly.`,
       supportingMessages: [
         {
           index: 1,
-          headline: 'Verifiable Proof Over Keyword Density',
-          description: 'Demonstrate concrete problem-solving deliverables rather than superficial keyword matching.',
+          headline: 'Verifiable Proof Over Unsubstantiated Claims',
+          description: `Show ${aud} concrete capability evidence and citations rather than generic vendor promises.`,
           evidenceReferenceIds: refs.map(r => r.id),
         },
         {
@@ -1664,7 +1991,7 @@ Return a JSON array of actionable task objects.`;
       competitiveInsights: params.intelligence.competitiveLandscape,
       positioning: `${bName} is the evidence-backed solution designed for ${audience} who demand ${topDiff.toLowerCase()} with complete transparency.`,
       campaignAngle: `Proof Over Promises: The Evidence-Backed Solution for ${audience}`,
-      primaryMessage: `Ground your positioning in verifiable evidence recruiters and leaders can actually trust.`,
+      primaryMessage: `Position ${bName} with verifiable evidence and transparent benchmarks built for ${audience}.`,
       supportingMessages: [
         `100% transparent pricing and clear deliverables with zero surprise lock-ins.`,
         `Calibrated directly against real market benchmarks and verified evidence.`,
@@ -1722,16 +2049,16 @@ Return a JSON array of actionable task objects.`;
       seo: {
         topic: `Comprehensive Guide: Evidence-Backed Solutions for ${audience} (2026)`,
         searchIntent: 'Commercial Investigation / Decision Guide',
-        primaryKeyword: `evidence-backed career positioning for ${audience.toLowerCase()}`.slice(0, 60),
+        primaryKeyword: `${bName.toLowerCase()} alternatives for ${audience.toLowerCase()}`.slice(0, 60),
         secondaryKeywords: [
-          `best resume builder for ${audience.toLowerCase()}`.slice(0, 60),
+          `best platforms for ${audience.toLowerCase()}`.slice(0, 60),
           `transparent pricing guide for ${audience.toLowerCase()}`.slice(0, 60),
-          `evidence based benchmarks 2026`,
-          `verified outcomes for ${audience.toLowerCase()}`.slice(0, 60),
+          `${bName.toLowerCase()} vs competitors benchmark 2026`.slice(0, 60),
+          `verified solutions for ${audience.toLowerCase()}`.slice(0, 60),
         ],
-        suggestedTitle: `Best Career Platforms for ${audience} in 2026: Evidence Over Promises`,
-        metaDescription: `Discover how evidence-backed career positioning helps ${audience} stand out without generic keyword stuffing or opaque subscriptions.`,
-        h1: `Why Evidence-Backed Career Positioning Is Replacing Generic Resumes in 2026`,
+        suggestedTitle: `Best Solutions for ${audience} in 2026: ${bName} Evidence Benchmark`,
+        metaDescription: `Discover how ${bName} helps ${audience} resolve incumbent bottlenecks with transparent pricing and verifiable evidence.`,
+        h1: `Why Evidence-Backed Benchmarks Are Winning Over Legacy Tools for ${audience} in 2026`,
         outline: [
           `1. The 2026 Market Reality: Why Legacy Approaches Fail ${audience}`,
           `2. Competitor Benchmark: Where Incumbent Tools Fall Short`,
@@ -1740,19 +2067,19 @@ Return a JSON array of actionable task objects.`;
           `5. Downloadable Decision Checklist & ROI Matrix`,
         ],
         keyQuestions: [
-          'Do ATS systems penalize keyword stuffing?',
-          'How do I prove technical skills on a single page?',
-          'Why do incumbent tools charge ongoing monthly fees?'
+          `How does ${bName} compare against incumbent alternatives?`,
+          `What verification criteria matter most for ${audience}?`,
+          'Why do incumbent tools lock teams into opaque recurring tiers?'
         ],
         internalLinking: [
           '/intelligence/benchmarks',
           '/evidence-library',
           '/pricing-comparison'
         ],
-        cta: `Run a free positioning audit on your current profile with ${bName}.`,
+        cta: `Run a live competitive benchmark with ${bName}.`,
         evidenceRequirements: [
           'Verified pricing comparison data',
-          'Hiring manager screening benchmark citations'
+          'Primary source capability benchmark citations'
         ]
       },
     };

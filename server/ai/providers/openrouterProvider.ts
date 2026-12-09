@@ -49,6 +49,7 @@ export interface OpenRouterRerankResponse {
 export class OpenRouterProvider implements AIProvider {
   public readonly name = 'openrouter' as const;
   private activeRequests = 0;
+  private freeDailyExhaustedByKey = new Map<string, number>();
 
   private resolveApiKey(workspaceId?: string, customKey?: string): { key?: string; isByok: boolean } {
     if (customKey && customKey.trim().length > 5) {
@@ -829,6 +830,20 @@ export class OpenRouterProvider implements AIProvider {
       };
     }
 
+    const keySig = apiKey.slice(0, 14);
+    const exhaustedUntil = this.freeDailyExhaustedByKey.get(keySig) || 0;
+    if (exhaustedUntil > Date.now() && modelId !== 'openrouter/free' && modelId.endsWith(':free')) {
+      return {
+        success: false,
+        content: '',
+        model: modelId,
+        provider: 'openrouter',
+        latencyMs: 0,
+        failureCategory: 'RATE_LIMIT',
+        errorMessage: 'OpenRouter free-models-per-day quota cooled down; routing to next available provider.',
+      };
+    }
+
     const messages = this.buildMessages(options, jsonMode, profile);
     const timeoutMs = options.timeoutMs || freeModelRegistry.getControlConfig('GLOBAL').defaultTimeoutMs || 18000;
     const startTime = Date.now();
@@ -886,6 +901,10 @@ export class OpenRouterProvider implements AIProvider {
               if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
                 await new Promise(resolve => setTimeout(resolve, 300 + Math.random() * 500));
                 continue;
+              }
+
+              if (res.status === 429 && /free-models-per-day/i.test(errorText)) {
+                this.freeDailyExhaustedByKey.set(keySig, Date.now() + 5 * 60 * 1000);
               }
 
               freeModelRegistry.recordFailure(modelId, failureCategory, `HTTP ${res.status}: ${errorText.slice(0, 150)}`);

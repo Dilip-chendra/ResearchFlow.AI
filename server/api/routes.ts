@@ -706,7 +706,14 @@ apiRouter.post('/workspace/members', (req: Request, res: Response) => {
 // ----------------------------------------------------
 apiRouter.get('/research/jobs', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const jobs = db.listResearchJobs(wsId);
+  const jobs = db.listResearchJobs(wsId).map((j) => {
+    const initialized = researchService.ensureStagesInitialized(j);
+    const withStall = researchService.computeStallState(initialized);
+    return {
+      ...withStall,
+      tasksCount: db.listTasks(j.workspaceId || wsId, j.id).length,
+    };
+  });
   res.json(jobs);
 });
 
@@ -853,6 +860,23 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
       });
     }
 
+    if (req.body?.allowDuplicate !== true) {
+      const existingDuplicate = researchService.findRecentDuplicateJob(
+        {
+          businessName: String(businessName).trim(),
+          businessDescription: businessDescription || `${businessName} competitive intelligence brief`,
+          campaignObjective: campaignObjective || 'Identify competitive positioning and GTM opportunities',
+          targetAudience: targetAudience || 'Target buyers and decision makers',
+          competitorUrls: competitorUrls || [],
+          additionalUrls: additionalUrls || [],
+        },
+        wsId
+      );
+      if (existingDuplicate) {
+        return res.json({ ...existingDuplicate, deduplicated: true });
+      }
+    }
+
     const job = researchService.createJob(
       {
         businessName: String(businessName).trim(),
@@ -876,8 +900,11 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
 
 apiRouter.get('/research/jobs/:id', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const job = await db.ensureResearchJobLoaded(req.params.id, wsId);
-  if (!job) return res.status(404).json({ error: 'Research job not found' });
+  const rawJob = await db.ensureResearchJobLoaded(req.params.id, wsId);
+  if (!rawJob) return res.status(404).json({ error: 'Research job not found' });
+
+  const job = researchService.computeStallState(researchService.ensureStagesInitialized(rawJob));
+  const resolvedWsId = job.workspaceId || wsId;
 
   // Include related counts and objects
   const sources = db.listSources(job.id);
@@ -886,12 +913,13 @@ apiRouter.get('/research/jobs/:id', async (req: Request, res: Response) => {
   const intelligence = db.getIntelligenceByJobId(job.id);
   const brief = db.getCampaignBriefByJobId(job.id);
   const assets = db.listCampaignAssets(job.id);
-  const tasks = db.listTasks(wsId, job.id);
+  const tasks = db.listTasks(resolvedWsId, job.id);
   const shareLinks = db.listShareLinks(job.id);
   const reviewAssignments = db.listReviewAssignments(job.id);
 
   res.json({
     ...job,
+    tasksCount: tasks.length,
     sources,
     evidence,
     conflicts,
@@ -906,8 +934,17 @@ apiRouter.get('/research/jobs/:id', async (req: Request, res: Response) => {
 
 apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  const requestedMode = (req.body?.mode || req.query.mode || '') as string;
   try {
-    const job = await researchService.runJob(req.params.id, wsId);
+    let job;
+    if (requestedMode === 'step' || (process.env.VERCEL && requestedMode !== 'sync')) {
+      job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
+    } else if (requestedMode === 'async' || req.body?.async === true) {
+      job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: false });
+    } else {
+      job = await researchService.runJob(req.params.id, wsId);
+    }
+
     if (job.status === 'failed' && job.evidenceCount === 0) {
       // Do not burn a monthly run quota when all sources failed or validation blocked the run
       db.recordQuotaUsage(job.workspaceId || wsId, { runs: -1 });
@@ -917,6 +954,39 @@ apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => 
   } catch (err: any) {
     logger.error(`Failed to run research job ${req.params.id}`, err);
     res.status(err?.message?.includes('not found') ? 404 : 500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/research/jobs/:id/advance', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  try {
+    const job = await researchService.advanceNextStage(req.params.id, wsId, {
+      retryStageKey: req.body?.retryStageKey,
+      forceRecoverStalled: Boolean(req.body?.forceRecoverStalled),
+    });
+    res.json(job);
+  } catch (err: any) {
+    logger.error(`Failed to advance stage for job ${req.params.id}`, err);
+    res.status(err?.message?.includes('not found') ? 404 : 500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/research/jobs/:id/retry-stage', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  try {
+    const existing = await db.ensureResearchJobLoaded(req.params.id, wsId);
+    if (!existing) return res.status(404).json({ error: 'Job not found' });
+    researchService.ensureStagesInitialized(existing);
+    const failedStage = existing.stages?.find((s) => s.status === 'failed' || s.status === 'cancelled');
+    const stageKey = req.body?.stageKey || failedStage?.key;
+    const job = await researchService.advanceNextStage(req.params.id, wsId, {
+      retryStageKey: stageKey,
+      forceRecoverStalled: true,
+    });
+    res.json(job);
+  } catch (err: any) {
+    logger.error(`Failed to retry stage for job ${req.params.id}`, err);
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -1263,9 +1333,15 @@ apiRouter.get('/research/jobs/:id/assets', (req: Request, res: Response) => {
 
 apiRouter.post('/research/jobs/:id/approve', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  const isDemo = req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox';
   const { reviewNotes, approvedBy } = req.body;
   try {
-    const job = researchService.approveJob(req.params.id, wsId, reviewNotes, approvedBy);
+    const rawJob = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
+    if (!rawJob) return res.status(404).json({ error: 'Job not found' });
+    if (rawJob.workspaceId !== wsId && !isDemo && !rawJob.isDemo && rawJob.workspaceId !== 'ws_demo_sandbox') {
+      return res.status(403).json({ error: 'Unauthorized: Job belongs to a different workspace' });
+    }
+    const job = researchService.approveJob(rawJob.id, rawJob.workspaceId, reviewNotes, approvedBy);
     res.json(job);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1274,9 +1350,15 @@ apiRouter.post('/research/jobs/:id/approve', (req: Request, res: Response) => {
 
 apiRouter.post('/research/jobs/:id/reject', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  const isDemo = req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox';
   const { reason } = req.body;
   try {
-    const job = researchService.rejectJob(req.params.id, wsId, reason || 'Rejected by reviewer');
+    const rawJob = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
+    if (!rawJob) return res.status(404).json({ error: 'Job not found' });
+    if (rawJob.workspaceId !== wsId && !isDemo && !rawJob.isDemo && rawJob.workspaceId !== 'ws_demo_sandbox') {
+      return res.status(403).json({ error: 'Unauthorized: Job belongs to a different workspace' });
+    }
+    const job = researchService.rejectJob(rawJob.id, rawJob.workspaceId, reason || 'Rejected by reviewer');
     res.json(job);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1299,8 +1381,28 @@ apiRouter.get('/tasks', (req: Request, res: Response) => {
 
 apiRouter.post('/tasks', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const { researchJobId, title, description, priority, category, reason, evidenceReference } = req.body;
-  if (!title) {
+  const {
+    researchJobId,
+    title,
+    description,
+    businessContext,
+    specificProblem,
+    recommendedAction,
+    expectedOutcome,
+    estimatedEffort,
+    suggestedOwner,
+    dueDateRecommendation,
+    acceptanceCriteria,
+    priority,
+    category,
+    reason,
+    evidenceReference,
+    sourceEvidenceIds,
+    relatedCompetitorOrOpportunity,
+    parentCampaignId,
+    status,
+  } = req.body;
+  if (!title || !String(title).trim()) {
     return res.status(400).json({ error: 'Task title is required' });
   }
 
@@ -1309,14 +1411,26 @@ apiRouter.post('/tasks', (req: Request, res: Response) => {
     id: taskId,
     researchJobId: researchJobId || '',
     workspaceId: wsId,
-    title: title.trim(),
-    description: description || '',
+    parentCampaignId,
+    title: String(title).trim(),
+    description: description || recommendedAction || '',
+    businessContext,
+    specificProblem,
+    recommendedAction,
+    expectedOutcome,
+    estimatedEffort,
+    suggestedOwner,
+    dueDateRecommendation,
+    acceptanceCriteria: Array.isArray(acceptanceCriteria) ? acceptanceCriteria : undefined,
     priority: priority || 'MEDIUM',
     category: category || 'POSITIONING',
-    status: 'PENDING',
+    status: status || 'TODO',
     reason: reason || 'Created from research actionable notes.',
     evidenceReference,
+    sourceEvidenceIds: Array.isArray(sourceEvidenceIds) ? sourceEvidenceIds : undefined,
+    relatedCompetitorOrOpportunity,
     createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   });
 
   db.recordAudit({
@@ -1336,22 +1450,47 @@ apiRouter.post('/tasks/batch', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Array of tasks is required' });
   }
 
-  const createdTasks = tasks.map((t: any) => {
+  const existingTitles = new Set(
+    db.listTasks(wsId).map((t) => `${t.researchJobId || ''}::${t.title.toLowerCase().replace(/\s+/g, ' ').trim()}`)
+  );
+
+  const createdTasks: ExecutionTask[] = [];
+  for (const t of tasks) {
+    const cleanTitle = String(t.title || '').trim();
+    if (!cleanTitle) continue;
+    const dedupKey = `${t.researchJobId || ''}::${cleanTitle.toLowerCase().replace(/\s+/g, ' ')}`;
+    if (existingTitles.has(dedupKey)) continue;
+    existingTitles.add(dedupKey);
+
     const taskId = `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    return db.saveTask({
-      id: taskId,
-      researchJobId: t.researchJobId || '',
-      workspaceId: wsId,
-      title: t.title?.trim() || 'Untitled Action Item',
-      description: t.description || '',
-      priority: t.priority || 'MEDIUM',
-      category: t.category || 'POSITIONING',
-      status: 'PENDING',
-      reason: t.reason || 'Synced from research notes.',
-      evidenceReference: t.evidenceReference,
-      createdAt: new Date().toISOString(),
-    });
-  });
+    createdTasks.push(
+      db.saveTask({
+        id: taskId,
+        researchJobId: t.researchJobId || '',
+        workspaceId: wsId,
+        parentCampaignId: t.parentCampaignId,
+        title: cleanTitle,
+        description: t.description || t.recommendedAction || '',
+        businessContext: t.businessContext,
+        specificProblem: t.specificProblem,
+        recommendedAction: t.recommendedAction,
+        expectedOutcome: t.expectedOutcome,
+        estimatedEffort: t.estimatedEffort,
+        suggestedOwner: t.suggestedOwner,
+        dueDateRecommendation: t.dueDateRecommendation,
+        acceptanceCriteria: Array.isArray(t.acceptanceCriteria) ? t.acceptanceCriteria : undefined,
+        priority: t.priority || 'MEDIUM',
+        category: t.category || 'POSITIONING',
+        status: t.status || 'TODO',
+        reason: t.reason || 'Synced from research notes.',
+        evidenceReference: t.evidenceReference,
+        sourceEvidenceIds: Array.isArray(t.sourceEvidenceIds) ? t.sourceEvidenceIds : undefined,
+        relatedCompetitorOrOpportunity: t.relatedCompetitorOrOpportunity,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  }
 
   db.recordAudit({
     workspaceId: wsId,
@@ -1369,9 +1508,12 @@ apiRouter.post('/research/jobs/:id/extract-tasks', async (req: Request, res: Res
   const job = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
-  const { customNotes } = req.body;
+  const { customNotes, persist } = req.body;
+  const resolvedWsId = job.workspaceId || wsId;
   const intelligence = db.getIntelligenceByJobId(job.id);
   const brief = db.getCampaignBriefByJobId(job.id);
+  const evidence = db.listEvidence(job.id);
+  const conflicts = db.listConflicts(job.id);
 
   // Combine job business description, campaign objective, and any ad-hoc custom notes
   const combinedNotes = [
@@ -1383,20 +1525,29 @@ apiRouter.post('/research/jobs/:id/extract-tasks', async (req: Request, res: Res
     .join('\n\n');
 
   try {
-    const aiPromise = geminiAIService.identifyTasksFromNotes({
-      notes: combinedNotes,
+    const identified = await geminiAIService.generateExecutionTasksForJob({
       businessName: job.businessName,
+      businessDescription: job.businessDescription,
       campaignObjective: job.campaignObjective,
       targetAudience: job.targetAudience,
-      findings: intelligence?.findings,
-      opportunities: intelligence?.marketOpportunities,
+      evidenceList: evidence,
+      findings: intelligence?.findings || [],
+      opportunities: intelligence?.marketOpportunities || [],
+      conflicts: conflicts.map((c) => ({ description: c.description, severity: c.severity })),
+      notes: combinedNotes,
+      workspaceId: resolvedWsId,
     });
 
-    const timeoutPromise = new Promise<ActionableTaskItem[]>((_, reject) =>
-      setTimeout(() => reject(new Error('AI_TIMEOUT_FALLBACK')), 6000)
-    );
-
-    const identified = await Promise.race([aiPromise, timeoutPromise]);
+    if (persist === true) {
+      const saved = await researchService.generateAndPersistTasksForJob(job, resolvedWsId, customNotes);
+      await db.flushNeonWrites();
+      return res.json({
+        tasks: identified,
+        persistedCount: saved.length,
+        noteSnippet: combinedNotes.slice(0, 300),
+        jobId: job.id,
+      });
+    }
 
     res.json({
       tasks: identified,
@@ -1404,7 +1555,7 @@ apiRouter.post('/research/jobs/:id/extract-tasks', async (req: Request, res: Res
       jobId: job.id,
     });
   } catch (err: any) {
-    logger.info(`Task extraction responsive fallback used: ${err.message}`);
+    logger.info(`Task extraction fallback used: ${err.message}`);
     const fallback = geminiAIService.heuristicIdentifyTasks({
       notes: combinedNotes,
       businessName: job.businessName,
@@ -1485,6 +1636,19 @@ apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
   });
 
   res.json(updated);
+});
+
+apiRouter.delete('/tasks/:id', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req);
+  let target = db.getTask(req.params.id, wsId);
+  if (!target && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
+    target = db.getTask(req.params.id);
+  }
+  if (!target) return res.status(404).json({ error: 'Task not found' });
+
+  db.deleteTask(target.id);
+  await db.flushNeonWrites();
+  res.json({ success: true });
 });
 
 // ----------------------------------------------------
@@ -2428,33 +2592,39 @@ apiRouter.post('/research/jobs/:id/archive', (req: Request, res: Response) => {
   res.json(updated);
 });
 
-apiRouter.post('/research/jobs/:id/pause', (req: Request, res: Response) => {
+apiRouter.post('/research/jobs/:id/pause', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
-  if (!job) return res.status(404).json({ error: 'Job not found' });
-  db.updateJobStatus(job.id, 'paused', 'Research paused by operator.');
-  res.json({ success: true, status: 'paused' });
+  try {
+    const job = researchService.pauseJob(req.params.id, wsId);
+    await db.flushNeonWrites();
+    res.json({ success: true, status: job.status, job });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
 });
 
 apiRouter.post('/research/jobs/:id/resume', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
-  if (!job) return res.status(404).json({ error: 'Job not found' });
-  db.updateJobStatus(job.id, 'researching', 'Resuming research execution...');
   try {
-    const updatedJob = await researchService.runJob(job.id, wsId);
+    const updatedJob = await researchService.resumeJob(req.params.id, wsId, {
+      initialStepOnly: Boolean(process.env.VERCEL || req.body?.mode === 'step'),
+    });
+    await db.flushNeonWrites();
     res.json(updatedJob);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err?.message?.includes('not found') ? 404 : 500).json({ error: err.message });
   }
 });
 
-apiRouter.post('/research/jobs/:id/cancel', (req: Request, res: Response) => {
+apiRouter.post('/research/jobs/:id/cancel', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
-  const job = db.getResearchJob(req.params.id, wsId);
-  if (!job) return res.status(404).json({ error: 'Job not found' });
-  db.updateJobStatus(job.id, 'cancelled', 'Research cancelled by operator.');
-  res.json({ success: true, status: 'cancelled' });
+  try {
+    const job = researchService.cancelJob(req.params.id, wsId);
+    await db.flushNeonWrites();
+    res.json({ success: true, status: job.status, job });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
 });
 
 apiRouter.get('/research/jobs/:id/health', (req: Request, res: Response) => {
