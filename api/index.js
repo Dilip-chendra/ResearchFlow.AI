@@ -15343,7 +15343,6 @@ Return strict JSON: {"themes": ["Theme 1", ...]}`;
 });
 
 // server/services/researchService.ts
-import pLimit from "p-limit";
 function buildInitialStages(sourceCount = 0) {
   return STAGE_DEFINITIONS.map((def, idx) => ({
     key: def.key,
@@ -15364,8 +15363,18 @@ function buildInitialStages(sourceCount = 0) {
   }));
 }
 async function mapWithConcurrency(items, concurrency, fn) {
-  const limit = pLimit(Math.max(1, concurrency));
-  return Promise.all(items.map((item, idx) => limit(() => fn(item, idx))));
+  if (items.length === 0) return [];
+  const results = new Array(items.length);
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex++;
+      results[currentIndex] = await fn(items[currentIndex], currentIndex);
+    }
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
 }
 function normalizeUrlKey(url) {
   return url.trim().toLowerCase().replace(/\/+$/, "");

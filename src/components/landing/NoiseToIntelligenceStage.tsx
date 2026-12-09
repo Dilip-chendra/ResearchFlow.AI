@@ -63,17 +63,18 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
       mm.add('(min-width: 1024px) and (prefers-reduced-motion: no-preference)', () => {
         if (!pinRef.current) return;
 
-        // Initial offsets representing Scene 1 fragmentation (keeps clear margin below section label)
-        gsap.set('.rf-frag-1', { x: -16, y: 6, rotate: -1.5, opacity: 0.94 });
-        gsap.set('.rf-frag-2', { x: 18, y: 12, rotate: 1.4, opacity: 0.94 });
-        gsap.set('.rf-frag-3', { x: -12, y: 16, rotate: -1.1, opacity: 0.88 });
-        gsap.set('.rf-noise-filler', { opacity: 0.9 });
-        gsap.set('.rf-highlight-span', { backgroundColor: 'rgba(182, 139, 46, 0.0)', color: '#D6D3CD' });
-        gsap.set('.rf-conflict-callout', { opacity: 0.25, y: 12 });
-        gsap.set('.rf-synthesis-panel', { opacity: 0.22, y: 18, scale: 0.97 });
-        gsap.set('.rf-execution-panel', { opacity: 0.15, y: 20, scale: 0.96 });
+        // Initial offsets representing Scene 1 fragmentation (keeps crisp contrast on all panels; uses spatial depth instead of dim opacity)
+        gsap.set('.rf-frag-1', { x: -16, y: 6, rotate: -1.5, opacity: 1 });
+        gsap.set('.rf-frag-2', { x: 18, y: 12, rotate: 1.4, opacity: 1 });
+        gsap.set('.rf-frag-3', { x: -12, y: 16, rotate: -1.1, opacity: 1 });
+        gsap.set('.rf-noise-filler', { opacity: 0.95 });
+        gsap.set('.rf-highlight-span', { backgroundColor: 'rgba(182, 139, 46, 0.0)', color: '#FFFFFF' });
+        gsap.set('.rf-conflict-callout', { opacity: 1, y: 12, scale: 0.985 });
+        gsap.set('.rf-synthesis-panel', { opacity: 1, y: 18, scale: 0.975 });
+        gsap.set('.rf-execution-panel', { opacity: 1, y: 20, scale: 0.97 });
         gsap.set('.rf-rail-progress', { scaleX: 0.08, transformOrigin: 'left center' });
 
+        // Scene 1 -> 2: Fragments align gently onto archival grid; boilerplate recedes; quotes illuminate
         const tl = gsap.timeline({
           scrollTrigger: {
             trigger: pinRef.current,
@@ -90,7 +91,6 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
           },
         });
 
-        // Scene 1 -> 2: Fragments align gently onto archival grid; boilerplate recedes; quotes illuminate
         tl.to(['.rf-frag-1', '.rf-frag-2', '.rf-frag-3'], {
           x: 0,
           y: 0,
@@ -103,7 +103,7 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
           .to(
             '.rf-noise-filler',
             {
-              opacity: 0.28,
+              opacity: 0.78,
               duration: 0.9,
             },
             '<0.2'
@@ -159,7 +159,7 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
           ],
           { clearProps: 'transform', opacity: 1, y: 0, scale: 1 }
         );
-        gsap.set('.rf-noise-filler', { opacity: 0.45 });
+        gsap.set('.rf-noise-filler', { opacity: 0.78 });
         gsap.set('.rf-highlight-span', { backgroundColor: 'rgba(11, 93, 75, 0.35)', color: '#FFFFFF' });
         gsap.set('.rf-rail-progress', { scaleX: 1 });
       });
@@ -175,7 +175,8 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
       ref={containerRef}
       className="bg-[#111210] text-[#F6F4EF] border-y border-white/10 scroll-mt-16"
     >
-      <div ref={pinRef} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-14 sm:py-16 lg:py-18">
+      <div ref={pinRef} className="w-full bg-[#111210] text-[#F6F4EF]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-14 sm:py-16 lg:py-18">
         {/* Top Choreography Strip */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-white/12">
           <div className="space-y-2 max-w-2xl">
@@ -252,7 +253,7 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
                 </span>
                 <span>Captured Dec 8</span>
               </div>
-              <p className="text-xs leading-relaxed text-[#A8A69E]">
+              <p className="text-xs leading-relaxed text-[#D6D3CD]">
                 <span className="rf-noise-filler">Built for high-velocity teams. Includes custom webhooks. </span>
                 <mark className="rf-highlight-span px-1 py-0.5 rounded-xs font-medium text-white">
                   “SAML SSO and Audit Logs require Enterprise at $79/seat (10-seat minimum).”
@@ -269,7 +270,7 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
                 </span>
                 <span>Legacy FAQ</span>
               </div>
-              <p className="text-xs leading-relaxed text-[#A8A69E]">
+              <p className="text-xs leading-relaxed text-[#D6D3CD]">
                 <span className="rf-noise-filler">Navigate to Workspace &gt; Identity Provider. </span>
                 <mark className="rf-highlight-span px-1 py-0.5 rounded-xs font-medium text-white">
                   “Single Sign-On can be activated under Growth tier ($39/seat) annual plans.”
@@ -282,7 +283,7 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
                 <span>buyer-forum.example/thread-402</span>
                 <span>Public Discussion</span>
               </div>
-              <p className="text-xs leading-relaxed text-[#A8A69E]">
+              <p className="text-xs leading-relaxed text-[#D6D3CD]">
                 <mark className="rf-highlight-span px-1 py-0.5 rounded-xs font-medium text-white">
                   “Sales quoted a $790/mo floor just to satisfy our security checklist.”
                 </mark>
@@ -397,6 +398,7 @@ export const NoiseToIntelligenceStage: React.FC<NoiseToIntelligenceStageProps> =
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </section>

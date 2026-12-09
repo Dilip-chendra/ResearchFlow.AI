@@ -16,8 +16,19 @@ export interface TabEvent {
 }
 
 export const CANONICAL_PAGE_TITLES: Record<string, string> = {
-  landing: 'ResearchFlow AI — Market Intelligence to Execution',
+  landing: 'ResearchFlow AI — Know Your Market & Next Move',
   auth: 'Sign In | ResearchFlow AI',
+  features: 'Capabilities | ResearchFlow AI',
+  security: 'Security & Isolation | ResearchFlow AI',
+  docs: 'Documentation | ResearchFlow AI',
+  help: 'Help Center | ResearchFlow AI',
+  about: 'About | ResearchFlow AI',
+  contact: 'Contact Support | ResearchFlow AI',
+  privacy: 'Privacy Policy | ResearchFlow AI',
+  terms: 'Terms of Service | ResearchFlow AI',
+  'checkout-success': 'Subscription Confirmed | ResearchFlow AI',
+  'checkout-failed': 'Checkout Cancelled | ResearchFlow AI',
+  'not-found': 'Page Not Found | ResearchFlow AI',
   overview: 'Overview | ResearchFlow AI',
   company: 'Company Intelligence | ResearchFlow AI',
   'war-room': 'Market War Room | ResearchFlow AI',

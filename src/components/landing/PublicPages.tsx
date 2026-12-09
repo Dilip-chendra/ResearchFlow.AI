@@ -10,9 +10,9 @@ import {
   Mail,
   AlertCircle,
   Compass,
+  XCircle,
 } from 'lucide-react';
-import { BrandLogo, BrandSymbol } from '../brand/BrandLogo';
-import { Button } from '../ui/Button';
+import { BrandLogo } from '../brand/BrandLogo';
 import { DEFAULT_PUBLIC_PLANS, formatINR } from '../../../shared/publicPlans';
 
 export type PublicPageRoute =
@@ -27,6 +27,8 @@ export type PublicPageRoute =
   | 'privacy'
   | 'terms'
   | 'security'
+  | 'checkout-success'
+  | 'checkout-failed'
   | 'not-found';
 
 interface PublicSubPageProps {
@@ -48,14 +50,14 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
 
   return (
     <div className="rf-editorial min-h-screen flex flex-col">
-      {/* Shared Public Subpage Header */}
+      {/* Shared Public Editorial Subpage Header */}
       <header className="sticky top-0 z-30 bg-[#F6F4EF]/95 backdrop-blur-sm border-b border-[#DDD9CE]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-4 sm:gap-6 min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('landing')}
-              className="cursor-pointer focus:outline-none shrink-0 flex items-center"
+              className="cursor-pointer focus:outline-none shrink-0 flex items-center min-h-[44px]"
               aria-label="Return to ResearchFlow AI Home"
             >
               <span className="sm:hidden">
@@ -65,20 +67,20 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
                 <BrandLogo size="sm" variant="editorial" />
               </span>
             </button>
-            <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium text-[#475569]">
+            <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium text-[#57564F]" aria-label="Public resources">
               {[
-                { id: 'features', label: 'Features' },
+                { id: 'features', label: 'Capabilities' },
                 { id: 'pricing', label: 'Pricing' },
                 { id: 'security', label: 'Security' },
-                { id: 'docs', label: 'Docs' },
+                { id: 'docs', label: 'Documentation' },
                 { id: 'about', label: 'About' },
               ].map((nav) => (
                 <button
                   key={nav.id}
                   type="button"
                   onClick={() => onNavigate(nav.id as PublicPageRoute)}
-                  className={`cursor-pointer transition-colors ${
-                    route === nav.id ? 'text-[#1D4ED8] font-semibold' : 'hover:text-[#0F172A]'
+                  className={`cursor-pointer transition-colors py-1 ${
+                    route === nav.id ? 'text-[#0B5D4B] font-semibold' : 'hover:text-[#111210]'
                   }`}
                 >
                   {nav.label}
@@ -87,13 +89,21 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
             </nav>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Button variant="ghost" size="sm" onClick={onSignIn}>
-              Sign In
-            </Button>
-            <Button variant="primary" size="sm" onClick={onGetStarted}>
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="min-h-[40px] px-3 rounded-md text-xs font-semibold text-[#111210] hover:bg-[#EDEAE1] cursor-pointer"
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={onGetStarted}
+              className="min-h-[40px] px-4 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-xs font-semibold cursor-pointer"
+            >
               <span className="sm:hidden">Start</span>
-              <span className="hidden sm:inline">Create Workspace</span>
-            </Button>
+              <span className="hidden sm:inline">Start researching</span>
+            </button>
           </div>
         </div>
       </header>
@@ -102,52 +112,52 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('landing')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A] cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#57564F] hover:text-[#111210] cursor-pointer min-h-[36px]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Overview</span>
+          <span>Back to overview</span>
         </button>
 
         {route === 'features' && (
           <div className="space-y-8">
             <div className="space-y-3">
-              <h1 className="text-3xl sm:text-4xl font-bold text-[#0F172A]">
-                Evidence-Backed Capabilities
+              <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">
+                Capabilities grounded in source evidence
               </h1>
-              <p className="text-base text-[#475569] prose-measure leading-relaxed">
-                ResearchFlow AI connects public web retrieval, structured claim extraction, conflict detection, temporal memory, campaign brief generation, and Kanban execution inside isolated tenant workspaces.
+              <p className="text-base text-[#57564F] prose-measure leading-relaxed">
+                ResearchFlow AI connects public web retrieval, verbatim claim tracking, contradiction checks, temporal market memory, campaign strategy briefs, and execution tasks inside isolated customer workspaces.
               </p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="divide-y divide-[#DDD9CE] border-y border-[#DDD9CE]">
               {[
                 {
                   title: 'Company & Competitor Intelligence',
-                  desc: 'Measures user-entered profile completeness separately from independent evidence coverage and website crawl connectivity.',
+                  desc: 'Tracks your confirmed company details separately from retrieved competitor evidence and footprint checks—zero placeholder completeness inflation.',
                 },
                 {
-                  title: '11-Stage Bounded Research Engine',
-                  desc: 'Validates inputs and SSRF boundaries, collects HTML & JSON-LD deterministically, extracts verbatim claims via Zod validation, and persists checkpoints.',
+                  title: 'Structured Market Research Runs',
+                  desc: 'Validates public URLs, removes navigation boilerplate, extracts verbatim quotations anchored to sources, and checkpoints progress cleanly.',
                 },
                 {
-                  title: 'Conflict & Contradiction Detection',
-                  desc: 'Preserves opposing pricing or positioning claims side-by-side instead of silently overwriting older snapshots.',
+                  title: 'Contradiction & Conflict Visibility',
+                  desc: 'Preserves opposing pricing or product claims side-by-side instead of silently blending conflicting sources into a guess.',
                 },
                 {
-                  title: 'Campaigns Linked to Provenance',
-                  desc: 'Generates LinkedIn, email, and comparison SEO drafts anchored directly to extracted evidence and approved decisions.',
+                  title: 'Campaigns Linked to Evidence',
+                  desc: 'Generates LinkedIn, email, and comparison SEO drafts referencing supporting findings rather than generic marketing clichés.',
                 },
                 {
-                  title: 'Action Tasks & Outcome Learning',
-                  desc: 'Converts prioritized gaps into tracked Kanban tasks with source lineage and outcome logging back into historical memory.',
+                  title: 'Action Tasks & Outcome Memory',
+                  desc: 'Converts strategic decisions into Kanban execution tasks and records what actually worked back into workspace history.',
                 },
                 {
-                  title: 'Multi-Provider Resilience',
-                  desc: 'Routes across OpenRouter, Gemini, BANSOS, and dl.new with circuit breakers, timeouts, and transparent fallback tracking.',
+                  title: 'Flexible AI Provider Routing',
+                  desc: 'Run on Managed AI workspace quotas or configure your own encrypted API keys across supported providers.',
                 },
               ].map((item) => (
-                <div key={item.title} className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-2">
-                  <h2 className="text-base font-bold text-[#0F172A]">{item.title}</h2>
-                  <p className="text-sm text-[#475569] leading-relaxed">{item.desc}</p>
+                <div key={item.title} className="py-5 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-8">
+                  <h2 className="md:col-span-4 text-base font-bold text-[#111210]">{item.title}</h2>
+                  <p className="md:col-span-8 text-sm text-[#57564F] leading-relaxed">{item.desc}</p>
                 </div>
               ))}
             </div>
@@ -157,9 +167,11 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
         {route === 'pricing' && (
           <div className="space-y-8">
             <div className="space-y-3">
-              <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Transparent Pricing</h1>
+              <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">
+                Authoritative Workspace Plans
+              </h1>
               <p className="text-base text-[#57564F] prose-measure">
-                Plans mirror our live billing catalog in INR—choose Managed AI credits or Bring Your Own Key (BYOK) plans with direct provider billing.
+                Mirrors our live INR billing catalog—start free inside an isolated workspace or pick Managed AI vs. Bring Your Own Key (BYOK) direct billing.
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -171,13 +183,13 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
                   }`}
                 >
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-base font-bold text-[#111210]">{plan.name}</h2>
+                    <div className="space-y-1">
                       {plan.badge && (
-                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F4EF] text-[#57564F] uppercase">
+                        <span className="inline-block font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F4EF] text-[#57564F] uppercase font-semibold">
                           {plan.badge}
                         </span>
                       )}
+                      <h2 className="text-base font-bold text-[#111210]">{plan.name}</h2>
                     </div>
                     <div className="flex items-baseline gap-1.5">
                       <span className="text-3xl font-extrabold text-[#111210] tabular-nums">
@@ -200,7 +212,7 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
                   <button
                     type="button"
                     onClick={onGetStarted}
-                    className={`mt-6 w-full min-h-[42px] rounded-md text-xs font-semibold cursor-pointer ${
+                    className={`mt-6 w-full min-h-[44px] rounded-md text-xs font-semibold cursor-pointer ${
                       plan.highlighted
                         ? 'bg-[#0B5D4B] hover:bg-[#084739] text-white'
                         : 'bg-[#F6F4EF] hover:bg-[#EDEAE1] text-[#111210] border border-[#DDD9CE]'
@@ -215,39 +227,44 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
         )}
 
         {route === 'security' && (
-          <div className="space-y-6 prose-measure">
-            <div className="flex items-center gap-2.5 text-[#1D4ED8]">
-              <ShieldCheck className="w-6 h-6" />
-              <h1 className="text-3xl font-bold text-[#0F172A]">Security & Data Architecture</h1>
+          <div className="space-y-8">
+            <div className="space-y-3">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#0B5D4B]">
+                <Lock className="w-3.5 h-3.5" />
+                Implemented Isolation Controls
+              </div>
+              <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">
+                Security &amp; Tenant Isolation
+              </h1>
+              <p className="text-base text-[#57564F] prose-measure leading-relaxed">
+                Workspaces are engineered with server-enforced session verification and strict customer data boundaries. We describe only controls implemented in the application—no claimed unverified compliance certifications.
+              </p>
             </div>
-            <p className="text-base text-[#475569] leading-relaxed">
-              ResearchFlow AI enforces defense-in-depth across browser sessions, Express/Vercel API routes, and PostgreSQL persistence without claiming unverified compliance certifications.
-            </p>
             <div className="space-y-4">
               {[
                 {
-                  icon: Lock,
+                  icon: ShieldCheck,
                   title: 'Fail-Closed Multi-Tenant Isolation',
-                  body: 'Every authenticated API request verifies HMAC-signed session tokens, validates user-to-workspace membership, rejects spoofed user headers, and isolates PostgreSQL tables with workspace-scoped Row-Level Security (RLS) policies.',
+                  body: 'Every authenticated request checks session authenticity and user-to-workspace membership on the server, scoping queries strictly to the active workspace.',
                 },
                 {
                   icon: Database,
-                  title: 'Verified Identity & API Key Protection',
-                  body: 'Google OAuth tokens are cryptographically checked for issuer, audience, expiration, subject, and verified email ownership. Customer BYOK provider keys stay encrypted at rest on the server and are never exposed in browser bundles.',
+                  title: 'Verified Identity & Encrypted BYOK Vault',
+                  body: 'Customer-supplied API keys are encrypted server-side and never shipped to browser bundles or logged in console diagnostics.',
                 },
                 {
                   icon: Compass,
-                  title: 'SSRF & Ephemeral Sandbox Protection',
-                  body: 'Automated source retrieval validates IPv4/IPv6 ranges, DNS lookups, cloud metadata endpoints, and manual redirect hops before fetching. Public interactive demo sessions run inside isolated ephemeral sandboxes.',
+                  title: 'Outbound Request & Sandbox Safeguards',
+                  body: 'Automated web retrieval blocks private/internal IP addresses and validates redirect targets before fetching. Interactive public demos stay isolated in temporary visitor sandboxes.',
                 },
               ].map((card) => {
                 const Icon = card.icon;
                 return (
-                  <div key={card.title} className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex items-start gap-3.5">
-                    <Icon className="w-5 h-5 text-[#1D4ED8] shrink-0 mt-0.5" />
+                  <div key={card.title} className="bg-white border border-[#DDD9CE] rounded-lg p-5 flex items-start gap-3.5">
+                    <Icon className="w-5 h-5 text-[#0B5D4B] shrink-0 mt-0.5" />
                     <div className="space-y-1">
-                      <h2 className="text-base font-bold text-[#0F172A]">{card.title}</h2>
-                      <p className="text-sm text-[#475569] leading-relaxed">{card.body}</p>
+                      <h2 className="text-base font-bold text-[#111210]">{card.title}</h2>
+                      <p className="text-sm text-[#57564F] leading-relaxed">{card.body}</p>
                     </div>
                   </div>
                 );
@@ -258,44 +275,45 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
 
         {route === 'about' && (
           <div className="space-y-5 prose-measure">
-            <h1 className="text-3xl font-bold text-[#0F172A]">About ResearchFlow AI</h1>
-            <p className="text-base text-[#475569] leading-relaxed">
-              Most market research fails in one of two ways: ungrounded AI chat summaries that forget citations, or static competitive decks that go stale before any action is executed.
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">About ResearchFlow AI</h1>
+            <p className="text-base text-[#57564F] leading-relaxed">
+              Most market research breaks in one of two ways: persuasive summaries with zero verifiable citations, or static competitive decks that go stale before decisions ship.
             </p>
-            <p className="text-base text-[#475569] leading-relaxed">
-              ResearchFlow AI is engineered as an Evidence Intelligence Workspace where every claim traces back to captured primary material, every pricing or positioning conflict stays visible, and every approved strategic decision flows directly into campaign briefs, Kanban tasks, and outcome memory.
+            <p className="text-base text-[#57564F] leading-relaxed">
+              ResearchFlow AI is built so every strategic insight links directly back to the retrieved source, preserves contradicting claims transparently, and connects decisions straight into team campaigns, tasks, and long-term workspace memory.
             </p>
           </div>
         )}
 
         {route === 'docs' && (
           <div className="space-y-6 prose-measure">
-            <div className="flex items-center gap-2.5 text-[#1D4ED8]">
-              <BookOpen className="w-6 h-6" />
-              <h1 className="text-3xl font-bold text-[#0F172A]">Platform Documentation</h1>
+            <div className="flex items-center gap-2.5 text-[#0B5D4B]">
+              <BookOpen className="w-5 h-5" />
+              <span className="font-mono text-xs uppercase tracking-wider">Workspace Guide</span>
             </div>
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Platform Documentation</h1>
             <div className="space-y-4">
               {[
                 {
                   step: '1. Configure Company Context',
-                  text: 'Fill in your actual brand name, official website, product description, and target audience in Company Intelligence. Unentered fields stay clearly marked uninitialized rather than auto-filled.',
+                  text: 'Add your official brand name, URL, description, and customer focus in Company Intelligence. Missing fields stay marked uninitialized instead of auto-filled.',
                 },
                 {
-                  step: '2. Launch a Bounded Research Run',
-                  text: 'Provide competitor or market URLs. The 11-stage engine validates URLs against SSRF policies, strips navigation boilerplate with Cheerio, extracts verbatim claims with Zod validation, and flags contradictions.',
+                  step: '2. Run Competitor Research',
+                  text: 'Provide target competitor pages. ResearchFlow retrieves public text cleanly, extracts attributed claims, and preserves contradicting observations side-by-side.',
                 },
                 {
-                  step: '3. Distinguish Integrity vs Factual Verification',
-                  text: 'A SHA-256 content digest confirms capture integrity only. Review items labeled Corroborated, Source Supported, AI Interpretation, or Conflicting inside the Evidence Library.',
+                  step: '3. Verify Claims Before Publishing',
+                  text: 'Distinguish capture integrity (whether retrieved page text drifted) from factual verification across multiple sources or manual team review inside the Evidence Library.',
                 },
                 {
                   step: '4. Execute & Record Outcomes',
-                  text: 'Approve strategic opportunities in Market War Room to build channel-ready Campaign Briefs and Action Tasks, then log observed outcomes to guide future runs.',
+                  text: 'Promote high-impact War Room opportunities into Campaign Briefs and Kanban Action Tasks, then log observed results to inform future strategy.',
                 },
               ].map((d) => (
-                <div key={d.step} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-1.5">
-                  <h2 className="text-base font-bold text-[#0F172A]">{d.step}</h2>
-                  <p className="text-sm text-[#475569] leading-relaxed">{d.text}</p>
+                <div key={d.step} className="bg-white border border-[#DDD9CE] rounded-lg p-5 space-y-1.5">
+                  <h2 className="text-base font-bold text-[#111210]">{d.step}</h2>
+                  <p className="text-sm text-[#57564F] leading-relaxed">{d.text}</p>
                 </div>
               ))}
             </div>
@@ -304,28 +322,29 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
 
         {route === 'help' && (
           <div className="space-y-6 prose-measure">
-            <div className="flex items-center gap-2.5 text-[#1D4ED8]">
-              <HelpCircle className="w-6 h-6" />
-              <h1 className="text-3xl font-bold text-[#0F172A]">Help Center & Troubleshooting</h1>
+            <div className="flex items-center gap-2.5 text-[#0B5D4B]">
+              <HelpCircle className="w-5 h-5" />
+              <span className="font-mono text-xs uppercase tracking-wider">Support Reference</span>
             </div>
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Help Center</h1>
             <div className="space-y-4">
               {[
                 {
-                  q: 'Why does a research job show "Partially Completed" or "Waiting for Provider"?',
-                  a: 'When free-tier external AI providers hit temporary daily quotas or rate limits, ResearchFlow AI automatically routes across healthy fallbacks, preserves all completed source captures and claims, and never freezes indefinitely.',
+                  q: 'Why does a research run finish as "Partially Completed"?',
+                  a: 'When external AI providers hit temporary rate limits, ResearchFlow preserves already captured sources and verified claims cleanly rather than freezing or discarding progress.',
                 },
                 {
                   q: 'Why does Company Intelligence show 0% on a brand-new account?',
-                  a: 'Profile Completeness reflects only genuine user-supplied business details. Connect your official URL or run the Setup Wizard to establish your baseline.',
+                  a: 'Readiness counts only business details you confirm directly. Connect your official URL or complete setup to populate your workspace baseline.',
                 },
                 {
-                  q: 'Can I configure my own AI API keys?',
-                  a: 'Yes. Open Settings & Billing to configure encrypted BYOK keys for OpenRouter, Gemini, dl.new, or BANSOS.GRATIS per workspace.',
+                  q: 'How do Managed AI and BYOK plans differ?',
+                  a: 'Managed AI includes hosted token quotas in your monthly plan; BYOK lets you plug in your own encrypted provider keys directly from Settings.',
                 },
               ].map((item) => (
-                <div key={item.q} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-1.5">
-                  <h2 className="text-sm font-bold text-[#0F172A]">{item.q}</h2>
-                  <p className="text-sm text-[#475569] leading-relaxed">{item.a}</p>
+                <div key={item.q} className="bg-white border border-[#DDD9CE] rounded-lg p-5 space-y-1.5">
+                  <h2 className="text-sm font-bold text-[#111210]">{item.q}</h2>
+                  <p className="text-sm text-[#57564F] leading-relaxed">{item.a}</p>
                 </div>
               ))}
             </div>
@@ -334,28 +353,29 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
 
         {route === 'contact' && (
           <div className="space-y-6 prose-measure">
-            <div className="flex items-center gap-2.5 text-[#1D4ED8]">
-              <Mail className="w-6 h-6" />
-              <h1 className="text-3xl font-bold text-[#0F172A]">Contact & Support</h1>
+            <div className="flex items-center gap-2.5 text-[#0B5D4B]">
+              <Mail className="w-5 h-5" />
+              <span className="font-mono text-xs uppercase tracking-wider">Direct Inquiry</span>
             </div>
-            <p className="text-sm text-[#475569]">
-              Reach founder & engineering support directly at{' '}
-              <a href="mailto:dilip.madagari@gmail.com" className="text-[#1D4ED8] font-semibold hover:underline">
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Contact &amp; Support</h1>
+            <p className="text-sm text-[#57564F]">
+              Reach founder &amp; engineering support directly at{' '}
+              <a href="mailto:dilip.madagari@gmail.com" className="text-[#0B5D4B] font-semibold underline underline-offset-2">
                 dilip.madagari@gmail.com
               </a>
               .
             </p>
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
+            <div className="bg-white border border-[#DDD9CE] rounded-lg p-6 space-y-4">
               {contactSubmitted ? (
-                <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-900">
-                  Inquiry drafted. Click{' '}
+                <div className="p-4 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] text-sm text-[#065F46]">
+                  Inquiry prepared.{' '}
                   <a
                     href={`mailto:dilip.madagari@gmail.com?subject=${encodeURIComponent('ResearchFlow AI Inquiry')}&body=${encodeURIComponent(`From: ${contactEmail}\n\n${contactMessage}`)}`}
                     className="font-semibold underline"
                   >
-                    Open in Mail Client
+                    Open in email client
                   </a>{' '}
-                  to send immediately.
+                  to send directly.
                 </div>
               ) : (
                 <form
@@ -367,30 +387,39 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
                   className="space-y-4"
                 >
                   <div>
-                    <label className="block text-xs font-semibold text-[#0F172A] mb-1">Work Email</label>
+                    <label htmlFor="contact-email" className="block text-xs font-semibold text-[#111210] mb-1">
+                      Work Email
+                    </label>
                     <input
+                      id="contact-email"
                       type="email"
                       required
                       value={contactEmail}
                       onChange={(e) => setContactEmail(e.target.value)}
                       placeholder="you@company.com"
-                      className="w-full h-10 px-3 rounded-lg border border-[#CBD5E1] text-sm"
+                      className="w-full h-11 px-3 rounded-md border border-[#DDD9CE] text-sm bg-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#0F172A] mb-1">How can we help?</label>
+                    <label htmlFor="contact-message" className="block text-xs font-semibold text-[#111210] mb-1">
+                      How can we help?
+                    </label>
                     <textarea
+                      id="contact-message"
                       required
                       rows={4}
                       value={contactMessage}
                       onChange={(e) => setContactMessage(e.target.value)}
-                      placeholder="Describe your research workflow, workspace request, or security question..."
-                      className="w-full p-3 rounded-lg border border-[#CBD5E1] text-sm"
+                      placeholder="Describe your research workflow, workspace request, or question..."
+                      className="w-full p-3 rounded-md border border-[#DDD9CE] text-sm bg-white"
                     />
                   </div>
-                  <Button type="submit" variant="primary" size="md">
-                    Prepare Support Email
-                  </Button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-5 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-sm font-semibold cursor-pointer"
+                  >
+                    Prepare support email
+                  </button>
                 </form>
               )}
             </div>
@@ -399,56 +428,116 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
 
         {route === 'privacy' && (
           <div className="space-y-5 prose-measure">
-            <h1 className="text-3xl font-bold text-[#0F172A]">Privacy Policy</h1>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              Workspace records, source captures, extracted evidence, strategic decisions, and optional BYOK API credentials are strictly isolated per tenant workspace and never shared across customer workspaces or used to train external foundation models.
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Privacy Policy</h1>
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              Workspace records, source captures, extracted evidence, strategic decisions, and optional BYOK credentials remain isolated per tenant workspace and are not shared across customer accounts or used to train external foundation models.
             </p>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              Account passwords are salted and hashed server-side, session tokens expire cleanly and support immediate logout revocation, and platform administration views mask customer email addresses and prohibit reading private customer workspace content.
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              Account passwords are salted and hashed server-side, sessions expire cleanly upon revocation or logout, and administrative views mask customer email addresses while restricting access to private workspace content.
             </p>
           </div>
         )}
 
         {route === 'terms' && (
           <div className="space-y-5 prose-measure">
-            <h1 className="text-3xl font-bold text-[#0F172A]">Terms of Service</h1>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              Users are responsible for verifying external research sources, respecting target website robots policies and applicable laws, and confirming factual accuracy before publishing outbound marketing claims or executing commercial decisions.
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Terms of Service</h1>
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              Users are responsible for reviewing external research sources, respecting target website access policies and applicable laws, and confirming factual accuracy prior to publishing external claims or commercial commitments.
             </p>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              ResearchFlow AI provides automated research aggregation, evidence provenance tracking, and workflow tooling without warranting uninterrupted third-party AI model availability.
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              ResearchFlow AI supplies automated retrieval, evidence traceability, and workflow organization tooling without guaranteeing continuous third-party model availability.
             </p>
           </div>
         )}
 
+        {route === 'checkout-success' && (
+          <div className="bg-white border border-[#0B5D4B]/40 rounded-lg p-8 text-center space-y-4 max-w-lg mx-auto">
+            <CheckCircle2 className="w-10 h-10 text-[#0B5D4B] mx-auto" />
+            <h1 className="ed-display text-3xl font-normal text-[#111210]">Subscription confirmation</h1>
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              Sign in to your workspace to view your active plan entitlements and updated usage limits in Settings &amp; Billing.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="min-h-[44px] px-5 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-sm font-semibold cursor-pointer"
+              >
+                Open Workspace
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('pricing')}
+                className="min-h-[44px] px-4 rounded-md border border-[#DDD9CE] text-sm font-semibold text-[#111210] hover:bg-[#EDEAE1] cursor-pointer"
+              >
+                Review Plans
+              </button>
+            </div>
+          </div>
+        )}
+
+        {route === 'checkout-failed' && (
+          <div className="bg-white border border-[#B45309]/40 rounded-lg p-8 text-center space-y-4 max-w-lg mx-auto">
+            <XCircle className="w-10 h-10 text-[#B45309] mx-auto" />
+            <h1 className="ed-display text-3xl font-normal text-[#111210]">Checkout cancelled or incomplete</h1>
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              No plan changes were applied. You can continue on the Free Community tier or select another plan anytime inside Billing.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('pricing')}
+                className="min-h-[44px] px-5 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-sm font-semibold cursor-pointer"
+              >
+                Return to Pricing
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('landing')}
+                className="min-h-[44px] px-4 rounded-md border border-[#DDD9CE] text-sm font-semibold text-[#111210] hover:bg-[#EDEAE1] cursor-pointer"
+              >
+                Go Home
+              </button>
+            </div>
+          </div>
+        )}
+
         {route === 'not-found' && (
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center space-y-4 max-w-lg mx-auto">
-            <AlertCircle className="w-10 h-10 text-[#D97706] mx-auto" />
-            <h1 className="text-2xl font-bold text-[#0F172A]">Page not found</h1>
-            <p className="text-sm text-[#475569]">
+          <div className="bg-white border border-[#DDD9CE] rounded-lg p-8 text-center space-y-4 max-w-lg mx-auto">
+            <AlertCircle className="w-10 h-10 text-[#B45309] mx-auto" />
+            <h1 className="ed-display text-3xl font-normal text-[#111210]">Page not found</h1>
+            <p className="text-sm text-[#57564F]">
               The route you requested does not exist. Return to the main ResearchFlow AI overview or sign in to your workspace.
             </p>
             <div className="flex items-center justify-center gap-3 pt-2">
-              <Button variant="primary" onClick={() => onNavigate('landing')}>
+              <button
+                type="button"
+                onClick={() => onNavigate('landing')}
+                className="min-h-[44px] px-5 rounded-md bg-[#0B5D4B] hover:bg-[#084739] text-white text-sm font-semibold cursor-pointer"
+              >
                 Go Home
-              </Button>
-              <Button variant="outline" onClick={onSignIn}>
+              </button>
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="min-h-[44px] px-4 rounded-md border border-[#DDD9CE] text-sm font-semibold text-[#111210] hover:bg-[#EDEAE1] cursor-pointer"
+              >
                 Sign In
-              </Button>
+              </button>
             </div>
           </div>
         )}
       </main>
 
-      <footer className="border-t border-[#E2E8F0] bg-white py-6 px-4 sm:px-6 text-xs text-[#64748B]">
+      <footer className="border-t border-[#DDD9CE] bg-[#F6F4EF] py-6 px-4 sm:px-6 text-xs text-[#57564F]">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <span>&copy; {new Date().getFullYear()} ResearchFlow AI — Evidence Intelligence Workspace</span>
           <div className="flex flex-wrap items-center gap-4">
-            <button type="button" onClick={() => onNavigate('security')} className="hover:text-[#0F172A] cursor-pointer">Security</button>
-            <button type="button" onClick={() => onNavigate('privacy')} className="hover:text-[#0F172A] cursor-pointer">Privacy</button>
-            <button type="button" onClick={() => onNavigate('terms')} className="hover:text-[#0F172A] cursor-pointer">Terms</button>
-            <button type="button" onClick={() => onNavigate('help')} className="hover:text-[#0F172A] cursor-pointer">Help</button>
-            <button type="button" onClick={() => onNavigate('contact')} className="hover:text-[#0F172A] cursor-pointer">Contact</button>
+            <button type="button" onClick={() => onNavigate('security')} className="hover:text-[#111210] cursor-pointer">Security</button>
+            <button type="button" onClick={() => onNavigate('privacy')} className="hover:text-[#111210] cursor-pointer">Privacy</button>
+            <button type="button" onClick={() => onNavigate('terms')} className="hover:text-[#111210] cursor-pointer">Terms</button>
+            <button type="button" onClick={() => onNavigate('help')} className="hover:text-[#111210] cursor-pointer">Help</button>
+            <button type="button" onClick={() => onNavigate('contact')} className="hover:text-[#111210] cursor-pointer">Contact</button>
           </div>
         </div>
       </footer>

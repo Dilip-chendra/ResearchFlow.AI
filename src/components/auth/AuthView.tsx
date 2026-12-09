@@ -220,9 +220,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#F7F8FA] text-[#0F172A]">
-      {/* Left Context Panel (Obsidian) */}
-      <aside className="lg:col-span-5 bg-[#0A0B0F] text-white p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10">
+    <div className="rf-editorial min-h-screen grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Context Panel (Obsidian Carbon) */}
+      <aside className="lg:col-span-5 bg-[#111210] text-[#F6F4EF] p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10">
         <div className="space-y-8">
           <div className="flex items-center justify-between gap-4">
             <BrandLogo size="md" variant="gold" />
@@ -230,7 +230,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <button
                 type="button"
                 onClick={onBackToLanding}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D6D3CD] hover:text-white cursor-pointer min-h-[36px]"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Home</span>
@@ -239,56 +239,56 @@ export const AuthView: React.FC<AuthViewProps> = ({
           </div>
 
           <div className="space-y-4 max-w-md pt-4">
-            <h1 className="text-2xl sm:text-3xl font-bold text-white leading-tight">
-              Evidence Intelligence Workspace
+            <h1 className="ed-display text-3xl sm:text-4xl font-normal text-white leading-tight">
+              Private Market Intelligence Workspace
             </h1>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Every customer workspace runs strictly isolated with session verification, provenance-linked claims, conflict tracking, and campaign-to-task execution.
+            <p className="text-sm text-[#B8B5AC] leading-relaxed">
+              Every customer workspace runs strictly isolated with verified sessions, source-linked claims, contradiction visibility, and action execution.
             </p>
           </div>
 
-          <ul className="space-y-3 text-sm text-slate-300 max-w-md">
+          <ul className="space-y-3 text-sm text-[#D6D3CD] max-w-md">
             <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
-              <span>Private tenant storage with zero shared customer research records.</span>
+              <CheckCircle2 className="w-4 h-4 text-[#199E80] shrink-0 mt-0.5" />
+              <span>Private tenant workspaces with zero shared customer research records.</span>
             </li>
             <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
-              <span>Verified claims separated from AI interpretations and unverified inferences.</span>
+              <CheckCircle2 className="w-4 h-4 text-[#199E80] shrink-0 mt-0.5" />
+              <span>Verbatim source claims kept clearly separate from AI interpretations.</span>
             </li>
             <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
-              <span>Clean empty defaults on new accounts until you add real company data.</span>
+              <CheckCircle2 className="w-4 h-4 text-[#199E80] shrink-0 mt-0.5" />
+              <span>Unentered profiles remain cleanly uninitialized until you add real business details.</span>
             </li>
           </ul>
         </div>
 
-        <div className="pt-8 mt-8 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+        <div className="pt-8 mt-8 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#A8A69E]">
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-[#C9A227]" />
-            Protected sessions & Neon RLS isolation
+            <ShieldCheck className="w-4 h-4 text-[#B68B2E]" />
+            Protected session boundaries
           </span>
           <button
             type="button"
             onClick={() => enterDemoMode()}
-            className="text-slate-200 hover:text-white font-semibold underline cursor-pointer"
+            className="text-white hover:text-[#E8DFC8] font-semibold underline underline-offset-4 cursor-pointer"
           >
-            Try ephemeral Demo Sandbox
+            Open isolated Demo Sandbox
           </button>
         </div>
       </aside>
 
       {/* Right Authentication Form */}
       <main className="lg:col-span-7 flex flex-col justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md mx-auto bg-white border border-[#E2E8F0] rounded-xl p-6 sm:p-8 shadow-xs space-y-6">
+        <div className="w-full max-w-md mx-auto bg-white border border-[#DDD9CE] rounded-lg p-6 sm:p-8 space-y-6">
           <div className="space-y-1">
-            <h2 className="text-xl font-bold text-[#0F172A]">
+            <h2 className="ed-display text-2xl font-normal text-[#111210]">
               {mode === 'login' && 'Sign in to your workspace'}
               {mode === 'signup' && 'Create a private workspace'}
               {mode === 'forgot' && 'Reset your password'}
               {mode === 'verify-email' && 'Verify email ownership'}
             </h2>
-            <p className="text-xs text-[#475569]">
+            <p className="text-xs text-[#57564F]">
               {mode === 'login' && 'Access your saved research runs, evidence library, and tasks.'}
               {mode === 'signup' && 'Starts empty and isolated to your account.'}
               {mode === 'forgot' && 'Recover access using your registered email address.'}
@@ -297,12 +297,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
           </div>
 
           {(mode === 'login' || mode === 'signup') && (
-            <div className="grid grid-cols-2 p-1 bg-[#F1F5F9] rounded-lg border border-[#E2E8F0]">
+            <div className="grid grid-cols-2 p-1 bg-[#EDEAE1] rounded-md border border-[#DDD9CE]">
               <button
                 type="button"
                 onClick={() => { setMode('login'); setErrorBanner(null); setStatusMessage(null); }}
-                className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                  mode === 'login' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
+                className={`py-2 text-xs font-semibold rounded transition-colors cursor-pointer min-h-[38px] ${
+                  mode === 'login' ? 'bg-[#111210] text-white' : 'text-[#57564F] hover:text-[#111210]'
                 }`}
               >
                 Sign In
@@ -310,8 +310,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <button
                 type="button"
                 onClick={() => { setMode('signup'); setErrorBanner(null); setStatusMessage(null); }}
-                className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                  mode === 'signup' ? 'bg-white text-[#0F172A] shadow-2xs' : 'text-[#475569] hover:text-[#0F172A]'
+                className={`py-2 text-xs font-semibold rounded transition-colors cursor-pointer min-h-[38px] ${
+                  mode === 'signup' ? 'bg-[#111210] text-white' : 'text-[#57564F] hover:text-[#111210]'
                 }`}
               >
                 Create Account
@@ -367,7 +367,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <button
                     type="button"
                     onClick={() => { setMode('forgot'); setErrorBanner(null); }}
-                    className="text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer"
+                    className="text-xs font-medium text-[#0B5D4B] hover:underline cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -386,7 +386,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 </div>
               </div>
 
-              <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full" rightIcon={<ArrowRight className="w-4 h-4" />}>
+              <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full !bg-[#0B5D4B] hover:!bg-[#084739] !border-[#0B5D4B] !text-white" rightIcon={<ArrowRight className="w-4 h-4" />}>
                 Sign In to Workspace
               </Button>
             </form>
@@ -499,7 +499,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 </div>
               </div>
 
-              <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full" rightIcon={<ArrowRight className="w-4 h-4" />}>
+              <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full !bg-[#0B5D4B] hover:!bg-[#084739] !border-[#0B5D4B] !text-white" rightIcon={<ArrowRight className="w-4 h-4" />}>
                 Create Private Workspace
               </Button>
             </form>
@@ -523,7 +523,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A]"
                     />
                   </div>
-                  <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full">
+                  <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full !bg-[#0B5D4B] hover:!bg-[#084739] !border-[#0B5D4B] !text-white">
                     Send Reset Instructions
                   </Button>
                 </form>
@@ -558,7 +558,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#0F172A]"
                     />
                   </div>
-                  <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full">
+                  <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full !bg-[#0B5D4B] hover:!bg-[#084739] !border-[#0B5D4B] !text-white">
                     Confirm New Password
                   </Button>
                 </form>
@@ -566,7 +566,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <button
                 type="button"
                 onClick={() => { setMode('login'); setResetSent(false); setErrorBanner(null); }}
-                className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#0B5D4B] hover:underline cursor-pointer"
               >
                 Back to Sign In
               </button>
@@ -589,13 +589,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   className="w-full h-10 px-3 bg-white border border-[#CBD5E1] rounded-lg text-sm font-mono text-[#0F172A]"
                 />
               </div>
-              <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full">
+              <Button type="submit" variant="primary" size="lg" isLoading={loading} className="w-full !bg-[#0B5D4B] hover:!bg-[#084739] !border-[#0B5D4B] !text-white">
                 Verify Email Ownership
               </Button>
               <button
                 type="button"
                 onClick={() => { setMode('login'); setErrorBanner(null); }}
-                className="text-xs font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#0B5D4B] hover:underline cursor-pointer"
               >
                 Back to Sign In
               </button>

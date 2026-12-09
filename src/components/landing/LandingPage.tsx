@@ -1,4 +1,4 @@
-import React, { useEffect, useState, Suspense, lazy } from 'react';
+import React, { useEffect, useRef, useState, Suspense, lazy } from 'react';
 import {
   ArrowRight,
   AlertTriangle,
@@ -86,9 +86,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [aiMode, setAiMode] = useState<SharedAIMode>('MANAGED');
   const [annualBilling, setAnnualBilling] = useState<boolean>(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [mountStages, setMountStages] = useState<boolean>(false);
+  const stageSentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as any });
+    const el = stageSentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setMountStages(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setMountStages(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '120px 0px' }
+    );
+    io.observe(el);
+    const onHashOrScroll = () => {
+      if (window.scrollY > 120 || ['#signature-transform', '#product-in-action'].includes(window.location.hash)) {
+        setMountStages(true);
+      }
+    };
+    window.addEventListener('scroll', onHashOrScroll, { passive: true, once: true });
+    return () => {
+      io.disconnect();
+      window.removeEventListener('scroll', onHashOrScroll);
+    };
   }, []);
 
   const visiblePlans = DEFAULT_PUBLIC_PLANS.filter((p) =>
@@ -96,10 +123,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   );
 
   const scrollToProduct = () => {
-    const el = document.getElementById('signature-transform');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
+    setMountStages(true);
+    setTimeout(() => {
+      const el = document.getElementById('signature-transform');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+      }
+    }, 60);
   };
 
   return (
@@ -280,21 +310,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* 03 · SIGNATURE 5-SCENE GSAP SCROLL EXPERIENCE (Lazy-loaded cleanly below fold) */}
-      <Suspense fallback={<div className="min-h-[420px] bg-[#111210]" />}>
-        <NoiseToIntelligenceStage
-          onStartResearching={onGetStarted}
-          onExploreDemo={() => enterDemoMode()}
-        />
-      </Suspense>
+      {/* 03 · SIGNATURE 5-SCENE GSAP SCROLL EXPERIENCE (Mounted cleanly on scroll approach to keep LCP fast) */}
+      <div ref={stageSentinelRef}>
+        {mountStages ? (
+          <Suspense fallback={<div id="signature-transform" className="min-h-[640px] bg-[#111210]" />}>
+            <NoiseToIntelligenceStage
+              onStartResearching={onGetStarted}
+              onExploreDemo={() => enterDemoMode()}
+            />
+          </Suspense>
+        ) : (
+          <div id="signature-transform" className="min-h-[640px] bg-[#111210]" aria-hidden="true" />
+        )}
+      </div>
 
       {/* 04 · THE PRODUCT IN ACTION (Interactive Workspace Specimens) */}
-      <Suspense fallback={<div className="min-h-[380px] bg-[#F6F4EF]" />}>
-        <ProductShowcaseSection
-          onStartResearching={onGetStarted}
-          onExploreDemo={() => enterDemoMode()}
-        />
-      </Suspense>
+      {mountStages ? (
+        <Suspense fallback={<div id="product-in-action" className="min-h-[540px] bg-[#F6F4EF]" />}>
+          <ProductShowcaseSection
+            onStartResearching={onGetStarted}
+            onExploreDemo={() => enterDemoMode()}
+          />
+        </Suspense>
+      ) : (
+        <div id="product-in-action" className="min-h-[540px] bg-[#F6F4EF]" aria-hidden="true" />
+      )}
 
       {/* 05 · OUTCOMES & WHO IT IS FOR (Editorial Role Matrix — Zero Icon Tiles) */}
       <section className="border-y border-[#DDD9CE] bg-white py-20 sm:py-24 px-4 sm:px-6 lg:px-10">
@@ -561,7 +601,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </footer>
 
-        <div className="max-w-7xl mx-auto pt-8 mt-10 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[#7D7A72]">
+        <div className="max-w-7xl mx-auto pt-8 mt-10 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[#A8A69E]">
           <span>&copy; {new Date().getFullYear()} ResearchFlow AI · Fonts: Newsreader, Plus Jakarta Sans &amp; JetBrains Mono (SIL OFL)</span>
           <span className="inline-flex items-center gap-1.5 text-[#A8A69E]">
             <ShieldCheck className="w-3.5 h-3.5 text-[#B68B2E]" />

@@ -10,7 +10,6 @@ import {
   CampaignAsset,
   ExecutionTask,
 } from '../types';
-import pLimit from 'p-limit';
 import { db } from '../db/store';
 import { researchTool } from '../research/fetcher';
 import { aiService } from '../ai/gemini';
@@ -192,8 +191,20 @@ async function mapWithConcurrency<T, R>(
   concurrency: number,
   fn: (item: T, index: number) => Promise<R>
 ): Promise<R[]> {
-  const limit = pLimit(Math.max(1, concurrency));
-  return Promise.all(items.map((item, idx) => limit(() => fn(item, idx))));
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  let nextIndex = 0;
+
+  const worker = async () => {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex++;
+      results[currentIndex] = await fn(items[currentIndex], currentIndex);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
 }
 
 function normalizeUrlKey(url: string): string {

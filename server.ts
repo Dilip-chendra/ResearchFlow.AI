@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { createServer as createViteServer } from 'vite';
 import { apiRouter } from './server/api/routes';
 import { demoService } from './server/services/demoService';
@@ -63,6 +65,29 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    const gzipCache = new Map<string, Buffer>();
+    app.get('/assets/*', (req, res, next) => {
+      const accept = String(req.headers['accept-encoding'] || '');
+      if (!accept.includes('gzip') || (!req.path.endsWith('.js') && !req.path.endsWith('.css'))) {
+        return next();
+      }
+      const rel = req.path.replace(/^\/+/, '');
+      const full = path.resolve(distPath, rel);
+      if (!full.startsWith(path.resolve(distPath)) || !fs.existsSync(full)) {
+        return next();
+      }
+      let gz = gzipCache.get(full);
+      if (!gz) {
+        gz = zlib.gzipSync(fs.readFileSync(full), { level: 6 });
+        gzipCache.set(full, gz);
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.type(req.path.endsWith('.js') ? 'application/javascript' : 'text/css');
+      return res.send(gz);
+    });
+    app.use('/assets', express.static(path.join(distPath, 'assets'), { maxAge: '365d', immutable: true }));
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

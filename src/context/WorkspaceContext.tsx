@@ -162,8 +162,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   });
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspaceState] = useState<Workspace | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return !!localStorage.getItem('rf_auth_token') || localStorage.getItem('rf_demo_mode') === 'true';
+  });
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
     return !!localStorage.getItem('rf_auth_token') || localStorage.getItem('rf_demo_mode') === 'true';
   });
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => localStorage.getItem('rf_demo_mode') === 'true');

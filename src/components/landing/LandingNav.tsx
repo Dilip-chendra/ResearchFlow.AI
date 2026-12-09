@@ -50,7 +50,7 @@ export const LandingNav: React.FC<LandingNavProps> = ({
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="cursor-pointer focus:outline-none min-h-[44px] flex items-center shrink-0"
+          className="cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0B5D4B] focus-visible:rounded min-h-[44px] flex items-center shrink-0"
           aria-label="ResearchFlow AI Home"
         >
           <span className="sm:hidden">

@@ -2,48 +2,26 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
-import { Navbar } from './components/layout/Navbar';
-import { Sidebar } from './components/layout/Sidebar';
 import { LandingPage } from './components/landing/LandingPage';
 import type { PublicPageRoute } from './components/landing/PublicPages';
 import type { AuthMode } from './components/auth/AuthView';
 import { BrandSymbol } from './components/brand/BrandLogo';
-import { SkeletonBlock } from './components/ui/States';
 import { X, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 
 import { titleManager } from './lib/titleManager';
 
 const AuthView = lazy(() => import('./components/auth/AuthView').then((m) => ({ default: m.AuthView })));
 const PublicSubPage = lazy(() => import('./components/landing/PublicPages').then((m) => ({ default: m.PublicSubPage })));
-const OverviewDashboard = lazy(() => import('./components/overview/OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
-
-const WarRoomView = lazy(() => import('./components/warroom/WarRoomView').then((m) => ({ default: m.WarRoomView })));
-const ResearchListView = lazy(() => import('./components/research/ResearchListView').then((m) => ({ default: m.ResearchListView })));
-const EvidenceExplorerView = lazy(() => import('./components/evidence/EvidenceExplorerView').then((m) => ({ default: m.EvidenceExplorerView })));
-const IntelligenceView = lazy(() => import('./components/intelligence/IntelligenceView').then((m) => ({ default: m.IntelligenceView })));
-const CampaignsView = lazy(() => import('./components/campaigns/CampaignsView').then((m) => ({ default: m.CampaignsView })));
-const TasksView = lazy(() => import('./components/tasks/TasksView').then((m) => ({ default: m.TasksView })));
-const EvaluationView = lazy(() => import('./components/evaluation/EvaluationView').then((m) => ({ default: m.EvaluationView })));
-const AuditView = lazy(() => import('./components/audit/AuditView').then((m) => ({ default: m.AuditView })));
-const SettingsView = lazy(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
-const ArchitectureView = lazy(() => import('./components/architecture/ArchitectureView').then((m) => ({ default: m.ArchitectureView })));
-const CompanyIntelligenceDashboard = lazy(() => import('./components/company/CompanyIntelligenceDashboard').then((m) => ({ default: m.CompanyIntelligenceDashboard })));
-const IntelligenceAdvantageCenterView = lazy(() => import('./components/advantage/IntelligenceAdvantageCenterView').then((m) => ({ default: m.IntelligenceAdvantageCenterView })));
-const AdminControlCenterView = lazy(() => import('./components/admin/AdminControlCenterView').then((m) => ({ default: m.AdminControlCenterView })));
-const NewResearchModal = lazy(() => import('./components/research/NewResearchModal').then((m) => ({ default: m.NewResearchModal })));
-const OnboardingModal = lazy(() => import('./components/auth/OnboardingModal').then((m) => ({ default: m.OnboardingModal })));
 const PricingModal = lazy(() => import('./components/pricing/PricingModal').then((m) => ({ default: m.PricingModal })));
+const AuthenticatedShell = lazy(() => import('./components/layout/AuthenticatedShell').then((m) => ({ default: m.AuthenticatedShell })));
 
 const RouteFallback: React.FC = () => (
-  <div className="space-y-5" aria-label="Loading module">
-    <div className="space-y-2 pb-5 border-b border-[#E2E8F0]">
-      <SkeletonBlock className="h-8 w-64" />
-      <SkeletonBlock className="h-4 w-96" />
-    </div>
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <SkeletonBlock className="h-36 w-full rounded-xl" />
-      <SkeletonBlock className="h-36 w-full rounded-xl" />
-      <SkeletonBlock className="h-36 w-full rounded-xl" />
+  <div className="min-h-screen bg-[#F6F4EF] flex items-center justify-center p-8 text-[#57564F]" aria-label="Loading module">
+    <div className="flex flex-col items-center gap-3">
+      <div className="w-8 h-8 border-2 border-[#0B5D4B] border-t-transparent rounded-full animate-spin" />
+      <span className="text-xs font-mono tracking-wider uppercase text-[#57564F]">
+        Loading Module
+      </span>
     </div>
   </div>
 );
@@ -131,7 +109,7 @@ const MainApp: React.FC = () => {
       } else if (hash === '#signup' || search.includes('mode=signup')) {
         setAuthMode('signup');
         setPublicView('auth');
-      } else if (hash === '#forgot' || search.includes('mode=forgot') || search.includes('token=')) {
+      } else if (hash === '#forgot' || hash === '#reset-password' || search.includes('mode=forgot') || search.includes('token=')) {
         setAuthMode('forgot');
         setPublicView('auth');
       } else if (hash === '#pricing') {
@@ -152,7 +130,25 @@ const MainApp: React.FC = () => {
         setPublicView('terms');
       } else if (hash === '#security') {
         setPublicView('security');
-      } else if (hash && hash !== '#' && !['#problem', '#pipeline', '#evidence', '#intelligence-flow', '#conflict-detection', '#security-architecture'].includes(hash)) {
+      } else if (hash === '#checkout-success' || search.includes('checkout=success')) {
+        setPublicView('checkout-success');
+      } else if (hash === '#checkout-failed' || search.includes('checkout=failed')) {
+        setPublicView('checkout-failed');
+      } else if (
+        hash &&
+        hash !== '#' &&
+        ![
+          '#problem',
+          '#problem-spread',
+          '#pipeline',
+          '#signature-transform',
+          '#evidence',
+          '#product-in-action',
+          '#intelligence-flow',
+          '#conflict-detection',
+          '#security-architecture',
+        ].includes(hash)
+      ) {
         setPublicView('not-found');
       } else {
         setPublicView('landing');
@@ -165,9 +161,9 @@ const MainApp: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#0A0B0F] flex flex-col items-center justify-center text-slate-300 gap-4">
+      <div className="min-h-screen bg-[#F6F4EF] flex flex-col items-center justify-center text-[#111210] gap-4">
         <BrandSymbol size="lg" animated={true} variant="gold" />
-        <p className="text-xs font-semibold tracking-wider text-slate-400">
+        <p className="text-xs font-semibold tracking-wider text-[#57564F]">
           Initializing Evidence Workspace...
         </p>
       </div>
@@ -192,12 +188,14 @@ const MainApp: React.FC = () => {
             }}
             onNavigate={navigatePublic}
           />
-          <Suspense fallback={null}>
-            <PricingModal
-              isOpen={isPricingModalOpen}
-              onClose={() => setIsPricingModalOpen(false)}
-            />
-          </Suspense>
+          {isPricingModalOpen && (
+            <Suspense fallback={null}>
+              <PricingModal
+                isOpen={isPricingModalOpen}
+                onClose={() => setIsPricingModalOpen(false)}
+              />
+            </Suspense>
+          )}
           <ToastContainer />
         </>
       );
@@ -213,10 +211,12 @@ const MainApp: React.FC = () => {
                 navigatePublic('landing');
               }}
             />
-            <PricingModal
-              isOpen={isPricingModalOpen}
-              onClose={() => setIsPricingModalOpen(false)}
-            />
+            {isPricingModalOpen && (
+              <PricingModal
+                isOpen={isPricingModalOpen}
+                onClose={() => setIsPricingModalOpen(false)}
+              />
+            )}
           </Suspense>
           <ToastContainer />
         </>
@@ -241,53 +241,29 @@ const MainApp: React.FC = () => {
             }}
           />
         </Suspense>
-        <Suspense fallback={null}>
-          <PricingModal
-            isOpen={isPricingModalOpen}
-            onClose={() => setIsPricingModalOpen(false)}
-          />
-        </Suspense>
+        {isPricingModalOpen && (
+          <Suspense fallback={null}>
+            <PricingModal
+              isOpen={isPricingModalOpen}
+              onClose={() => setIsPricingModalOpen(false)}
+            />
+          </Suspense>
+        )}
         <ToastContainer />
       </>
     );
   }
 
-  // Authenticated workspace dashboard
+  // Authenticated workspace dashboard (lazy shell keeps landing JS free of workspace chrome)
   return (
-    <div className="min-h-screen bg-[#F7F8FA] flex flex-col text-[#0F172A] font-sans antialiased">
-      <Navbar />
-      <div className="flex-1 flex flex-col md:flex-row">
-        <Sidebar />
-        <main className="flex-1 p-4 md:p-6 lg:p-10 pb-24 md:pb-10 max-w-7xl w-full mx-auto overflow-x-hidden overflow-y-auto">
-          <Suspense fallback={<RouteFallback />}>
-            {activeView === 'overview' && <OverviewDashboard />}
-            {activeView === 'company' && <CompanyIntelligenceDashboard />}
-            {activeView === 'war-room' && <WarRoomView />}
-            {activeView === 'advantage' && <IntelligenceAdvantageCenterView />}
-            {activeView === 'research' && <ResearchListView />}
-            {activeView === 'evidence' && <EvidenceExplorerView />}
-            {activeView === 'intelligence' && <IntelligenceView />}
-            {activeView === 'campaigns' && <CampaignsView />}
-            {activeView === 'tasks' && <TasksView />}
-            {activeView === 'evaluation' && <EvaluationView />}
-            {activeView === 'audit' && <AuditView />}
-            {(activeView === 'settings' || activeView === 'pricing') && <SettingsView />}
-            {activeView === 'architecture' && <ArchitectureView />}
-            {activeView === 'admin' && <AdminControlCenterView />}
-          </Suspense>
-        </main>
-      </div>
-
-      <Suspense fallback={null}>
-        <NewResearchModal />
-        <OnboardingModal />
-        <PricingModal
-          isOpen={isPricingModalOpen}
-          onClose={() => setIsPricingModalOpen(false)}
-        />
-      </Suspense>
-      <ToastContainer />
-    </div>
+    <Suspense fallback={<RouteFallback />}>
+      <AuthenticatedShell
+        ToastContainer={ToastContainer}
+        PricingModal={PricingModal}
+        isPricingModalOpen={isPricingModalOpen}
+        setIsPricingModalOpen={setIsPricingModalOpen}
+      />
+    </Suspense>
   );
 };
 
