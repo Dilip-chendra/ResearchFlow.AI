@@ -145,10 +145,16 @@ export const conflictService = {
     return detected;
   },
 
-  resolveConflict(conflictId: string, status: 'HUMAN_VERIFIED' | 'DISMISSED', resolutionNotes: string): ConflictItem | null {
+  resolveConflict(
+    conflictId: string,
+    status: 'HUMAN_VERIFIED' | 'DISMISSED',
+    resolutionNotes: string,
+    workspaceId?: string
+  ): ConflictItem | null {
     const all = Array.from((db as any).conflicts.values()) as ConflictItem[];
     const target = all.find(c => c.id === conflictId);
     if (!target) return null;
+    if (workspaceId && target.workspaceId !== workspaceId) return null;
 
     target.status = status;
     target.resolutionNotes = resolutionNotes;
