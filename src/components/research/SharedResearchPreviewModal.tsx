@@ -44,6 +44,10 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
 
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [requiresPassword, setRequiresPassword] = useState<boolean>(false);
+  const [sharePassword, setSharePassword] = useState<string>('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState<boolean>(false);
   const [data, setData] = useState<{
     shareLink: ResearchShareLink;
     job: ResearchJob;
@@ -59,24 +63,46 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
   const [submittingComment, setSubmittingComment] = useState<boolean>(false);
   const [submittedFeedback, setSubmittedFeedback] = useState<string | null>(null);
 
+  const loadSharedDossier = async (tok: string, activeUnlockToken?: string) => {
+    try {
+      setLoading(true);
+      setError(null);
+      setRequiresPassword(false);
+      const result = await api.getSharedResearch(tok, activeUnlockToken);
+      setData(result);
+    } catch (err: any) {
+      if (err?.code === 'SHARE_PASSWORD_REQUIRED' || err?.status === 401) {
+        setRequiresPassword(true);
+        setError(null);
+      } else {
+        setError(err.message || 'Failed to load shared research link.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!token) return;
-
-    const fetchSharedData = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const result = await api.getSharedResearch(token);
-        setData(result);
-      } catch (err: any) {
-        setError(err.message || 'Failed to load shared research link.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSharedData();
+    setSharePassword('');
+    setUnlockError(null);
+    loadSharedDossier(token);
   }, [token]);
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !sharePassword.trim()) return;
+    try {
+      setUnlocking(true);
+      setUnlockError(null);
+      const res = await api.unlockShareLink(token, sharePassword.trim());
+      await loadSharedDossier(token, res.unlockToken);
+    } catch (err: any) {
+      setUnlockError(err?.message || 'Incorrect share password.');
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   if (!token) return null;
 
@@ -173,6 +199,38 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
                 Loading encrypted research snapshot...
               </div>
             </div>
+          )}
+
+          {requiresPassword && !loading && (
+            <form onSubmit={handleUnlockSubmit} className="p-6 bg-amber-50/70 border border-amber-200 rounded-xl max-w-md mx-auto space-y-4">
+              <div className="text-center space-y-1">
+                <ShieldCheck className="w-8 h-8 text-[#0B5D4B] mx-auto" />
+                <div className="font-bold text-zinc-900 text-sm">Password-Protected Research Dossier</div>
+                <p className="text-xs text-zinc-600">
+                  Enter the share password provided by the dossier author to unlock this research brief.
+                </p>
+              </div>
+              {unlockError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium text-center">
+                  {unlockError}
+                </div>
+              )}
+              <input
+                type="password"
+                value={sharePassword}
+                onChange={(e) => setSharePassword(e.target.value)}
+                placeholder="Enter share password"
+                className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-[#0B5D4B]"
+                required
+              />
+              <button
+                type="submit"
+                disabled={unlocking || !sharePassword.trim()}
+                className="w-full py-2.5 px-4 bg-[#0B5D4B] text-white font-semibold rounded-lg hover:bg-[#084739] transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {unlocking ? 'Verifying Password...' : 'Unlock Dossier'}
+              </button>
+            </form>
           )}
 
           {error && (

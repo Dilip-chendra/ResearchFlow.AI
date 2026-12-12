@@ -1354,13 +1354,104 @@ apiRouter.delete('/research/jobs/:id', async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-apiRouter.get('/research/jobs/:id/sources', (req: Request, res: Response) => {
-  const sources = db.listSources(req.params.id);
+const FALLBACK_SHARE_EPHEMERAL_SECRET = crypto.randomBytes(32);
+
+function sanitizeShareLink(link: any) {
+  if (!link) return link;
+  const { password, passwordHash, passwordSalt, ...rest } = link;
+  return rest;
+}
+
+function hashSharePassword(password: string): { passwordHash: string; passwordSalt: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
+  return { passwordHash: derived, passwordSalt: salt };
+}
+
+function verifySharePassword(password: string, shareLink: any): boolean {
+  if (!password || !shareLink) return false;
+  if (shareLink.passwordHash && shareLink.passwordSalt) {
+    const derived = crypto.scryptSync(password, shareLink.passwordSalt, 32);
+    const stored = Buffer.from(shareLink.passwordHash, 'hex');
+    return derived.length === stored.length && crypto.timingSafeEqual(derived, stored);
+  }
+  if (typeof shareLink.password === 'string' && shareLink.password.length > 0) {
+    const a = Buffer.from(password, 'utf8');
+    const b = Buffer.from(shareLink.password, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  return false;
+}
+
+function getShareUnlockSecret(): Buffer {
+  const jwtSecret = (process.env.JWT_SECRET || '').trim();
+  if (jwtSecret) {
+    return crypto.createHmac('sha256', jwtSecret).update('rf-share-unlock-v1').digest();
+  }
+  return FALLBACK_SHARE_EPHEMERAL_SECRET;
+}
+
+function createShareUnlockToken(shareLink: any): string {
+  const exp = Date.now() + 15 * 60 * 1000;
+  const payload = Buffer.from(
+    JSON.stringify({ sid: shareLink.id, tok: shareLink.token, exp })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', getShareUnlockSecret()).update(`share:${payload}`).digest('base64url');
+  return `shk_${payload}.${sig}`;
+}
+
+function verifyShareUnlockToken(unlockToken: string | undefined, shareLink: any): boolean {
+  if (!unlockToken || typeof unlockToken !== 'string' || !unlockToken.startsWith('shk_')) return false;
+  try {
+    const [payload, sig] = unlockToken.slice(4).split('.');
+    if (!payload || !sig) return false;
+    const expectedSig = crypto
+      .createHmac('sha256', getShareUnlockSecret())
+      .update(`share:${payload}`)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!decoded.exp || Date.now() > decoded.exp) return false;
+    return decoded.sid === shareLink.id && decoded.tok === shareLink.token;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveOwnedResearchJob(
+  req: Request,
+  res: Response,
+  jobId: string,
+  options: { allowDemoReadOnly?: boolean } = {}
+) {
+  const wsId = getWorkspaceId(req, res);
+  const job = await db.ensureResearchJobLoaded(jobId, wsId);
+  if (job && job.workspaceId === wsId) {
+    return { job, wsId };
+  }
+  if (options.allowDemoReadOnly && wsId === DEMO_WORKSPACE_ID) {
+    const demoJob = await db.ensureResearchJobLoaded(jobId, DEMO_WORKSPACE_ID);
+    if (demoJob && demoJob.workspaceId === DEMO_WORKSPACE_ID) {
+      return { job: demoJob, wsId };
+    }
+  }
+  res.status(404).json({ error: 'Research job not found in this workspace.' });
+  return null;
+}
+
+apiRouter.get('/research/jobs/:id/sources', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const sources = db.listSources(owned.job.id);
   res.json(sources);
 });
 
-apiRouter.get('/research/jobs/:id/evidence', (req: Request, res: Response) => {
-  const evidence = db.listEvidence(req.params.id);
+apiRouter.get('/research/jobs/:id/evidence', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const evidence = db.listEvidence(owned.job.id);
   res.json(evidence);
 });
 
@@ -1370,19 +1461,23 @@ apiRouter.get('/evidence', (req: Request, res: Response) => {
   res.json(evidence);
 });
 
-apiRouter.get('/research/jobs/:id/conflicts', (req: Request, res: Response) => {
-  const conflicts = db.listConflicts(req.params.id);
+apiRouter.get('/research/jobs/:id/conflicts', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const conflicts = db.listConflicts(owned.job.id);
   res.json(conflicts);
 });
 
 apiRouter.post('/conflicts/:id/resolve', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
   const { status, resolutionNotes } = req.body;
   const resolved = conflictService.resolveConflict(
     req.params.id,
     status || 'HUMAN_VERIFIED',
-    resolutionNotes || ''
+    resolutionNotes || '',
+    wsId
   );
-  if (!resolved) return res.status(404).json({ error: 'Conflict item not found' });
+  if (!resolved) return res.status(404).json({ error: 'Conflict item not found in this workspace' });
   res.json(resolved);
 });
 
@@ -1390,26 +1485,32 @@ apiRouter.post('/conflicts/:id/resolve', (req: Request, res: Response) => {
 // Research Item Sharing & Unique Link Generation
 // ----------------------------------------------------
 apiRouter.post('/research/jobs/:id/share', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
+  const authUser = getAuthUser(req);
   const job = db.getResearchJob(req.params.id, wsId);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
   const { scope, permission, password, passwordProtected, expiresAt } = req.body;
-  const token = `rf_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
+  const hasPassword = Boolean(passwordProtected && typeof password === 'string' && password.trim().length > 0);
+  if (passwordProtected && !hasPassword) {
+    return res.status(400).json({ error: 'A non-empty password is required when password protection is enabled.' });
+  }
+  const hashed = hasPassword ? hashSharePassword(String(password)) : {};
+  const token = `rf_${crypto.randomBytes(12).toString('base64url')}`;
 
   const shareLink = db.createShareLink({
-    id: `sh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `sh_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     token,
     researchJobId: job.id,
     workspaceId: wsId,
     title: `${job.businessName} - Market Intelligence & Research Brief`,
     scope: scope || 'FULL_DOSSIER',
     permission: permission || 'VIEW_ONLY',
-    passwordProtected: !!passwordProtected,
-    password: password || undefined,
+    passwordProtected: hasPassword,
+    ...(hashed as any),
     expiresAt: expiresAt || undefined,
-    createdById: 'usr_default_founder',
-    createdByName: 'Alex Chen',
+    createdById: authUser?.id || 'usr_owner',
+    createdByName: authUser?.name || 'Workspace Member',
     createdAt: new Date().toISOString(),
     viewsCount: 0,
     isActive: true,
@@ -1420,21 +1521,54 @@ apiRouter.post('/research/jobs/:id/share', (req: Request, res: Response) => {
     researchJobId: job.id,
     eventType: 'share_link_created',
     summary: `Generated unique share link for "${job.businessName}" (${shareLink.scope}, ${shareLink.permission})`,
-    details: { token: shareLink.token, scope: shareLink.scope, permission: shareLink.permission },
+    details: { shareId: shareLink.id, scope: shareLink.scope, permission: shareLink.permission, passwordProtected: hasPassword },
   });
 
-  res.json(shareLink);
+  res.json(sanitizeShareLink(shareLink));
 });
 
-apiRouter.get('/research/jobs/:id/share-links', (req: Request, res: Response) => {
-  const links = db.listShareLinks(req.params.id);
-  res.json(links);
+apiRouter.get('/research/jobs/:id/share-links', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id);
+  if (!owned) return;
+  const links = db.listShareLinks(owned.job.id).filter((l) => l.workspaceId === owned.wsId);
+  res.json(links.map(sanitizeShareLink));
 });
 
 apiRouter.delete('/research/share-links/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const existing = db.getShareLink(req.params.id);
+  if (!existing || existing.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Share link not found in this workspace' });
+  }
   const ok = db.revokeShareLink(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Share link not found' });
   res.json({ success: true });
+});
+
+apiRouter.post('/share/research/:token/unlock', (req: Request, res: Response) => {
+  const shareLink = db.getShareLinkByToken(req.params.token);
+  if (!shareLink) {
+    return res.status(404).json({ error: 'Share link not found, inactive, or has been revoked.' });
+  }
+  if (shareLink.expiresAt && new Date(shareLink.expiresAt).getTime() < Date.now()) {
+    return res.status(410).json({ error: 'This research share link has expired.' });
+  }
+  if (!shareLink.passwordProtected) {
+    return res.json({ unlocked: true, unlockToken: createShareUnlockToken(shareLink), expiresInSeconds: 900 });
+  }
+
+  const submittedPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!verifySharePassword(submittedPassword, shareLink)) {
+    db.recordSecurityEvent({
+      type: 'AUTH_FAILURE',
+      targetWorkspaceId: shareLink.workspaceId,
+      endpoint: req.originalUrl,
+      summary: `Invalid share password attempt for token ${shareLink.id}`,
+    });
+    return res.status(401).json({ error: 'Invalid share password.', code: 'INVALID_SHARE_PASSWORD' });
+  }
+
+  res.json({ unlocked: true, unlockToken: createShareUnlockToken(shareLink), expiresInSeconds: 900 });
 });
 
 // Public resolver for shared research links
@@ -1448,6 +1582,20 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
     return res.status(410).json({ error: 'This research share link has expired.' });
   }
 
+  if (shareLink.passwordProtected) {
+    const authHdr = String(req.headers['authorization'] || '');
+    const tokenFromAuth = authHdr.startsWith('Share ') ? authHdr.slice(6).trim() : '';
+    const unlockToken = (req.headers['x-share-unlock-token'] as string) || tokenFromAuth;
+
+    if (!verifyShareUnlockToken(unlockToken, shareLink)) {
+      return res.status(401).json({
+        requiresPassword: true,
+        code: 'SHARE_PASSWORD_REQUIRED',
+        error: 'Password verification required to view this protected research dossier.',
+      });
+    }
+  }
+
   db.incrementShareLinkViews(shareLink.id);
 
   const job = db.getResearchJob(shareLink.researchJobId, shareLink.workspaceId);
@@ -1458,10 +1606,27 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
   const conflicts = db.listConflicts(job.id);
   const intelligence = db.getIntelligenceByJobId(job.id);
   const campaignBrief = db.getCampaignBriefByJobId(job.id);
-  const reviews = db.listReviewAssignments(job.id);
+  const sanitizedReviews =
+    shareLink.scope === 'FULL_DOSSIER'
+      ? db.listReviewAssignments(job.id).map((r) => ({
+          id: r.id,
+          researchJobId: r.researchJobId,
+          targetSection: r.targetSection,
+          noteContextSnippet: r.noteContextSnippet,
+          assignedToName: r.assignedToName,
+          assignedToRole: r.assignedToRole,
+          assignedByName: r.assignedByName,
+          priority: r.priority,
+          status: r.status,
+          instructions: r.instructions,
+          reviewerFeedback: r.reviewerFeedback,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+        }))
+      : [];
 
   res.json({
-    shareLink,
+    shareLink: sanitizeShareLink(shareLink),
     job: {
       id: job.id,
       businessName: job.businessName,
@@ -1489,7 +1654,7 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
         : [],
     sources: shareLink.scope === 'FULL_DOSSIER' ? sources : [],
     conflicts: shareLink.scope === 'FULL_DOSSIER' ? conflicts : [],
-    reviews,
+    reviews: sanitizedReviews,
   });
 });
 
@@ -1497,7 +1662,8 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
 // Team Member Review Assignments
 // ----------------------------------------------------
 apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
+  const actor = getAuthUser(req);
   const job = db.getResearchJob(req.params.id, wsId);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
@@ -1511,7 +1677,9 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
   } = req.body;
 
   const member = db.getMember(memberId);
-  if (!member) return res.status(400).json({ error: 'Selected team member not found' });
+  if (!member || member.workspaceId !== wsId) {
+    return res.status(400).json({ error: 'Selected team member not found in this workspace' });
+  }
 
   const assignment = db.createReviewAssignment({
     id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1524,8 +1692,8 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
     assignedToEmail: member.email,
     assignedToAvatar: member.avatarUrl,
     assignedToRole: member.title || member.role,
-    assignedByMemberId: 'usr_default_founder',
-    assignedByName: 'Alex Chen',
+    assignedByMemberId: actor?.id || 'usr_member',
+    assignedByName: actor?.name || actor?.displayName || 'Workspace Member',
     priority: priority || 'HIGH',
     dueDate: dueDate || undefined,
     instructions: instructions || 'Please review this research item and verify competitive findings.',
@@ -1534,7 +1702,6 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
     updatedAt: new Date().toISOString(),
   });
 
-  // Auto-generate actionable task in workspace task board
   db.saveTask({
     id: `task_rev_${Date.now()}`,
     researchJobId: job.id,
@@ -1560,18 +1727,25 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
   res.json(assignment);
 });
 
-apiRouter.get('/research/jobs/:id/reviews', (req: Request, res: Response) => {
-  const reviews = db.listReviewAssignments(req.params.id);
+apiRouter.get('/research/jobs/:id/reviews', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const reviews = db.listReviewAssignments(owned.job.id).filter((r) => r.workspaceId === owned.wsId);
   res.json(reviews);
 });
 
 apiRouter.get('/research/reviews', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
   const reviews = db.listReviewAssignments(undefined, wsId);
   res.json(reviews);
 });
 
 apiRouter.patch('/research/reviews/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const existing = db.getReviewAssignment(req.params.id);
+  if (!existing || existing.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Review assignment not found in this workspace' });
+  }
   const { status, reviewerFeedback } = req.body;
   const updated = db.updateReviewAssignment(req.params.id, {
     status,
@@ -1595,6 +1769,11 @@ apiRouter.patch('/research/reviews/:id', (req: Request, res: Response) => {
 });
 
 apiRouter.delete('/research/reviews/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const existing = db.getReviewAssignment(req.params.id);
+  if (!existing || existing.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Review assignment not found in this workspace' });
+  }
   const ok = db.deleteReviewAssignment(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Review assignment not found' });
   res.json({ success: true });
@@ -1681,8 +1860,10 @@ apiRouter.post('/research/jobs/:id/campaign/edit', (req: Request, res: Response)
   }
 });
 
-apiRouter.get('/research/jobs/:id/assets', (req: Request, res: Response) => {
-  const assets = db.listCampaignAssets(req.params.id);
+apiRouter.get('/research/jobs/:id/assets', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const assets = db.listCampaignAssets(owned.job.id);
   res.json(assets);
 });
 
@@ -1955,12 +2136,14 @@ apiRouter.post('/research/extract-tasks', async (req: Request, res: Response) =>
 });
 
 apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
   let target = db.getTask(req.params.id, wsId);
-  if (!target && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
-    target = db.getTask(req.params.id);
+  if (!target && wsId === DEMO_WORKSPACE_ID) {
+    target = db.getTask(req.params.id, DEMO_WORKSPACE_ID);
   }
-  if (!target) return res.status(404).json({ error: 'Task not found' });
+  if (!target || target.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Task not found in this workspace' });
+  }
 
   const updated = db.updateTask({
     ...target,
@@ -1994,12 +2177,14 @@ apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
 });
 
 apiRouter.delete('/tasks/:id', async (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
   let target = db.getTask(req.params.id, wsId);
-  if (!target && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
-    target = db.getTask(req.params.id);
+  if (!target && wsId === DEMO_WORKSPACE_ID) {
+    target = db.getTask(req.params.id, DEMO_WORKSPACE_ID);
   }
-  if (!target) return res.status(404).json({ error: 'Task not found' });
+  if (!target || target.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Task not found in this workspace' });
+  }
 
   db.deleteTask(target.id);
   await db.flushNeonWrites();
@@ -2218,6 +2403,7 @@ apiRouter.post('/ai/sync-catalog', async (req: Request, res: Response) => {
 });
 
 apiRouter.post('/ai/routing-mode', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, true);
   const { mode } = req.body;
   if (!['FREE_ONLY', 'BALANCED', 'CUSTOM'].includes(mode)) {
     return res.status(400).json({ error: 'Invalid routing mode. Must be FREE_ONLY, BALANCED, or CUSTOM.' });
@@ -2227,6 +2413,10 @@ apiRouter.post('/ai/routing-mode', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/ai/test-mode', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, true);
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'AI chaos test-mode is disabled in production environments.' });
+  }
   const { enabled, failureType } = req.body;
   aiOrchestrator.setTestMode(Boolean(enabled), failureType);
   res.json({
@@ -2236,6 +2426,7 @@ apiRouter.post('/ai/test-mode', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/ai/reset-health', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, true);
   const { modelId } = req.body;
   freeModelRegistry.resetModelHealth(modelId);
   res.json({
@@ -3341,8 +3532,8 @@ apiRouter.put('/campaigns/:id/assets/:assetId', (req: Request, res: Response) =>
     }
 
     const asset = db.getCampaignAsset(assetId);
-    if (!asset) {
-      return res.status(404).json({ error: 'Asset not found' });
+    if (!asset || asset.workspaceId !== wsId) {
+      return res.status(404).json({ error: 'Asset not found in this workspace' });
     }
 
     if (content) asset.content = content;

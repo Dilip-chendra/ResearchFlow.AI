@@ -428,7 +428,12 @@ export const api = {
   getShareLinks: (jobId: string) => request<ResearchShareLink[]>(`/api/research/jobs/${jobId}/share-links`),
   revokeShareLink: (id: string) =>
     request<{ success: boolean }>(`/api/research/share-links/${id}`, { method: 'DELETE' }),
-  getSharedResearch: (token: string) =>
+  unlockShareLink: (token: string, password: string) =>
+    request<{ unlocked: boolean; unlockToken: string; expiresInSeconds: number }>(`/api/share/research/${token}/unlock`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+  getSharedResearch: (token: string, unlockToken?: string) =>
     request<{
       shareLink: ResearchShareLink;
       job: ResearchJob;
@@ -438,7 +443,7 @@ export const api = {
       sources?: ResearchSource[];
       conflicts?: ConflictItem[];
       reviews?: ResearchReviewAssignment[];
-    }>(`/api/share/research/${token}`),
+    }>(`/api/share/research/${token}`, unlockToken ? { headers: { 'x-share-unlock-token': unlockToken } } : undefined),
 
   // Research Review Assignments
   assignReview: (
