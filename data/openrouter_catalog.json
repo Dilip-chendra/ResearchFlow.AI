@@ -1,20 +1,38 @@
 {
-  "lastFetchTime": 1791998511118,
+  "lastFetchTime": 1797003561444,
   "models": [
     {
       "id": "openrouter/free",
+      "canonicalId": "openrouter/free",
       "name": "OpenRouter Free Auto-Router",
       "provider": "openrouter",
-      "contextWindow": 128000,
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 200000,
+      "maxOutputTokens": 16384,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "lastHealthCheck": "2026-10-14T17:21:50.114Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 850,
       "pricing": {
         "prompt": 0,
@@ -25,307 +43,933 @@
         "synthesis",
         "extraction",
         "campaigns"
+      ],
+      "taskSuitability": [
+        "GENERAL_MARKET_ANALYSIS",
+        "RESEARCH_SUMMARIZATION",
+        "CAMPAIGN_STRATEGY"
       ]
     },
     {
-      "id": "dots-studio/dots-3-note-preview:free",
-      "name": "Dots Studio: Dots3-Note Preview (free)",
+      "id": "meta/muse-ember-1.1:free",
+      "canonicalId": "meta/muse-ember-1.1-20261208",
+      "name": "Meta Muse Ember 1.1",
       "provider": "openrouter",
-      "contextWindow": 512000,
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "image",
+        "video",
+        "file",
+        "audio"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 524288,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
-      "avgLatencyMs": 800,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
+        "agent-planning",
+        "multimodal",
+        "structured-output",
+        "long-context",
+        "tool-calling"
+      ],
+      "taskSuitability": [
+        "AGENT_PLANNING",
+        "GENERAL_MARKET_ANALYSIS",
+        "VISION_ANALYSIS",
+        "RESEARCH_EXTRACTION"
       ]
     },
     {
-      "id": "liquid/lfm-2.5-2.6b:free",
-      "name": "LiquidAI: LFM2.5-2.6B (free)",
+      "id": "~recursive/flint-latest:free",
+      "canonicalId": "~recursive/flint-latest",
+      "isAlias": true,
+      "aliasTarget": "recursive/flint-v1.1:free",
+      "name": "Recursive Flint Latest (Alias)",
       "provider": "openrouter",
-      "contextWindow": 65536,
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 262144,
+      "maxOutputTokens": 235929,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
-      "avgLatencyMs": 800,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
+        "agent-planning",
         "deep-reasoning",
-        "strategic-analysis"
+        "tool-calling",
+        "structured-output"
+      ],
+      "taskSuitability": [
+        "AGENT_PLANNING",
+        "COMPLEX_REASONING",
+        "COMPETITOR_SYNTHESIS"
+      ],
+      "compatibilityNotes": "Verified OpenRouter router alias resolving to recursive/flint-v1.1:free."
+    },
+    {
+      "id": "recursive/flint-v1.1:free",
+      "canonicalId": "recursive/flint-v1.1-20261202",
+      "name": "Recursive Flint v1.1",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 262144,
+      "maxOutputTokens": 235929,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "HIGH",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "agent-planning",
+        "deep-reasoning",
+        "tool-calling",
+        "structured-output"
+      ],
+      "taskSuitability": [
+        "AGENT_PLANNING",
+        "COMPLEX_REASONING",
+        "INTELLIGENCE_SYNTHESIS"
+      ]
+    },
+    {
+      "id": "scaledown/toolcall:free",
+      "canonicalId": "scaledown/toolcall-20261201",
+      "name": "ScaleDown ToolCall",
+      "provider": "openrouter",
+      "category": "TOOL_CALLING",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxOutputTokens": 900000,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "tool-calling",
+        "function-calling",
+        "agent-dispatch"
+      ],
+      "taskSuitability": [
+        "TOOL_ORCHESTRATION"
+      ],
+      "compatibilityNotes": "Supports tools & tool_choice only; does not advertise response_format json_object."
+    },
+    {
+      "id": "perplexity/pplx-decider-flash-v1.3:free",
+      "canonicalId": "perplexity/pplx-decider-flash-v1.3-20261112",
+      "name": "Perplexity Decider Flash v1.3",
+      "provider": "openrouter",
+      "category": "DECISIONS",
+      "endpointType": "DECISIONS",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "decisions"
+      ],
+      "contextWindow": 32768,
+      "maxOutputTokens": 1024,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": false,
+      "supportsStreaming": false,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "classification",
+        "probability-scoring",
+        "routing-decisions"
+      ],
+      "taskSuitability": [
+        "FAST_CLASSIFICATION",
+        "EVALUATION",
+        "QUALITY_EVALUATION"
+      ],
+      "compatibilityNotes": "Uses OpenRouter /api/alpha/decisions endpoint (choice & score probability matrix); not valid on /chat/completions."
+    },
+    {
+      "id": "perplexity/pplx-decider-v1.3:free",
+      "canonicalId": "perplexity/pplx-decider-v1.3-20261112",
+      "name": "Perplexity Decider v1.3",
+      "provider": "openrouter",
+      "category": "DECISIONS",
+      "endpointType": "DECISIONS",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "decisions"
+      ],
+      "contextWindow": 32768,
+      "maxOutputTokens": 1024,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": false,
+      "supportsStreaming": false,
+      "reasoningLevel": "HIGH",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "classification",
+        "probability-scoring",
+        "conflict-adjudication"
+      ],
+      "taskSuitability": [
+        "FAST_CLASSIFICATION",
+        "CONFLICT_ANALYSIS",
+        "EVALUATION"
+      ],
+      "compatibilityNotes": "Uses OpenRouter /api/alpha/decisions endpoint; not valid on /chat/completions."
+    },
+    {
+      "id": "liquid/lfm-3-1.7b:free",
+      "canonicalId": "liquid/lfm-3-1.7b-20261106",
+      "name": "Liquid LFM-3 1.7B",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 262144,
+      "maxOutputTokens": 8192,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "BASIC",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "ultra-fast",
+        "fast-classification",
+        "fast-extraction",
+        "structured-output"
+      ],
+      "taskSuitability": [
+        "FAST_CLASSIFICATION",
+        "EVIDENCE_NORMALIZATION",
+        "TASK_IDENTIFICATION"
+      ]
+    },
+    {
+      "id": "particle-ai/particle-1:free",
+      "canonicalId": "particle-ai/particle-1:free",
+      "name": "Particle-1",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 32768,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "HIGH",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "long-context",
+        "multimodal",
+        "structured-output",
+        "synthesis"
+      ],
+      "taskSuitability": [
+        "GENERAL_MARKET_ANALYSIS",
+        "COMPETITOR_SYNTHESIS",
+        "RESEARCH_SUMMARIZATION"
+      ]
+    },
+    {
+      "id": "~perplexity/pplx-decider-flash-latest:free",
+      "canonicalId": "perplexity/pplx-decider-flash-v1.3-20261112",
+      "isAlias": true,
+      "aliasTarget": "perplexity/pplx-decider-flash-v1.3:free",
+      "name": "Perplexity Decider Flash Latest (Alias)",
+      "provider": "openrouter",
+      "category": "DECISIONS",
+      "endpointType": "DECISIONS",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "decisions"
+      ],
+      "contextWindow": 32768,
+      "maxOutputTokens": 1024,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": false,
+      "supportsStreaming": false,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "classification",
+        "probability-scoring",
+        "routing-decisions"
+      ],
+      "taskSuitability": [
+        "FAST_CLASSIFICATION",
+        "EVALUATION"
+      ],
+      "compatibilityNotes": "Verified alias resolving to perplexity/pplx-decider-flash-v1.3-20261112 via /api/alpha/decisions."
+    },
+    {
+      "id": "nvidia/nemotron-3.5-embed-1b:free",
+      "canonicalId": "nvidia/nemotron-3.5-embed-1b-20261021",
+      "name": "NVIDIA Nemotron 3.5 Embed 1B",
+      "provider": "openrouter",
+      "category": "EMBEDDING",
+      "endpointType": "EMBEDDINGS",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "embeddings"
+      ],
+      "embeddingDimension": 2048,
+      "contextWindow": 32768,
+      "maxOutputTokens": 0,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": false,
+      "supportsStreaming": false,
+      "reasoningLevel": "NONE",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "fast-embeddings",
+        "rag-indexing",
+        "semantic-search"
+      ],
+      "taskSuitability": [
+        "EMBEDDING_GENERATION",
+        "CUSTOMER_CLUSTERING"
+      ],
+      "compatibilityNotes": "Uses OpenRouter /api/v1/embeddings endpoint (2048-dimensional vector space)."
+    },
+    {
+      "id": "nvidia/nemotron-3.5-embed-8b:free",
+      "canonicalId": "nvidia/nemotron-3.5-embed-8b-20261021",
+      "name": "NVIDIA Nemotron 3.5 Embed 8B",
+      "provider": "openrouter",
+      "category": "EMBEDDING",
+      "endpointType": "EMBEDDINGS",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "embeddings"
+      ],
+      "embeddingDimension": 4096,
+      "contextWindow": 32768,
+      "maxOutputTokens": 0,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": false,
+      "supportsStreaming": false,
+      "reasoningLevel": "NONE",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "high-precision-embeddings",
+        "rag-indexing",
+        "semantic-search"
+      ],
+      "taskSuitability": [
+        "EMBEDDING_GENERATION",
+        "CUSTOMER_CLUSTERING"
+      ],
+      "compatibilityNotes": "Uses OpenRouter /api/v1/embeddings endpoint (4096-dimensional vector space). Do not mix with 2048d index."
+    },
+    {
+      "id": "nvidia/nemotron-3.5-rerank-8b:free",
+      "canonicalId": "nvidia/nemotron-3.5-rerank-8b",
+      "name": "NVIDIA Nemotron 3.5 Rerank 8B",
+      "provider": "openrouter",
+      "category": "RERANKING",
+      "endpointType": "RERANK",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "rankings"
+      ],
+      "contextWindow": 32768,
+      "maxOutputTokens": 0,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": false,
+      "supportsStreaming": false,
+      "reasoningLevel": "NONE",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "cross-encoder-rerank",
+        "rag-precision",
+        "evidence-ranking"
+      ],
+      "taskSuitability": [
+        "SEMANTIC_RERANKING"
+      ],
+      "compatibilityNotes": "Uses OpenRouter /api/v1/rerank endpoint; scores query vs retrieved documents."
+    },
+    {
+      "id": "nvidia/nemotron-3.5-super-vl:free",
+      "canonicalId": "nvidia/nemotron-3.5-super-vl-20261015",
+      "name": "NVIDIA Nemotron 3.5 Super VL",
+      "provider": "openrouter",
+      "category": "VISION_MULTIMODAL",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1000000,
+      "maxOutputTokens": 131072,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "HIGH",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "lastHealthCheck": "2026-12-09T09:57:47.467Z",
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "vision-analysis",
+        "multimodal",
+        "structured-output",
+        "long-context"
+      ],
+      "taskSuitability": [
+        "VISION_ANALYSIS",
+        "RESEARCH_EXTRACTION",
+        "GENERAL_MARKET_ANALYSIS"
       ]
     },
     {
       "id": "nvidia/nemotron-3.5-lightning:free",
-      "name": "NVIDIA: Nemotron 3.5 Lightning (free)",
+      "canonicalId": "nvidia/nemotron-3.5-lightning-20260807",
+      "name": "NVIDIA Nemotron 3.5 Lightning",
       "provider": "openrouter",
+      "category": "VISION_MULTIMODAL",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
       "contextWindow": 1000000,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
+      "maxOutputTokens": 65536,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
       "free": true,
       "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "lastHealthCheck": "2026-10-14T17:21:51.449Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
-    },
-    {
-      "id": "poolside/laguna-s-2.1:free",
-      "name": "Poolside: Laguna S 2.1 (free)",
-      "provider": "openrouter",
-      "contextWindow": 262144,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
-      "free": true,
-      "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
-      "consecutiveFailures": 0,
-      "totalRequests": 0,
-      "totalSuccesses": 0,
-      "avgLatencyMs": 800,
-      "pricing": {
-        "prompt": 0,
-        "completion": 0
-      },
-      "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
-    },
-    {
-      "id": "poolside/laguna-xs-2.1:free",
-      "name": "Poolside: Laguna XS 2.1 (free)",
-      "provider": "openrouter",
-      "contextWindow": 262144,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
-      "free": true,
-      "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
-      "consecutiveFailures": 0,
-      "totalRequests": 0,
-      "totalSuccesses": 0,
-      "avgLatencyMs": 800,
-      "pricing": {
-        "prompt": 0,
-        "completion": 0
-      },
-      "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
-    },
-    {
-      "id": "cohere/north-mini-code:free",
-      "name": "Cohere: North Mini Code (free)",
-      "provider": "openrouter",
-      "contextWindow": 256000,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
-      "free": true,
-      "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
-      "consecutiveFailures": 0,
-      "totalRequests": 0,
-      "totalSuccesses": 0,
-      "avgLatencyMs": 800,
-      "pricing": {
-        "prompt": 0,
-        "completion": 0
-      },
-      "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context",
-        "structured-output",
-        "json-formatting"
-      ]
-    },
-    {
-      "id": "nvidia/nemotron-3.5-content-safety:free",
-      "name": "NVIDIA: Nemotron 3.5 Content Safety (free)",
-      "provider": "openrouter",
-      "contextWindow": 128000,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
-      "free": true,
-      "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
-      "consecutiveFailures": 0,
-      "totalRequests": 0,
-      "totalSuccesses": 0,
-      "avgLatencyMs": 800,
-      "pricing": {
-        "prompt": 0,
-        "completion": 0
-      },
-      "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
+        "fast-extraction",
+        "fast-classification",
+        "long-context",
+        "speed"
+      ],
+      "taskSuitability": [
+        "FAST_CLASSIFICATION",
+        "RESEARCH_EXTRACTION",
+        "EVIDENCE_NORMALIZATION"
+      ],
+      "compatibilityNotes": "Supports tools and JSON text output with parser/repair; no response_format parameter."
     },
     {
       "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "name": "NVIDIA: Nemotron 3 Ultra (free)",
+      "canonicalId": "nvidia/nemotron-3-ultra-550b-a55b-20260604",
+      "name": "NVIDIA Nemotron 3 Ultra 550B",
       "provider": "openrouter",
+      "category": "VISION_MULTIMODAL",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
       "contextWindow": 1000000,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
+      "maxOutputTokens": 65536,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "lastHealthCheck": "2026-10-14T17:21:51.449Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
         "deep-reasoning",
-        "strategic-analysis"
-      ]
+        "complex-reasoning",
+        "product-gap-analysis",
+        "long-context"
+      ],
+      "taskSuitability": [
+        "COMPLEX_REASONING",
+        "PRODUCT_GAP_ANALYSIS",
+        "CONFLICT_ANALYSIS",
+        "INTELLIGENCE_SYNTHESIS"
+      ],
+      "compatibilityNotes": "Deep 550B reasoning model; uses JSON extraction/repair rather than strict response_format."
     },
     {
       "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-      "name": "NVIDIA: Nemotron 3 Nano Omni (free)",
+      "canonicalId": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428",
+      "name": "NVIDIA Nemotron 3 Nano Omni 30B Reasoning",
       "provider": "openrouter",
+      "category": "VISION_MULTIMODAL",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "audio",
+        "image",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
       "contextWindow": 256000,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
+      "maxOutputTokens": 65536,
+      "supportsStructuredOutput": false,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "lastHealthCheck": "2026-10-14T17:21:51.449Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
+        "omni-multimodal",
+        "deep-reasoning",
+        "vision-analysis"
+      ],
+      "taskSuitability": [
+        "VISION_ANALYSIS",
+        "COMPLEX_REASONING",
+        "RESEARCH_SUMMARIZATION"
       ]
     },
     {
       "id": "google/gemma-4-26b-a4b-it:free",
-      "name": "Google: Gemma 4 26B A4B  (free)",
+      "canonicalId": "google/gemma-4-26b-a4b-it-20260403",
+      "name": "Google Gemma 4 26B A4B IT",
       "provider": "openrouter",
+      "category": "GEMMA",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "image",
+        "text",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
       "contextWindow": 262144,
+      "maxOutputTokens": 32768,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "lastHealthCheck": "2026-10-14T17:21:51.449Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
+        "fast-extraction",
+        "structured-output",
         "synthesis",
-        "campaign-strategy",
-        "large-context"
+        "campaigns",
+        "multimodal"
+      ],
+      "taskSuitability": [
+        "GENERAL_MARKET_ANALYSIS",
+        "COMPETITOR_SYNTHESIS",
+        "RESEARCH_EXTRACTION",
+        "CAMPAIGN_STRATEGY"
       ]
     },
     {
       "id": "google/gemma-4-31b-it:free",
-      "name": "Google: Gemma 4 31B (free)",
+      "canonicalId": "google/gemma-4-31b-it-20260402",
+      "name": "Google Gemma 4 31B IT",
       "provider": "openrouter",
+      "category": "GEMMA",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "image",
+        "text",
+        "video"
+      ],
+      "outputModalities": [
+        "text"
+      ],
       "contextWindow": 262144,
+      "maxOutputTokens": 32768,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
       "reasoningLevel": "HIGH",
       "free": true,
       "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "lastHealthCheck": "2026-10-14T17:21:51.449Z",
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
         "completion": 0
       },
       "strengths": [
-        "free-tier",
         "deep-reasoning",
-        "strategic-analysis"
+        "structured-output",
+        "synthesis",
+        "product-gap-analysis",
+        "campaigns"
+      ],
+      "taskSuitability": [
+        "COMPLEX_REASONING",
+        "INTELLIGENCE_SYNTHESIS",
+        "PRODUCT_GAP_ANALYSIS",
+        "CAMPAIGN_STRATEGY"
       ]
     },
     {
       "id": "google/lyria-3-pro-preview",
+      "canonicalId": "google/lyria-3-pro-preview-20260330",
       "name": "Google: Lyria 3 Pro Preview",
       "provider": "openrouter",
+      "category": "VISION_MULTIMODAL",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text",
+        "audio"
+      ],
       "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
       "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
+      "supportsJsonSchema": false,
+      "supportsToolCalling": false,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
       "free": true,
       "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
@@ -333,25 +977,42 @@
       },
       "strengths": [
         "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
+        "vision-analysis"
+      ],
+      "lastHealthCheck": "2026-10-14T17:21:51.449Z"
     },
     {
       "id": "google/lyria-3-clip-preview",
+      "canonicalId": "google/lyria-3-clip-preview-20260330",
       "name": "Google: Lyria 3 Clip Preview",
       "provider": "openrouter",
+      "category": "VISION_MULTIMODAL",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "image"
+      ],
+      "outputModalities": [
+        "text",
+        "audio"
+      ],
       "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
       "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
+      "supportsJsonSchema": false,
+      "supportsToolCalling": false,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
       "free": true,
       "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
       "consecutiveFailures": 0,
       "totalRequests": 0,
       "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
       "avgLatencyMs": 800,
       "pricing": {
         "prompt": 0,
@@ -359,36 +1020,9 @@
       },
       "strengths": [
         "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
-    },
-    {
-      "id": "nvidia/nemotron-3-super-120b-a12b:free",
-      "name": "NVIDIA: Nemotron 3 Super (free)",
-      "provider": "openrouter",
-      "contextWindow": 262144,
-      "supportsStructuredOutput": true,
-      "supportsJsonSchema": true,
-      "reasoningLevel": "HIGH",
-      "free": true,
-      "health": "HEALTHY",
-      "lastHealthCheck": "2026-10-14T17:21:51.449Z",
-      "consecutiveFailures": 0,
-      "totalRequests": 0,
-      "totalSuccesses": 0,
-      "avgLatencyMs": 800,
-      "pricing": {
-        "prompt": 0,
-        "completion": 0
-      },
-      "strengths": [
-        "free-tier",
-        "synthesis",
-        "campaign-strategy",
-        "large-context"
-      ]
+        "vision-analysis"
+      ],
+      "lastHealthCheck": "2026-10-14T17:21:51.449Z"
     }
   ]
 }

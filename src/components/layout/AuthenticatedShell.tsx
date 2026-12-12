@@ -50,6 +50,9 @@ const IntelligenceAdvantageCenterView = lazy(() =>
 const AdminControlCenterView = lazy(() =>
   import('../admin/AdminControlCenterView').then((m) => ({ default: m.AdminControlCenterView }))
 );
+const BiOperatingSystemView = lazy(() =>
+  import('../bi/BiOperatingSystemView').then((m) => ({ default: m.BiOperatingSystemView }))
+);
 const NewResearchModal = lazy(() =>
   import('../research/NewResearchModal').then((m) => ({ default: m.NewResearchModal }))
 );
@@ -85,6 +88,7 @@ export const AuthenticatedShell: React.FC = () => {
         <main className="flex-1 p-4 md:p-6 lg:p-10 pb-24 md:pb-10 max-w-7xl w-full mx-auto overflow-x-hidden overflow-y-auto">
           <Suspense fallback={<RouteFallback />}>
             {activeView === 'overview' && <OverviewDashboard />}
+            {activeView === 'bi-hub' && <BiOperatingSystemView />}
             {activeView === 'company' && <CompanyIntelligenceDashboard />}
             {activeView === 'war-room' && <WarRoomView />}
             {activeView === 'advantage' && <IntelligenceAdvantageCenterView />}

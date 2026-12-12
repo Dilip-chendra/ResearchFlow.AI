@@ -1,3 +1,5 @@
+import { redactSecrets } from '../ai/security/cryptoVault';
+
 /**
  * Sanitized logging utility for ResearchFlow AI
  * Prevents secret/key leakage and structures backend execution telemetry.
@@ -6,10 +8,7 @@
 function sanitize(data: any): any {
   if (!data) return data;
   if (typeof data === 'string') {
-    return data
-      .replace(/AIza[0-9A-Za-z-_]{35}/g, '[REDACTED_API_KEY]')
-      .replace(/bearer\s+[a-zA-Z0-9\-_.]+/gi, 'Bearer [REDACTED_TOKEN]')
-      .replace(/password[:=]\s*["']?[^"'\s]+/gi, 'password=[REDACTED]');
+    return redactSecrets(data);
   }
   if (Array.isArray(data)) {
     return data.map(sanitize);
@@ -31,27 +30,30 @@ function sanitize(data: any): any {
 export const logger = {
   info: (message: string, context?: any) => {
     const timestamp = new Date().toISOString();
-    if (context) {
-      console.log(`[${timestamp}] [INFO] ${message}`, JSON.stringify(sanitize(context)));
+    const safeMsg = redactSecrets(String(message || ''));
+    if (context !== undefined) {
+      console.log(`[${timestamp}] [INFO] ${safeMsg}`, JSON.stringify(sanitize(context)));
     } else {
-      console.log(`[${timestamp}] [INFO] ${message}`);
+      console.log(`[${timestamp}] [INFO] ${safeMsg}`);
     }
   },
   warn: (message: string, context?: any) => {
     const timestamp = new Date().toISOString();
-    if (context) {
-      console.warn(`[${timestamp}] [WARN] ${message}`, JSON.stringify(sanitize(context)));
+    const safeMsg = redactSecrets(String(message || ''));
+    if (context !== undefined) {
+      console.warn(`[${timestamp}] [WARN] ${safeMsg}`, JSON.stringify(sanitize(context)));
     } else {
-      console.warn(`[${timestamp}] [WARN] ${message}`);
+      console.warn(`[${timestamp}] [WARN] ${safeMsg}`);
     }
   },
   error: (message: string, error?: any) => {
     const timestamp = new Date().toISOString();
-    const cleanErr = error instanceof Error ? { message: error.message, stack: error.stack } : error;
-    console.error(`[${timestamp}] [ERROR] ${message}`, JSON.stringify(sanitize(cleanErr)));
+    const safeMsg = redactSecrets(String(message || ''));
+    const cleanErr = error instanceof Error ? { message: redactSecrets(error.message), stack: redactSecrets(error.stack || '') } : error;
+    console.error(`[${timestamp}] [ERROR] ${safeMsg}`, JSON.stringify(sanitize(cleanErr)));
   },
   audit: (eventType: string, summary: string, metadata?: any) => {
     const timestamp = new Date().toISOString();
-    console.log(`[${timestamp}] [AUDIT] [${eventType}] ${summary}`, JSON.stringify(sanitize(metadata || {})));
+    console.log(`[${timestamp}] [AUDIT] [${eventType}] ${redactSecrets(String(summary || ''))}`, JSON.stringify(sanitize(metadata || {})));
   }
 };

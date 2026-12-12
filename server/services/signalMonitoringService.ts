@@ -13,6 +13,12 @@ import {
 } from '../types';
 import { researchService } from './researchService';
 import { intelligenceGraphService } from './intelligenceGraphService';
+import { safeFetchWithRedirectGuard, validateSafeUrl } from '../crawler/ssrfGuard';
+import {
+  MonitoringTargetItem,
+  MonitoringTargetType,
+  MonitorSweepSummary,
+} from '../../src/types';
 import {
   classifySourceAuthority,
   computeFreshnessScore,
@@ -365,6 +371,249 @@ export class SignalMonitoringService {
         break;
     }
     return d;
+  }
+
+  /**
+   * Phase 2D: Register a bounded SSRF-validated monitoring target (pricing page, changelog, docs, etc.).
+   */
+  public async registerMonitoringTarget(
+    workspaceId: string,
+    input: { targetType: MonitoringTargetType; targetUrl: string; label?: string; cadenceMinutes?: number }
+  ): Promise<MonitoringTargetItem> {
+    const check = await validateSafeUrl(input.targetUrl);
+    if (!check.isValid || !check.sanitizedUrl) {
+      throw new Error(check.reason || 'Monitoring URL rejected by SSRF security check.');
+    }
+    const nowIso = new Date().toISOString();
+    const item: MonitoringTargetItem = {
+      id: `mtgt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      workspaceId,
+      targetType: input.targetType || 'PRICING_PAGE',
+      targetUrl: check.sanitizedUrl,
+      label: input.label?.trim() || extractDomain(check.sanitizedUrl),
+      cadenceMinutes: Math.max(60, Math.min(43200, Number(input.cadenceMinutes || 720))),
+      nextRunAt: nowIso,
+      lastStatus: 'PENDING',
+      failureStreak: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    return db.saveMonitoringTarget(item);
+  }
+
+  public listMonitoringTargets(workspaceId: string): MonitoringTargetItem[] {
+    return db.listMonitoringTargets(workspaceId);
+  }
+
+  public deleteMonitoringTarget(id: string, workspaceId: string): boolean {
+    return db.deleteMonitoringTarget(id, workspaceId);
+  }
+
+  /**
+   * Bounded monitoring diff sweep (<= maxTargets <= 10 per serverless run).
+   * Re-validates SSRF on EVERY run, honors ETag/304 fast-path, and skips unchanged hashes.
+   */
+  public async runBoundedMonitorSweep(options?: {
+    workspaceId?: string;
+    maxTargets?: number;
+    forceDue?: boolean;
+    fetcher?: (url: string, init: any) => Promise<{ status: number; ok: boolean; headers: { get: (k: string) => string | null }; text: () => Promise<string> }>;
+  }): Promise<MonitorSweepSummary> {
+    const started = Date.now();
+    const maxTargets = Math.min(10, Math.max(1, Number(options?.maxTargets || 10)));
+    const nowMs = Date.now();
+    const all = db.listMonitoringTargets(options?.workspaceId);
+    const due = all
+      .filter((t) => options?.forceDue || new Date(t.nextRunAt).getTime() <= nowMs)
+      .slice(0, maxTargets);
+
+    const results: MonitorSweepSummary['results'] = [];
+    let changed = 0;
+    let unchanged = 0;
+    let blockedOrFailed = 0;
+
+    for (const target of due) {
+      const ssrf = await validateSafeUrl(target.targetUrl);
+      if (!ssrf.isValid || !ssrf.sanitizedUrl) {
+        blockedOrFailed++;
+        const nextIso = new Date(Date.now() + target.cadenceMinutes * 60_000).toISOString();
+        db.saveMonitoringTarget({
+          ...target,
+          lastStatus: 'SSRF_BLOCKED',
+          failureStreak: target.failureStreak + 1,
+          nextRunAt: nextIso,
+          updatedAt: new Date().toISOString(),
+        });
+        results.push({
+          targetId: target.id,
+          targetUrl: target.targetUrl,
+          diffStatus: 'SSRF_BLOCKED',
+          reason: ssrf.reason || 'SSRF validation failed on sweep re-check',
+        });
+        continue;
+      }
+
+      try {
+        const headers: Record<string, string> = {
+          'User-Agent': process.env.RF_PUBLIC_APP_USER_AGENT || 'ResearchFlowAI/1.0 (mailto:contact@researchflow.ai)',
+          Accept: 'text/html,application/xhtml+xml,application/xml,text/plain',
+        };
+        if (target.etag) headers['If-None-Match'] = target.etag;
+        if (target.lastModified) headers['If-Modified-Since'] = target.lastModified;
+
+        const resp = options?.fetcher
+          ? await options.fetcher(ssrf.sanitizedUrl, { headers })
+          : await safeFetchWithRedirectGuard(ssrf.sanitizedUrl, { headers, timeoutMs: 7_000, maxBytes: 384 * 1024 });
+
+        const nextIso = new Date(Date.now() + target.cadenceMinutes * 60_000).toISOString();
+        if (resp.status === 304) {
+          unchanged++;
+          db.saveMonitoringTarget({
+            ...target,
+            lastStatus: 'UNCHANGED',
+            failureStreak: 0,
+            nextRunAt: nextIso,
+            updatedAt: new Date().toISOString(),
+          });
+          results.push({
+            targetId: target.id,
+            targetUrl: target.targetUrl,
+            diffStatus: 'UNCHANGED',
+            reason: 'HTTP 304 Not Modified fast-path',
+          });
+          continue;
+        }
+
+        if (!resp.ok) {
+          blockedOrFailed++;
+          db.saveMonitoringTarget({
+            ...target,
+            lastStatus: 'UNAVAILABLE',
+            failureStreak: target.failureStreak + 1,
+            nextRunAt: nextIso,
+            updatedAt: new Date().toISOString(),
+          });
+          results.push({
+            targetId: target.id,
+            targetUrl: target.targetUrl,
+            diffStatus: 'UNAVAILABLE',
+            reason: `HTTP ${resp.status}`,
+          });
+          continue;
+        }
+
+        const rawText = (await resp.text())
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 8000);
+        const normText = this.normalizeContent(rawText);
+        const contentSha256 = crypto.createHash('sha256').update(normText).digest('hex');
+        const newEtag = resp.headers.get('etag') || target.etag;
+        const newLastMod = resp.headers.get('last-modified') || target.lastModified;
+
+        if (!target.lastContentSha256) {
+          unchanged++;
+          db.saveMonitoringTarget({
+            ...target,
+            etag: newEtag,
+            lastModified: newLastMod,
+            lastContentSha256: contentSha256,
+            lastExtractedSnippet: rawText.slice(0, 1000),
+            lastStatus: 'BASELINE',
+            failureStreak: 0,
+            nextRunAt: nextIso,
+            updatedAt: new Date().toISOString(),
+          });
+          results.push({
+            targetId: target.id,
+            targetUrl: target.targetUrl,
+            diffStatus: 'BASELINE',
+            reason: 'Initial baseline snapshot captured',
+          });
+          continue;
+        }
+
+        if (target.lastContentSha256 === contentSha256) {
+          unchanged++;
+          db.saveMonitoringTarget({
+            ...target,
+            etag: newEtag,
+            lastModified: newLastMod,
+            lastStatus: 'UNCHANGED',
+            failureStreak: 0,
+            nextRunAt: nextIso,
+            updatedAt: new Date().toISOString(),
+          });
+          results.push({
+            targetId: target.id,
+            targetUrl: target.targetUrl,
+            diffStatus: 'UNCHANGED',
+            reason: 'Normalized SHA-256 identical',
+          });
+          continue;
+        }
+
+        const evalRes = this.evaluateChange({
+          workspaceId: target.workspaceId,
+          sourceUrl: target.targetUrl,
+          sourceTitle: target.label || extractDomain(target.targetUrl),
+          category: target.targetType === 'PRICING_PAGE' ? 'Pricing' : 'Positioning',
+          previousSnippet: target.lastExtractedSnippet,
+          currentSnippet: rawText.slice(0, 1000),
+        });
+
+        const diffStatus: MonitoringTargetItem['lastStatus'] = evalRes.hasMeaningfulChange ? 'CHANGED' : 'UNCHANGED';
+        if (diffStatus === 'CHANGED') changed++;
+        else unchanged++;
+
+        db.saveMonitoringTarget({
+          ...target,
+          etag: newEtag,
+          lastModified: newLastMod,
+          lastContentSha256: contentSha256,
+          lastExtractedSnippet: rawText.slice(0, 1000),
+          lastStatus: diffStatus,
+          failureStreak: 0,
+          nextRunAt: nextIso,
+          updatedAt: new Date().toISOString(),
+        });
+        results.push({
+          targetId: target.id,
+          targetUrl: target.targetUrl,
+          diffStatus,
+          changeItemId: evalRes.changeItem?.id,
+          reason: evalRes.hasMeaningfulChange ? evalRes.changeItem?.changeDescription : evalRes.reason,
+        });
+      } catch (err: any) {
+        blockedOrFailed++;
+        const nextIso = new Date(Date.now() + target.cadenceMinutes * 60_000).toISOString();
+        db.saveMonitoringTarget({
+          ...target,
+          lastStatus: 'UNAVAILABLE',
+          failureStreak: target.failureStreak + 1,
+          nextRunAt: nextIso,
+          updatedAt: new Date().toISOString(),
+        });
+        results.push({
+          targetId: target.id,
+          targetUrl: target.targetUrl,
+          diffStatus: 'UNAVAILABLE',
+          reason: err?.message || 'Monitor fetch failed',
+        });
+      }
+    }
+
+    return {
+      scanned: due.length,
+      changed,
+      unchanged,
+      blockedOrFailed,
+      durationMs: Date.now() - started,
+      results,
+    };
   }
 }
 

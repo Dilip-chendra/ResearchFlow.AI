@@ -2,6 +2,22 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+
+const DEV_EPHEMERAL_JWT_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getSessionJwtSecret(): string {
+  const configured = (process.env.JWT_SECRET || '').trim();
+  if (configured) {
+    if ((process.env.VERCEL || process.env.NODE_ENV === 'production') && configured.length < 16) {
+      throw new Error('SECURITY_CONFIG_ERROR: JWT_SECRET must be at least 16 characters in production.');
+    }
+    return configured;
+  }
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    throw new Error('SECURITY_CONFIG_ERROR: JWT_SECRET is required in production (fail-closed).');
+  }
+  return DEV_EPHEMERAL_JWT_SECRET;
+}
 import {
   User,
   Workspace,
@@ -24,6 +40,19 @@ import {
   SavedResearchTemplate,
   ResearchSchedule,
   NotificationItem,
+  CompetitorDossier,
+  CustomerIntelligenceDossier,
+  MarketSizingReport,
+  MonitoringTargetItem,
+  AutonomousRunRecord,
+  TemporalObservationRecord,
+  SourceReliabilityLedgerEntry,
+  WorkspaceFactCorrectionRecord,
+  IndustrySlug,
+  IndustryIntelligenceFramework,
+  WorkspacePersonalizationProfile,
+  BiFeedEventRecord,
+  BiWatchlistRecord,
   CompetitiveChangeItem,
   SourceHealthRecord,
   ResearchHealthSummary,
@@ -290,9 +319,21 @@ export class PersistentDatabaseStore {
   private openRouterControlConfigs: Map<string, OpenRouterControlConfig> = new Map();
   private openRouterUsageEntries: OpenRouterUsageEntry[] = [];
   private vectorIndexChunks: Map<string, VectorIndexChunk> = new Map();
+  private competitorDossiers: Map<string, CompetitorDossier> = new Map();
+  private customerDossiers: Map<string, CustomerIntelligenceDossier> = new Map();
+  private marketSizingReports: Map<string, MarketSizingReport> = new Map();
+  private monitoringTargets: Map<string, MonitoringTargetItem> = new Map();
+  private autonomousRuns: Map<string, AutonomousRunRecord> = new Map();
+  private temporalObservations: Map<string, TemporalObservationRecord> = new Map();
+  private evidenceReliabilityLedger: Map<string, SourceReliabilityLedgerEntry> = new Map();
+  private workspaceFactCorrections: Map<string, WorkspaceFactCorrectionRecord> = new Map();
+  private workspaceIndustryConfigs: Map<string, { id: string; workspaceId: string; industrySlug: IndustrySlug; framework: IndustryIntelligenceFramework; active: boolean; updatedAt: string }> = new Map();
+  private biFeedEvents: Map<string, BiFeedEventRecord> = new Map();
+  private biWatchlists: Map<string, BiWatchlistRecord> = new Map();
   private securityEvents: AdminSecurityEvent[] = [];
   private revokedTokens: Set<string> = new Set();
-  public isStrictProduction = Boolean(process.env.VERCEL) && process.env.RF_DISABLE_NEON !== 'true';
+  public isStrictProduction =
+    Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
   public isHydrated = false;
   private neonHydrationHealthy = false;
   private lastDbError: string | null = null;
@@ -301,7 +342,9 @@ export class PersistentDatabaseStore {
   private pendingNeonWrites: Set<Promise<void>> = new Set();
   private lastNeonSyncAt = 0;
   private lastEntityCursorIso = '1970-01-01T00:00:00.000Z';
+  private lastSecurityCursorIso: string | null = null;
   private activeSyncPromise: Promise<void> | null = null;
+  private activeSecuritySyncPromise: Promise<void> | null = null;
 
   private trackNeonWrite(promise: Promise<void>, label = 'neonWrite'): void {
     const tracked = promise.catch(err => {
@@ -330,9 +373,9 @@ export class PersistentDatabaseStore {
     this.trackNeonWrite(neonAdapter.upsertEntity(collection, id, workspaceId, data), `upsertEntity:${collection}`);
   }
 
-  private removeEntity(collection: string, id: string): void {
+  private removeEntity(collection: string, id: string, workspaceId?: string | null): void {
     if (!neonAdapter.isAvailable() || !id) return;
-    this.trackNeonWrite(neonAdapter.deleteEntity(collection, id), `deleteEntity:${collection}`);
+    this.trackNeonWrite(neonAdapter.deleteEntity(collection, id, workspaceId), `deleteEntity:${collection}`);
   }
 
   private applyEntityRecord(rec: { collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }): void {
@@ -340,7 +383,19 @@ export class PersistentDatabaseStore {
     switch (collection) {
       case 'users':
         if (deleted) this.users.delete(id);
-        else if (data) this.users.set(id, data);
+        else if (data) {
+          const existing = this.users.get(id);
+          // Preserve newer authoritative record if app_users was updated more recently than app_entities
+          if (existing?.updatedAt && data.updatedAt && new Date(existing.updatedAt).getTime() > new Date(data.updatedAt).getTime()) {
+            break;
+          }
+          this.users.set(id, data);
+        }
+        break;
+      case 'revoked_sessions':
+        if (!deleted && id) {
+          this.revokedTokens.add(id);
+        }
         break;
       case 'workspaces':
         if (deleted) this.workspaces.delete(id);
@@ -595,7 +650,82 @@ export class PersistentDatabaseStore {
         if (deleted) this.vectorIndexChunks.delete(id);
         else if (data) this.vectorIndexChunks.set(id, data);
         break;
+      case 'competitor_dossiers':
+        if (deleted) this.competitorDossiers.delete(id);
+        else if (data) this.competitorDossiers.set(id, data);
+        break;
+      case 'customer_intelligence':
+        if (deleted) this.customerDossiers.delete(id);
+        else if (data) this.customerDossiers.set(id, data);
+        break;
+      case 'market_sizing':
+        if (deleted) this.marketSizingReports.delete(id);
+        else if (data) this.marketSizingReports.set(id, data);
+        break;
+      case 'monitoring_targets':
+        if (deleted) this.monitoringTargets.delete(id);
+        else if (data) this.monitoringTargets.set(id, data);
+        break;
+      case 'autonomous_runs':
+        if (deleted) this.autonomousRuns.delete(id);
+        else if (data) this.autonomousRuns.set(id, data);
+        break;
+      case 'temporal_observations':
+        if (deleted) this.temporalObservations.delete(id);
+        else if (data) this.temporalObservations.set(id, data);
+        break;
+      case 'evidence_source_reliability':
+        if (deleted) this.evidenceReliabilityLedger.delete(id);
+        else if (data) this.evidenceReliabilityLedger.set(id, data);
+        break;
+      case 'workspace_fact_corrections':
+        if (deleted) this.workspaceFactCorrections.delete(id);
+        else if (data) this.workspaceFactCorrections.set(id, data);
+        break;
+      case 'industry_intelligence_frameworks':
+        if (deleted) this.workspaceIndustryConfigs.delete(id);
+        else if (data) this.workspaceIndustryConfigs.set(id, data);
+        break;
+      case 'bi_feed_events':
+        if (deleted) this.biFeedEvents.delete(id);
+        else if (data) this.biFeedEvents.set(id, data);
+        break;
+      case 'bi_watchlists':
+        if (deleted) this.biWatchlists.delete(id);
+        else if (data) this.biWatchlists.set(id, data);
+        break;
     }
+  }
+
+  private async syncSecurityEntitiesOnly(): Promise<void> {
+    if (!neonAdapter.isAvailable()) return;
+    if (this.activeSecuritySyncPromise) return this.activeSecuritySyncPromise;
+    this.activeSecuritySyncPromise = (async () => {
+      try {
+        const baseIso = this.lastSecurityCursorIso || this.lastEntityCursorIso;
+        const cursorMs = Math.max(0, new Date(baseIso).getTime() - 2000);
+        const sinceIso = new Date(cursorMs).toISOString();
+        const updates = await neonAdapter.loadEntitiesUpdatedSince(sinceIso, [
+          'users',
+          'revoked_sessions',
+          'members',
+          'share_links',
+          'workspaces',
+        ]);
+        let latestMs = new Date(baseIso).getTime();
+        for (const rec of updates) {
+          this.applyEntityRecord(rec);
+          const recMs = new Date(rec.updatedAt).getTime();
+          if (recMs > latestMs) latestMs = recMs;
+        }
+        this.lastSecurityCursorIso = new Date(latestMs).toISOString();
+      } catch (err: any) {
+        logger.warn('[store] Security delta Neon sync warning:', err?.message || err);
+      } finally {
+        this.activeSecuritySyncPromise = null;
+      }
+    })();
+    return this.activeSecuritySyncPromise;
   }
 
   public async syncIncrementalFromNeon(force = false): Promise<void> {
@@ -604,7 +734,11 @@ export class PersistentDatabaseStore {
       await this.ensureHydrated();
     }
     const now = Date.now();
-    if (!force && now - this.lastNeonSyncAt < 800) return;
+    if (!force && now - this.lastNeonSyncAt < 2500) {
+      // Never serve stale auth/revocation/suspension/membership/share state during the 2.5s read coalesce window
+      await this.syncSecurityEntitiesOnly();
+      return;
+    }
     if (this.activeSyncPromise) return this.activeSyncPromise;
 
     this.activeSyncPromise = (async () => {
@@ -620,6 +754,7 @@ export class PersistentDatabaseStore {
           if (recMs > latestMs) latestMs = recMs;
         }
         this.lastEntityCursorIso = new Date(latestMs).toISOString();
+        this.lastSecurityCursorIso = this.lastEntityCursorIso;
         this.lastNeonSyncAt = Date.now();
       } catch (err: any) {
         logger.warn('[store] Incremental Neon sync warning:', err?.message || err);
@@ -776,7 +911,7 @@ export class PersistentDatabaseStore {
     }
 
     if (neonAdapter.isAvailable()) {
-      this.hydrateFromNeon().catch(err => {
+      this.ensureHydrated().catch(err => {
         logger.warn('[store] Background hydration from Neon caught error:', err?.message || err);
       });
     }
@@ -785,7 +920,11 @@ export class PersistentDatabaseStore {
   public async hydrateFromNeon(): Promise<void> {
     if (!neonAdapter.isAvailable()) return;
     try {
-      const records = await neonAdapter.loadInitialRecords();
+      const [records, domain, extraEntities] = await Promise.all([
+        neonAdapter.loadInitialRecords(),
+        neonAdapter.loadInitialDomainRecords(true),
+        neonAdapter.loadAllEntities(true),
+      ]);
       for (const user of records.users) {
         this.users.set(user.id, user);
       }
@@ -800,7 +939,6 @@ export class PersistentDatabaseStore {
       }
 
       // Hydrate domain entities from Neon Serverless PostgreSQL
-      const domain = await neonAdapter.loadInitialDomainRecords();
       for (const job of domain.jobs) {
         this.researchJobs.set(job.id, job);
       }
@@ -838,8 +976,7 @@ export class PersistentDatabaseStore {
         this.schedules.set(sched.id, sched);
       }
 
-      // Hydrate unified app_entities (covers intelligence, conflicts, war room, company intel, billing, reviews, etc.)
-      const extraEntities = await neonAdapter.loadAllEntities();
+      // Hydrate unified app_entities cursor
       let maxUpdatedMs = Date.now() - 5000;
       for (const ent of extraEntities) {
         this.applyEntityRecord(ent);
@@ -849,16 +986,16 @@ export class PersistentDatabaseStore {
       this.lastEntityCursorIso = new Date(maxUpdatedMs).toISOString();
       this.lastNeonSyncAt = Date.now();
 
-      // Sync any existing local persistent accounts into Neon if not present
-      for (const [email, account] of this.userAccounts.entries()) {
-        if (email.includes('@isolation.test') || email.includes('@search.test') || email.includes('@review.test') || email.includes('.test')) continue;
-        const inNeon = records.accounts.some(a => a.email.toLowerCase().trim() === email.toLowerCase().trim());
-        if (!inNeon) {
-          const user = this.users.get(account.id) || this.getUser(account.id);
-          if (user) {
-            await neonAdapter.saveUserAndAccount(user, account).catch(err => {
-              logger.warn(`[store] Initial sync of account ${email} to Neon:`, err?.message || err);
-            });
+      // Sync opt-in local seed accounts only when explicitly requested (never pollute isolated Neon with local test JSON accounts)
+      if (process.env.RF_SYNC_LOCAL_ACCOUNTS_TO_NEON === 'true') {
+        const neonEmails = new Set(records.accounts.map((a) => a.email.toLowerCase().trim()));
+        for (const [email, account] of this.userAccounts.entries()) {
+          if (email.includes('@example.com') || email.includes('.test')) continue;
+          if (!neonEmails.has(email.toLowerCase().trim())) {
+            const user = this.users.get(account.id) || this.getUser(account.id);
+            if (user) {
+              this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), `seedSync:${user.id}`);
+            }
           }
         }
       }
@@ -996,6 +1133,17 @@ export class PersistentDatabaseStore {
       if (parsed.openRouterControlConfigs) this.openRouterControlConfigs = new Map(parsed.openRouterControlConfigs);
       if (parsed.openRouterUsageEntries) this.openRouterUsageEntries = parsed.openRouterUsageEntries;
       if (parsed.vectorIndexChunks) this.vectorIndexChunks = new Map(parsed.vectorIndexChunks);
+      if (parsed.competitorDossiers) this.competitorDossiers = new Map(parsed.competitorDossiers);
+      if (parsed.customerDossiers) this.customerDossiers = new Map(parsed.customerDossiers);
+      if (parsed.marketSizingReports) this.marketSizingReports = new Map(parsed.marketSizingReports);
+      if (parsed.monitoringTargets) this.monitoringTargets = new Map(parsed.monitoringTargets);
+      if (parsed.autonomousRuns) this.autonomousRuns = new Map(parsed.autonomousRuns);
+      if (parsed.temporalObservations) this.temporalObservations = new Map(parsed.temporalObservations);
+      if (parsed.evidenceReliabilityLedger) this.evidenceReliabilityLedger = new Map(parsed.evidenceReliabilityLedger);
+      if (parsed.workspaceFactCorrections) this.workspaceFactCorrections = new Map(parsed.workspaceFactCorrections);
+      if (parsed.workspaceIndustryConfigs) this.workspaceIndustryConfigs = new Map(parsed.workspaceIndustryConfigs);
+      if (parsed.biFeedEvents) this.biFeedEvents = new Map(parsed.biFeedEvents);
+      if (parsed.biWatchlists) this.biWatchlists = new Map(parsed.biWatchlists);
       if (parsed.securityEvents) this.securityEvents = parsed.securityEvents;
 
       // Auto-migrate legacy avatar URLs to individual distinct initials / custom avatars
@@ -1108,6 +1256,17 @@ export class PersistentDatabaseStore {
         openRouterControlConfigs: Array.from(this.openRouterControlConfigs.entries()),
         openRouterUsageEntries: this.openRouterUsageEntries,
         vectorIndexChunks: Array.from(this.vectorIndexChunks.entries()),
+        competitorDossiers: Array.from(this.competitorDossiers.entries()),
+        customerDossiers: Array.from(this.customerDossiers.entries()),
+        marketSizingReports: Array.from(this.marketSizingReports.entries()),
+        monitoringTargets: Array.from(this.monitoringTargets.entries()),
+        autonomousRuns: Array.from(this.autonomousRuns.entries()),
+        temporalObservations: Array.from(this.temporalObservations.entries()),
+        evidenceReliabilityLedger: Array.from(this.evidenceReliabilityLedger.entries()),
+        workspaceFactCorrections: Array.from(this.workspaceFactCorrections.entries()),
+        workspaceIndustryConfigs: Array.from(this.workspaceIndustryConfigs.entries()),
+        biFeedEvents: Array.from(this.biFeedEvents.entries()),
+        biWatchlists: Array.from(this.biWatchlists.entries()),
         securityEvents: this.securityEvents,
       };
 
@@ -1165,6 +1324,7 @@ export class PersistentDatabaseStore {
     avatarValue?: string;
     emailVerified?: boolean;
     oauthSub?: string;
+    skipAsyncNeonSave?: boolean;
   }): { user: User; token: string; verificationToken?: string } {
     const normalizedEmail = data.email.trim().toLowerCase();
 
@@ -1280,11 +1440,14 @@ export class PersistentDatabaseStore {
     }
 
     const token = this.createSession(userId);
-    this.saveToDiskSync();
-
     if (neonAdapter.isAvailable()) {
-      this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), 'saveUserAndAccount');
+      this.scheduleSave();
+      if (!data.skipAsyncNeonSave) {
+        this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), 'saveUserAndAccount');
+      }
       this.persistEntity('users', user.id, null, user);
+    } else {
+      this.saveToDiskSync();
     }
 
     return { user, token, verificationToken };
@@ -1342,12 +1505,15 @@ export class PersistentDatabaseStore {
     avatarValue?: string;
     emailVerified?: boolean;
     oauthSub?: string;
+    skipRemoteLookup?: boolean;
   }): Promise<{ user: User; token: string; verificationToken?: string }> {
     const normalizedEmail = data.email.trim().toLowerCase();
-    // Ensure account from Neon is populated in memory before registering
-    await this.getUserAccountAsync(normalizedEmail);
+    // Ensure account from Neon is populated in memory before registering unless caller already checked
+    if (!data.skipRemoteLookup) {
+      await this.getUserAccountAsync(normalizedEmail);
+    }
 
-    const result = this.registerUser(data);
+    const result = this.registerUser({ ...data, skipAsyncNeonSave: true });
     const account = this.userAccounts.get(normalizedEmail);
     if (account && neonAdapter.isAvailable()) {
       await neonAdapter.saveUserAndAccount(result.user, account).catch(err => {
@@ -1555,6 +1721,7 @@ export class PersistentDatabaseStore {
       });
       if (neonAdapter.isAvailable()) {
         this.trackNeonWrite(neonAdapter.saveUser(user), 'bindFounderUser');
+        this.persistEntity('users', user.id, null, user);
       }
       this.scheduleSave();
     }
@@ -1629,6 +1796,7 @@ export class PersistentDatabaseStore {
     this.saveToDiskSync();
     if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, matchedAccount), 'verifyEmailByToken');
+      this.persistEntity('users', user.id, null, user);
     }
     return { user, account: matchedAccount };
   }
@@ -1816,6 +1984,7 @@ export class PersistentDatabaseStore {
       this.userAccounts.set(normalizedEmail, account);
       if (neonAdapter.isAvailable()) {
         this.trackNeonWrite(neonAdapter.saveUserAndAccount(user, account), 'oauthVerifyPersist');
+        this.persistEntity('users', user.id, null, user);
       }
     }
     user = this.bindFounderRoleIfVerified(user, true);
@@ -1865,7 +2034,7 @@ export class PersistentDatabaseStore {
       }
     }
 
-    const secret = process.env.JWT_SECRET || 'researchflow_development_secret_key_2026';
+    const secret = getSessionJwtSecret();
     const expiresAtMs = Date.now() + 2 * 60 * 60 * 1000; // 2 hours ephemeral demo TTL
     const payloadBase64 = Buffer.from(JSON.stringify({
       uid: demoUser.id,
@@ -1921,7 +2090,7 @@ export class PersistentDatabaseStore {
     const avatarValue = avatarType === 'EMOJI' ? (user?.avatarValue || '🎯') : (avatarType === 'INITIALS' ? (user?.avatarValue || this.computeInitials(name || displayName)) : '');
     const avatarUrl = user?.avatarUrl?.startsWith('data:') ? '' : (user?.avatarUrl || '');
     const profileImageUrl = user?.profileImageUrl?.startsWith('data:') ? '' : (user?.profileImageUrl || '');
-    const secret = process.env.JWT_SECRET || 'researchflow_development_secret_key_2026';
+    const secret = getSessionJwtSecret();
     const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
     const payload = JSON.stringify({
       uid: userId,
@@ -1946,6 +2115,9 @@ export class PersistentDatabaseStore {
       expiresAt: new Date(expiresAtMs).toISOString(),
     };
     this.sessions.set(token, session);
+    if (neonAdapter.isAvailable()) {
+      this.trackNeonWrite(neonAdapter.saveSession(token, userId, session.expiresAt), 'saveSession');
+    }
     this.saveToDiskSync();
     logger.info(`[AUTH] Session created for user ${userId} (${this.maskEmail(email)}) [type: ${avatarType}]`);
     return token;
@@ -1953,7 +2125,8 @@ export class PersistentDatabaseStore {
 
   getSessionUser(token: string): User | null {
     if (!token) return null;
-    if (this.revokedTokens.has(token)) return null;
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    if (this.revokedTokens.has(token) || this.revokedTokens.has(tokenHash)) return null;
 
     const session = this.sessions.get(token);
     if (session) {
@@ -1972,7 +2145,7 @@ export class PersistentDatabaseStore {
         const [payloadBase64, signature] = withoutPrefix.split('.');
         if (!payloadBase64 || !signature) return null;
 
-        const secret = process.env.JWT_SECRET || 'researchflow_development_secret_key_2026';
+        const secret = getSessionJwtSecret();
         const expectedSig = crypto.createHmac('sha256', secret).update(payloadBase64).digest('base64url');
         
         const sigBuf = Buffer.from(signature);
@@ -2050,6 +2223,7 @@ export class PersistentDatabaseStore {
 
   invalidateSession(token: string): boolean {
     if (!token) return false;
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const ephem = this.ephemeralDemoSessions.get(token);
     if (ephem) {
       this.workspaces.delete(ephem.workspaceId);
@@ -2057,12 +2231,59 @@ export class PersistentDatabaseStore {
     }
     this.sessions.delete(token);
     this.revokedTokens.add(token);
+    this.revokedTokens.add(tokenHash);
     this.saveToDiskSync();
     if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.revokeSession(token), 'revokeSession');
+      this.persistEntity('revoked_sessions', tokenHash, null, { revokedAt: new Date().toISOString() });
     }
     logger.info('[AUTH] Session invalidated on logout');
     return true;
+  }
+
+  async deleteUserAccount(userId: string): Promise<{ deleted: boolean; deletedWorkspaces: string[] }> {
+    const targetUser = this.users.get(userId);
+    if (!targetUser || userId === 'usr_demo_founder' || userId.startsWith('usr_demo_')) {
+      return { deleted: false, deletedWorkspaces: [] };
+    }
+    const email = (targetUser.email || '').trim().toLowerCase();
+    const deletedWorkspaces: string[] = [];
+
+    // Identify personal workspaces exclusively owned by this user
+    for (const [wsId, ws] of Array.from(this.workspaces.entries())) {
+      if (wsId === 'ws_demo_sandbox' || wsId === 'ws_default_prod') continue;
+      if (ws.ownerId === userId) {
+        deletedWorkspaces.push(wsId);
+        this.workspaces.delete(wsId);
+        for (const [mId, mem] of Array.from(this.members.entries())) {
+          if (mem.workspaceId === wsId) this.members.delete(mId);
+        }
+        for (const [wId, w] of Array.from(this.biWatchlists.entries())) {
+          if (w.workspaceId === wsId) this.biWatchlists.delete(wId);
+        }
+        for (const [fId, f] of Array.from(this.biFeedEvents.entries())) {
+          if (f.workspaceId === wsId) this.biFeedEvents.delete(fId);
+        }
+      }
+    }
+
+    // Revoke all active sessions for this user
+    for (const [tok, sess] of Array.from(this.sessions.entries())) {
+      if (sess.userId === userId) {
+        this.invalidateSession(tok);
+      }
+    }
+
+    this.users.delete(userId);
+    if (email) {
+      this.userAccounts.delete(email);
+    }
+    this.saveToDiskSync();
+
+    if (neonAdapter.isAvailable()) {
+      await neonAdapter.deleteUserAccountCascade(userId, email, deletedWorkspaces).catch(() => {});
+    }
+    return { deleted: true, deletedWorkspaces };
   }
 
   createPasswordResetToken(email: string): string | null {
@@ -2426,47 +2647,48 @@ export class PersistentDatabaseStore {
     const job = this.researchJobs.get(id);
     if (!job || job.workspaceId !== workspaceId) return false;
     this.researchJobs.delete(id);
-    // Cleanup cascade
+    // Cleanup cascade (tenant-scoped tombstones)
+    const ownerWs = job.workspaceId || workspaceId;
     for (const [sId, s] of this.sources.entries()) {
       if (s.jobId === id) {
         this.sources.delete(sId);
-        this.removeEntity('sources', sId);
+        this.removeEntity('sources', sId, ownerWs);
       }
     }
     for (const [eId, e] of this.evidence.entries()) {
       if (e.researchJobId === id) {
         this.evidence.delete(eId);
-        this.removeEntity('evidence', eId);
+        this.removeEntity('evidence', eId, ownerWs);
       }
     }
     for (const [cId, c] of this.conflicts.entries()) {
       if (c.researchJobId === id) {
         this.conflicts.delete(cId);
-        this.removeEntity('conflicts', cId);
+        this.removeEntity('conflicts', cId, ownerWs);
       }
     }
     if (job.intelligenceId) {
       this.intelligence.delete(job.intelligenceId);
-      this.removeEntity('intelligence', job.intelligenceId);
+      this.removeEntity('intelligence', job.intelligenceId, ownerWs);
     }
     if (job.briefId) {
       this.campaignBriefs.delete(job.briefId);
-      this.removeEntity('campaign_briefs', job.briefId);
+      this.removeEntity('campaign_briefs', job.briefId, ownerWs);
     }
     for (const [aId, a] of this.campaignAssets.entries()) {
       if (a.researchJobId === id) {
         this.campaignAssets.delete(aId);
-        this.removeEntity('campaign_assets', aId);
+        this.removeEntity('campaign_assets', aId, ownerWs);
       }
     }
     for (const [tId, t] of this.tasks.entries()) {
       if (t.researchJobId === id) {
         this.tasks.delete(tId);
-        this.removeEntity('tasks', tId);
+        this.removeEntity('tasks', tId, ownerWs);
       }
     }
     if (neonAdapter.isAvailable()) {
-      this.trackNeonWrite(neonAdapter.deleteResearchJobCascade(id), 'deleteResearchJobCascade');
+      this.trackNeonWrite(neonAdapter.deleteResearchJobCascade(id, ownerWs), 'deleteResearchJobCascade');
     }
     this.scheduleSave();
     return true;
@@ -2597,12 +2819,14 @@ export class PersistentDatabaseStore {
     return brief;
   }
 
-  deleteCampaignBrief(id: string): boolean {
+  deleteCampaignBrief(id: string, workspaceId?: string): boolean {
+    const existing = this.campaignBriefs.get(id);
+    if (!existing || (workspaceId && existing.workspaceId !== workspaceId)) return false;
     const res = this.campaignBriefs.delete(id);
     if (res) {
       this.saveToDiskSync();
       if (neonAdapter.isAvailable()) {
-        this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id), 'deleteCampaignBrief');
+        this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id, existing.workspaceId), 'deleteCampaignBrief');
       }
     }
     return res;
@@ -2664,12 +2888,14 @@ export class PersistentDatabaseStore {
     return task;
   }
 
-  deleteTask(id: string): boolean {
+  deleteTask(id: string, workspaceId?: string): boolean {
+    const existing = this.tasks.get(id);
+    if (!existing || (workspaceId && existing.workspaceId !== workspaceId)) return false;
     const res = this.tasks.delete(id);
     if (res) {
       this.scheduleSave();
       if (neonAdapter.isAvailable()) {
-        this.trackNeonWrite(neonAdapter.deleteExecutionTask(id), 'deleteExecutionTask');
+        this.trackNeonWrite(neonAdapter.deleteExecutionTask(id, existing.workspaceId), 'deleteExecutionTask');
       }
     }
     return res;
@@ -2819,11 +3045,13 @@ export class PersistentDatabaseStore {
     return updated;
   }
 
-  deleteReviewAssignment(id: string): boolean {
+  deleteReviewAssignment(id: string, workspaceId?: string): boolean {
+    const existing = this.reviewAssignments.get(id);
+    if (!existing || (workspaceId && existing.workspaceId !== workspaceId)) return false;
     const res = this.reviewAssignments.delete(id);
     if (res) {
       this.scheduleSave();
-      this.removeEntity('review_assignments', id);
+      this.removeEntity('review_assignments', id, existing.workspaceId);
     }
     return res;
   }
@@ -2912,7 +3140,7 @@ export class PersistentDatabaseStore {
     this.members.delete(memberId);
     this.scheduleSave();
     if (neonAdapter.isAvailable()) {
-      this.trackNeonWrite(neonAdapter.deleteWorkspaceMember(memberId), 'deleteWorkspaceMember');
+      this.trackNeonWrite(neonAdapter.deleteWorkspaceMember(memberId, workspaceId), 'deleteWorkspaceMember');
     }
     return true;
   }
@@ -2982,7 +3210,7 @@ export class PersistentDatabaseStore {
     if (res) {
       this.scheduleSave();
       if (neonAdapter.isAvailable()) {
-        this.trackNeonWrite(neonAdapter.deleteSchedule(id), 'deleteSchedule');
+        this.trackNeonWrite(neonAdapter.deleteSchedule(id, workspaceId), 'deleteSchedule');
       }
     }
     return res;
@@ -3880,11 +4108,13 @@ export class PersistentDatabaseStore {
     return comp;
   }
 
-  deleteWarRoomCompetitor(id: string): boolean {
+  deleteWarRoomCompetitor(id: string, workspaceId?: string): boolean {
+    const existing = this.warRoomCompetitors.get(id);
+    if (!existing || (workspaceId && existing.workspaceId !== workspaceId)) return false;
     const res = this.warRoomCompetitors.delete(id);
     if (res) {
       this.scheduleSave();
-      this.removeEntity('war_room_competitors', id);
+      this.removeEntity('war_room_competitors', id, existing.workspaceId);
     }
     return res;
   }
@@ -5145,6 +5375,7 @@ export class PersistentDatabaseStore {
     this.users.set(target.id, target);
     if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveUser(target), 'adminUpdateUser');
+      this.persistEntity('users', target.id, null, target);
     }
     this.scheduleSave();
 
@@ -5192,6 +5423,395 @@ export class PersistentDatabaseStore {
         completedAt: j.completedAt,
         durationMs: j.durationMs,
       }));
+  }
+
+  saveCompetitorDossier(dossier: CompetitorDossier): CompetitorDossier {
+    this.competitorDossiers.set(dossier.id, dossier);
+    this.persistEntity('competitor_dossiers', dossier.id, dossier.workspaceId, dossier);
+    this.scheduleSave();
+    return dossier;
+  }
+
+  listCompetitorDossiers(workspaceId: string): CompetitorDossier[] {
+    return Array.from(this.competitorDossiers.values())
+      .filter((d) => d.workspaceId === workspaceId)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  getCompetitorDossier(id: string, workspaceId?: string): CompetitorDossier | undefined {
+    const d = this.competitorDossiers.get(id);
+    if (!d) return undefined;
+    if (workspaceId && d.workspaceId !== workspaceId) return undefined;
+    return d;
+  }
+
+  deleteCompetitorDossier(id: string, workspaceId: string): boolean {
+    const existing = this.getCompetitorDossier(id, workspaceId);
+    if (!existing) return false;
+    this.competitorDossiers.delete(id);
+    this.removeEntity('competitor_dossiers', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  saveCustomerDossier(dossier: CustomerIntelligenceDossier): CustomerIntelligenceDossier {
+    this.customerDossiers.set(dossier.id, dossier);
+    this.persistEntity('customer_intelligence', dossier.id, dossier.workspaceId, dossier);
+    this.scheduleSave();
+    return dossier;
+  }
+
+  listCustomerDossiers(workspaceId: string): CustomerIntelligenceDossier[] {
+    return Array.from(this.customerDossiers.values())
+      .filter((d) => d.workspaceId === workspaceId)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  getCustomerDossier(id: string, workspaceId?: string): CustomerIntelligenceDossier | undefined {
+    const d = this.customerDossiers.get(id);
+    if (!d) return undefined;
+    if (workspaceId && d.workspaceId !== workspaceId) return undefined;
+    return d;
+  }
+
+  deleteCustomerDossier(id: string, workspaceId: string): boolean {
+    const existing = this.getCustomerDossier(id, workspaceId);
+    if (!existing) return false;
+    this.customerDossiers.delete(id);
+    this.removeEntity('customer_intelligence', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  saveMarketSizingReport(report: MarketSizingReport): MarketSizingReport {
+    this.marketSizingReports.set(report.id, report);
+    this.persistEntity('market_sizing', report.id, report.workspaceId, report);
+    this.scheduleSave();
+    return report;
+  }
+
+  listMarketSizingReports(workspaceId: string): MarketSizingReport[] {
+    return Array.from(this.marketSizingReports.values())
+      .filter((r) => r.workspaceId === workspaceId)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  getMarketSizingReport(id: string, workspaceId?: string): MarketSizingReport | undefined {
+    const r = this.marketSizingReports.get(id);
+    if (!r) return undefined;
+    if (workspaceId && r.workspaceId !== workspaceId) return undefined;
+    return r;
+  }
+
+  deleteMarketSizingReport(id: string, workspaceId: string): boolean {
+    const existing = this.getMarketSizingReport(id, workspaceId);
+    if (!existing) return false;
+    this.marketSizingReports.delete(id);
+    this.removeEntity('market_sizing', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  saveMonitoringTarget(target: MonitoringTargetItem): MonitoringTargetItem {
+    this.monitoringTargets.set(target.id, target);
+    this.persistEntity('monitoring_targets', target.id, target.workspaceId, target);
+    this.scheduleSave();
+    return target;
+  }
+
+  listMonitoringTargets(workspaceId?: string): MonitoringTargetItem[] {
+    return Array.from(this.monitoringTargets.values())
+      .filter((t) => !workspaceId || t.workspaceId === workspaceId)
+      .sort((a, b) => new Date(a.nextRunAt).getTime() - new Date(b.nextRunAt).getTime());
+  }
+
+  getMonitoringTarget(id: string, workspaceId?: string): MonitoringTargetItem | undefined {
+    const t = this.monitoringTargets.get(id);
+    if (!t) return undefined;
+    if (workspaceId && t.workspaceId !== workspaceId) return undefined;
+    return t;
+  }
+
+  deleteMonitoringTarget(id: string, workspaceId: string): boolean {
+    const existing = this.getMonitoringTarget(id, workspaceId);
+    if (!existing) return false;
+    this.monitoringTargets.delete(id);
+    this.removeEntity('monitoring_targets', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  saveAutonomousRun(run: AutonomousRunRecord): AutonomousRunRecord {
+    this.autonomousRuns.set(run.id, run);
+    this.persistEntity('autonomous_runs', run.id, run.workspaceId, run);
+    this.scheduleSave();
+    return run;
+  }
+
+  listAutonomousRuns(workspaceId: string): AutonomousRunRecord[] {
+    return Array.from(this.autonomousRuns.values())
+      .filter((r) => r.workspaceId === workspaceId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  getAutonomousRun(id: string, workspaceId?: string): AutonomousRunRecord | undefined {
+    const r = this.autonomousRuns.get(id);
+    if (!r) return undefined;
+    if (workspaceId && r.workspaceId !== workspaceId) return undefined;
+    return r;
+  }
+
+  findAutonomousRunByIdempotency(workspaceId: string, idempotencyKey: string): AutonomousRunRecord | undefined {
+    if (!idempotencyKey) return undefined;
+    return Array.from(this.autonomousRuns.values()).find(
+      (r) => r.workspaceId === workspaceId && r.idempotencyKey === idempotencyKey && r.status !== 'FAILED'
+    );
+  }
+
+  deleteAutonomousRun(id: string, workspaceId: string): boolean {
+    const existing = this.getAutonomousRun(id, workspaceId);
+    if (!existing) return false;
+    this.autonomousRuns.delete(id);
+    this.removeEntity('autonomous_runs', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  // ----------------------------------------------------
+  // Phase 4 Compounding Intelligence Collections
+  // ----------------------------------------------------
+  saveTemporalObservation(obs: TemporalObservationRecord): { record: TemporalObservationRecord; deduplicated: boolean } {
+    if (obs.retentionPolicy === 'EPHEMERAL_NO_CACHE') {
+      return { record: obs, deduplicated: false };
+    }
+    // Only deduplicate against the ACTIVE (non-superseded) observation so recurring transitions A -> B -> A are preserved!
+    const existingDup = Array.from(this.temporalObservations.values()).find(
+      (o) =>
+        o.workspaceId === obs.workspaceId &&
+        o.canonicalEntityId === obs.canonicalEntityId &&
+        o.observationType === obs.observationType &&
+        !o.supersededById &&
+        o.contentSha256 === obs.contentSha256
+    );
+    if (existingDup) {
+      return { record: existingDup, deduplicated: true };
+    }
+
+    // Link prior non-superseded observation for the same entity & observationType
+    const prior = Array.from(this.temporalObservations.values())
+      .filter(
+        (o) =>
+          o.workspaceId === obs.workspaceId &&
+          o.canonicalEntityId === obs.canonicalEntityId &&
+          o.observationType === obs.observationType &&
+          !o.supersededById &&
+          o.id !== obs.id
+      )
+      .sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime())[0];
+
+    if (prior) {
+      prior.supersededById = obs.id;
+      this.temporalObservations.set(prior.id, prior);
+      this.persistEntity('temporal_observations', prior.id, prior.workspaceId, prior);
+    }
+
+    this.temporalObservations.set(obs.id, obs);
+    this.persistEntity('temporal_observations', obs.id, obs.workspaceId, obs);
+    this.scheduleSave();
+    return { record: obs, deduplicated: false };
+  }
+
+  listTemporalObservations(
+    workspaceId: string,
+    opts?: { canonicalEntityId?: string; observationType?: string; limit?: number; offset?: number }
+  ): TemporalObservationRecord[] {
+    const filtered = Array.from(this.temporalObservations.values())
+      .filter((o) => {
+        if (o.workspaceId !== workspaceId) return false;
+        if (opts?.canonicalEntityId && o.canonicalEntityId !== opts.canonicalEntityId) return false;
+        if (opts?.observationType && o.observationType !== opts.observationType) return false;
+        return true;
+      })
+      .sort((a, b) => new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime());
+    const offset = Math.max(0, opts?.offset || 0);
+    const limit = Math.min(500, Math.max(1, opts?.limit || 100));
+    return filtered.slice(offset, offset + limit);
+  }
+
+  deleteTemporalObservation(id: string, workspaceId: string): boolean {
+    const existing = this.temporalObservations.get(id);
+    if (!existing || existing.workspaceId !== workspaceId) return false;
+    this.temporalObservations.delete(id);
+    this.removeEntity('temporal_observations', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  upsertSourceReliability(entry: SourceReliabilityLedgerEntry): SourceReliabilityLedgerEntry {
+    this.evidenceReliabilityLedger.set(entry.id, entry);
+    this.persistEntity('evidence_source_reliability', entry.id, entry.workspaceId, entry);
+    this.scheduleSave();
+    return entry;
+  }
+
+  listSourceReliabilityLedger(workspaceId: string): SourceReliabilityLedgerEntry[] {
+    return Array.from(this.evidenceReliabilityLedger.values())
+      .filter((e) => e.workspaceId === workspaceId)
+      .sort((a, b) => b.compositeReliabilityScore - a.compositeReliabilityScore);
+  }
+
+  saveWorkspaceCorrection(corr: WorkspaceFactCorrectionRecord): WorkspaceFactCorrectionRecord {
+    const existing = Array.from(this.workspaceFactCorrections.values()).find(
+      (c) => c.workspaceId === corr.workspaceId && c.targetType === corr.targetType && c.targetKey === corr.targetKey
+    );
+    const saved: WorkspaceFactCorrectionRecord = existing
+      ? { ...existing, ...corr, id: existing.id, createdAt: existing.createdAt }
+      : corr;
+    this.workspaceFactCorrections.set(saved.id, saved);
+    this.persistEntity('workspace_fact_corrections', saved.id, saved.workspaceId, saved);
+    this.scheduleSave();
+    return saved;
+  }
+
+  listWorkspaceCorrections(
+    workspaceId: string,
+    targetType?: WorkspaceFactCorrectionRecord['targetType']
+  ): WorkspaceFactCorrectionRecord[] {
+    return Array.from(this.workspaceFactCorrections.values()).filter(
+      (c) => c.workspaceId === workspaceId && (!targetType || c.targetType === targetType)
+    );
+  }
+
+  deleteWorkspaceCorrection(id: string, workspaceId: string): boolean {
+    const existing = this.workspaceFactCorrections.get(id);
+    if (!existing || existing.workspaceId !== workspaceId) return false;
+    this.workspaceFactCorrections.delete(id);
+    this.removeEntity('workspace_fact_corrections', id, workspaceId);
+    this.scheduleSave();
+    return true;
+  }
+
+  saveWorkspaceIndustryFramework(
+    workspaceId: string,
+    industrySlug: IndustrySlug,
+    framework: IndustryIntelligenceFramework
+  ): { id: string; workspaceId: string; industrySlug: IndustrySlug; framework: IndustryIntelligenceFramework; active: boolean; updatedAt: string } {
+    const rec = {
+      id: `ind_${workspaceId}_${industrySlug}`,
+      workspaceId,
+      industrySlug,
+      framework,
+      active: true,
+      updatedAt: new Date().toISOString(),
+    };
+    // Mark others inactive for clean single active industry preset per workspace
+    for (const [k, v] of this.workspaceIndustryConfigs.entries()) {
+      if (v.workspaceId === workspaceId && v.id !== rec.id && v.active) {
+        v.active = false;
+        this.workspaceIndustryConfigs.set(k, v);
+        this.persistEntity('industry_intelligence_frameworks', v.id, v.workspaceId, v);
+      }
+    }
+    this.workspaceIndustryConfigs.set(rec.id, rec);
+    this.persistEntity('industry_intelligence_frameworks', rec.id, workspaceId, rec);
+    this.scheduleSave();
+    return rec;
+  }
+
+  getActiveWorkspaceIndustryFramework(workspaceId: string): {
+    id: string;
+    workspaceId: string;
+    industrySlug: IndustrySlug;
+    framework: IndustryIntelligenceFramework;
+    active: boolean;
+    updatedAt: string;
+  } | undefined {
+    return Array.from(this.workspaceIndustryConfigs.values()).find(
+      (r) => r.workspaceId === workspaceId && r.active
+    );
+  }
+
+  // ----------------------------------------------------
+  // Phase 5 BI Feed & Unified Watchlists
+  // ----------------------------------------------------
+  saveBiFeedEvent(ev: BiFeedEventRecord): { record: BiFeedEventRecord; deduplicated: boolean } {
+    const existingDup = Array.from(this.biFeedEvents.values()).find(
+      (e) => e.workspaceId === ev.workspaceId && e.contentSha256 === ev.contentSha256
+    );
+    if (existingDup) {
+      return { record: existingDup, deduplicated: true };
+    }
+    this.biFeedEvents.set(ev.id, ev);
+    this.persistEntity('bi_feed_events', ev.id, ev.workspaceId, ev);
+    this.scheduleSave();
+    return { record: ev, deduplicated: false };
+  }
+
+  listBiFeedEvents(
+    workspaceId: string,
+    opts?: { category?: string; unreadOnly?: boolean; limit?: number; offset?: number }
+  ): BiFeedEventRecord[] {
+    const filtered = Array.from(this.biFeedEvents.values())
+      .filter((e) => {
+        if (e.workspaceId !== workspaceId) return false;
+        if (opts?.category && opts.category !== 'ALL' && e.category !== opts.category) return false;
+        if (opts?.unreadOnly && Boolean(e.readAt)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        if (b.relevanceScore !== a.relevanceScore) return b.relevanceScore - a.relevanceScore;
+        return new Date(b.observedAt).getTime() - new Date(a.observedAt).getTime();
+      });
+    const offset = Math.max(0, opts?.offset || 0);
+    const limit = Math.min(200, Math.max(1, opts?.limit || 30));
+    return filtered.slice(offset, offset + limit);
+  }
+
+  markBiFeedEventRead(id: string, workspaceId: string): BiFeedEventRecord | null {
+    const ev = this.biFeedEvents.get(id);
+    if (!ev || ev.workspaceId !== workspaceId) return null;
+    ev.readAt = new Date().toISOString();
+    this.biFeedEvents.set(id, ev);
+    this.persistEntity('bi_feed_events', ev.id, ev.workspaceId, ev);
+    this.scheduleSave();
+    return ev;
+  }
+
+  saveBiWatchlistItem(item: BiWatchlistRecord): BiWatchlistRecord {
+    const existing = Array.from(this.biWatchlists.values()).find(
+      (w) =>
+        w.workspaceId === item.workspaceId &&
+        w.targetType === item.targetType &&
+        w.targetKey.toLowerCase() === item.targetKey.toLowerCase()
+    );
+    const saved: BiWatchlistRecord = existing
+      ? { ...existing, ...item, id: existing.id, createdAt: existing.createdAt }
+      : item;
+    this.biWatchlists.set(saved.id, saved);
+    this.persistEntity('bi_watchlists', saved.id, saved.workspaceId, saved);
+    this.scheduleSave();
+    return saved;
+  }
+
+  listBiWatchlistItems(workspaceId: string): BiWatchlistRecord[] {
+    return Array.from(this.biWatchlists.values())
+      .filter((w) => w.workspaceId === workspaceId)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  getBiWatchlistItem(id: string, workspaceId: string): BiWatchlistRecord | undefined {
+    const item = this.biWatchlists.get(id);
+    if (!item || item.workspaceId !== workspaceId) return undefined;
+    return item;
+  }
+
+  deleteBiWatchlistItem(id: string, workspaceId: string): boolean {
+    const existing = this.getBiWatchlistItem(id, workspaceId);
+    if (!existing) return false;
+    this.biWatchlists.delete(id);
+    this.removeEntity('bi_watchlists', id, workspaceId);
+    this.scheduleSave();
+    return true;
   }
 }
 

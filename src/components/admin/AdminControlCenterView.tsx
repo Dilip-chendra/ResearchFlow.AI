@@ -307,7 +307,7 @@ export const AdminControlCenterView: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-zinc-900">{evt.type}</span>
                       <span className="text-[10px] font-mono text-zinc-500">
-                        {new Date(evt.createdAt).toLocaleString()}
+                        {new Date(evt.timestamp || (evt as any).createdAt || Date.now()).toLocaleString()}
                       </span>
                     </div>
                     <p className="text-zinc-600">{evt.summary}</p>
@@ -524,7 +524,7 @@ export const AdminControlCenterView: React.FC = () => {
                 </div>
                 <div className="text-[11px] font-mono text-zinc-500 text-right shrink-0">
                   <div>{evt.actorEmailMasked || 'anonymous'}</div>
-                  <div>{new Date(evt.createdAt).toLocaleString()}</div>
+                  <div>{new Date(evt.timestamp || (evt as any).createdAt || Date.now()).toLocaleString()}</div>
                 </div>
               </div>
             ))}

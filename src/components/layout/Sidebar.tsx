@@ -47,24 +47,31 @@ export const Sidebar: React.FC = () => {
 
   const navGroups: NavGroup[] = [
     {
-      title: 'Core Workspace',
+      title: 'Understand',
       items: [
-        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { id: 'overview', label: 'Command Center', icon: LayoutDashboard },
+        { id: 'bi-hub', label: 'BI Copilot & Feed', icon: Layers, badge: 'OS' },
         { id: 'company', label: 'Company Intelligence', icon: Building2 },
         { id: 'research', label: 'Research Runs', icon: Search },
-        { id: 'evidence', label: 'Evidence Library', icon: Database },
       ],
     },
     {
-      title: 'Market Strategy',
+      title: 'Discover',
       items: [
-        { id: 'war-room', label: 'Market War Room', icon: Target },
         { id: 'intelligence', label: 'Competitor Matrix', icon: BrainCircuit },
+        { id: 'war-room', label: 'Market War Room', icon: Target },
         { id: 'advantage', label: 'Advantage Graph', icon: Network },
       ],
     },
     {
-      title: 'Execution',
+      title: 'Decide',
+      items: [
+        { id: 'evidence', label: 'Evidence Library', icon: Database },
+        { id: 'evaluation', label: 'Benchmarks & Audit', icon: TestTube2 },
+      ],
+    },
+    {
+      title: 'Execute',
       items: [
         { id: 'campaigns', label: 'Campaign Briefs', icon: Megaphone },
         { id: 'tasks', label: 'Action Tasks', icon: CheckSquare },
@@ -73,7 +80,6 @@ export const Sidebar: React.FC = () => {
     {
       title: 'System & Governance',
       items: [
-        { id: 'evaluation', label: 'Benchmarks & Audit', icon: TestTube2 },
         { id: 'settings', label: 'Settings & Billing', icon: Settings },
         ...(isPlatformAdmin
           ? [
@@ -88,6 +94,27 @@ export const Sidebar: React.FC = () => {
       ],
     },
   ];
+
+  const prefetchedViews = React.useRef<Set<string>>(new Set());
+  const prefetchViewChunk = (id: string) => {
+    if (prefetchedViews.current.has(id)) return;
+    prefetchedViews.current.add(id);
+    switch (id) {
+      case 'overview': import('../overview/OverviewDashboard').catch(() => {}); break;
+      case 'bi-hub': import('../bi/BiOperatingSystemView').catch(() => {}); break;
+      case 'company': import('../company/CompanyIntelligenceDashboard').catch(() => {}); break;
+      case 'research': import('../research/ResearchListView').catch(() => {}); break;
+      case 'evidence': import('../evidence/EvidenceExplorerView').catch(() => {}); break;
+      case 'war-room': import('../warroom/WarRoomView').catch(() => {}); break;
+      case 'intelligence': import('../intelligence/IntelligenceView').catch(() => {}); break;
+      case 'advantage': import('../advantage/IntelligenceAdvantageCenterView').catch(() => {}); break;
+      case 'campaigns': import('../campaigns/CampaignsView').catch(() => {}); break;
+      case 'tasks': import('../tasks/TasksView').catch(() => {}); break;
+      case 'evaluation': import('../evaluation/EvaluationView').catch(() => {}); break;
+      case 'settings': import('../settings/SettingsView').catch(() => {}); break;
+      case 'admin': import('../admin/AdminControlCenterView').catch(() => {}); break;
+    }
+  };
 
   const handleNavigate = (id: string) => {
     if (id !== 'research') {
@@ -115,6 +142,8 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 id={mobile ? `mobile-nav-item-${item.id}` : `nav-item-${item.id}`}
                 aria-current={isActive ? 'page' : undefined}
+                onMouseEnter={() => prefetchViewChunk(item.id)}
+                onFocus={() => prefetchViewChunk(item.id)}
                 onClick={() => handleNavigate(item.id)}
                 className={`w-full flex items-center justify-between px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer ${
                   mobile ? 'min-h-[44px] py-2.5' : 'py-2'

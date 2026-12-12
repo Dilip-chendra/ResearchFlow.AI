@@ -153,8 +153,8 @@ export class RazorpayService {
       db.getBillingOrder(input.orderId) ||
       db.getBillingOrderByRazorpayId(input.razorpayOrderId);
 
-    if (!order) {
-      throw new Error(`Order not found for Razorpay order ID ${input.razorpayOrderId}`);
+    if (!order || order.workspaceId !== input.workspaceId) {
+      throw new Error(`Order not found in workspace for Razorpay order ID ${input.razorpayOrderId}`);
     }
 
     const plan = getPlanById(order.planId);

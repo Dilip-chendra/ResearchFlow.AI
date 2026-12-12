@@ -39,6 +39,7 @@ import {
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 import { BillingSettingsTab } from './BillingSettingsTab';
 import { AIProvidersSettingsTab } from './AIProvidersSettingsTab';
+import { FreeIntegrationsTab } from './FreeIntegrationsTab';
 import { OpenRouterControlCenter } from './OpenRouterControlCenter';
 import { AIHealthStatus, ModelCapabilityProfile, AIRun, FailureCategory, AIRoutingMode, AvatarType } from '../../types';
 
@@ -56,6 +57,7 @@ export const SettingsView: React.FC = () => {
     setActiveView,
     updateUserProfile,
     removeUserAvatar,
+    logout,
     addToast
   } = useWorkspace();
 
@@ -89,12 +91,19 @@ export const SettingsView: React.FC = () => {
   const [testModeEnabled, setTestModeEnabled] = useState(false);
   const [simulatedFailure, setSimulatedFailure] = useState<FailureCategory>('RATE_LIMIT');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'profile' | 'billing' | 'byok' | 'telemetry'>(() => {
+  const [betaRating, setBetaRating] = useState<number>(5);
+  const [betaFavorite, setBetaFavorite] = useState<string>('Competitor & Pricing Diffs');
+  const [betaImprovement, setBetaImprovement] = useState<string>('');
+  const [submittingFeedback, setSubmittingFeedback] = useState<boolean>(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState<boolean>(false);
+  const [deletingAccount, setDeletingAccount] = useState<boolean>(false);
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'profile' | 'billing' | 'byok' | 'free-sources' | 'telemetry'>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
       if (tabParam === 'billing') return 'billing';
       if (tabParam === 'byok' || tabParam === 'ai-providers') return 'byok';
+      if (tabParam === 'free-sources' || tabParam === 'integrations') return 'free-sources';
       if (tabParam === 'telemetry') return 'telemetry';
     }
     return 'profile';
@@ -404,7 +413,7 @@ export const SettingsView: React.FC = () => {
           <CreditCard className="w-4 h-4" />
           <span>Billing & Subscription</span>
           <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-[#0B5D4B] text-[10px] font-bold">
-            Razorpay Live
+            Closed Beta ($0)
           </span>
         </button>
 
@@ -420,6 +429,21 @@ export const SettingsView: React.FC = () => {
           <span>AI Providers & BYOK</span>
           <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 text-[10px] font-bold">
             AES-256 Vault
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveSettingsTab('free-sources')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+            activeSettingsTab === 'free-sources'
+              ? 'border-[#0B5D4B] text-[#0B5D4B]'
+              : 'border-transparent text-zinc-500 hover:text-zinc-900'
+          }`}
+        >
+          <Database className="w-4 h-4" />
+          <span>Free Data Sources</span>
+          <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-[#0B5D4B] text-[10px] font-bold">
+            $0 Verified
           </span>
         </button>
 
@@ -442,8 +466,12 @@ export const SettingsView: React.FC = () => {
       {/* Tab: AI Providers & BYOK */}
       {activeSettingsTab === 'byok' && <AIProvidersSettingsTab />}
 
+      {/* Tab: Free Data Sources & Quotas */}
+      {activeSettingsTab === 'free-sources' && <FreeIntegrationsTab />}
+
       {/* Tab: Profile & Avatar Identity */}
       {activeSettingsTab === 'profile' && (
+      <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-xs space-y-6">
         <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -674,6 +702,132 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
         </form>
+      </div>
+
+      {/* Closed Beta Validation Feedback */}
+      <div className="bg-white rounded-2xl border border-zinc-200 p-6 shadow-xs space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-zinc-900">Closed Beta Feedback &amp; Limitations Notice</h3>
+          <p className="text-xs text-zinc-600 mt-1 leading-relaxed">
+            Running on zero-cost beta infrastructure: inactive backend instances sleep after ~15 minutes (up to ~50s wake-up delay), monitoring runs on demand, and paid checkout stays disabled ($0 Free Community tier active). Help shape priority improvements:
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="font-semibold text-zinc-700 block mb-1">Usefulness (1–5)</label>
+            <select
+              value={betaRating}
+              onChange={(e) => setBetaRating(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-white"
+            >
+              {[5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>{n} / 5</option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="font-semibold text-zinc-700 block mb-1">Most Valuable Capability</label>
+            <select
+              value={betaFavorite}
+              onChange={(e) => setBetaFavorite(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-zinc-200 bg-white"
+            >
+              <option>Competitor & Pricing Diffs</option>
+              <option>Verified Evidence & Citations</option>
+              <option>BI Copilot & Watchlists</option>
+              <option>Opportunity & Risk Radar</option>
+              <option>Decisions & Action Tasks</option>
+            </select>
+          </div>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={betaImprovement}
+            onChange={(e) => setBetaImprovement(e.target.value)}
+            maxLength={240}
+            placeholder="What single workflow should we improve next?"
+            className="flex-1 px-3 py-2 text-xs rounded-xl border border-zinc-200 bg-white"
+          />
+          <button
+            type="button"
+            disabled={submittingFeedback}
+            onClick={async () => {
+              setSubmittingFeedback(true);
+              try {
+                await api.submitBetaFeedback({
+                  rating: betaRating,
+                  valuableCapability: betaFavorite,
+                  improvementRequest: betaImprovement.trim(),
+                });
+                setBetaImprovement('');
+                addToast('Feedback recorded cleanly (zero PII stored). Thank you!', 'success');
+              } catch (err: any) {
+                addToast(err?.message || 'Unable to submit feedback.', 'error');
+              } finally {
+                setSubmittingFeedback(false);
+              }
+            }}
+            className="px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold cursor-pointer shrink-0"
+          >
+            {submittingFeedback ? 'Sending...' : 'Send Beta Feedback'}
+          </button>
+        </div>
+      </div>
+
+      {/* Self-Service Account Deletion */}
+      {!user?.isFounder && user?.role !== 'SUPER_ADMIN' && (
+        <div className="bg-white rounded-2xl border border-rose-200 p-6 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-rose-900">Delete Account &amp; Personal Workspaces</h3>
+              <p className="text-xs text-zinc-600 mt-0.5">
+                Permanently delete your account credentials, active sessions, and exclusively owned workspaces.
+              </p>
+            </div>
+            {!confirmDeleteOpen ? (
+              <button
+                type="button"
+                id="btn-open-delete-account"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-bold cursor-pointer shrink-0"
+              >
+                Delete My Account
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteOpen(false)}
+                  className="px-3 py-2 border border-zinc-200 text-zinc-700 rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  id="btn-confirm-delete-account"
+                  disabled={deletingAccount}
+                  onClick={async () => {
+                    setDeletingAccount(true);
+                    try {
+                      await api.deleteAccount();
+                      addToast('Your account and owned workspaces were deleted.', 'info');
+                      await logout();
+                    } catch (err: any) {
+                      addToast(err?.message || 'Unable to delete account.', 'error');
+                    } finally {
+                      setDeletingAccount(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  {deletingAccount ? 'Deleting...' : 'Confirm Permanent Deletion'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       </div>
       )}
 

@@ -16,6 +16,10 @@ export const EvidenceCard: React.FC<{
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [currentEvidence, setCurrentEvidence] = useState<Evidence>(evidence);
 
+  React.useEffect(() => {
+    setCurrentEvidence(evidence);
+  }, [evidence]);
+
   const handleCopyQuote = (e: React.MouseEvent) => {
     e.stopPropagation();
     navigator.clipboard.writeText(currentEvidence.supportingText || currentEvidence.claim);
@@ -147,6 +151,14 @@ export const EvidenceCard: React.FC<{
                 className="font-mono text-[10px] text-[#64748B] bg-[#F1F5F9] px-1.5 py-0.5 rounded"
               >
                 sha:{currentEvidence.contentIntegritySha256.slice(0, 8)}
+              </span>
+            )}
+            {currentEvidence.providerId && (
+              <span
+                title={currentEvidence.attributionText || currentEvidence.licenseTag || 'Verified $0 Free Provider'}
+                className="font-mono text-[10px] text-[#0B5D4B] bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded"
+              >
+                {currentEvidence.providerId}{currentEvidence.licenseTag ? ` · ${currentEvidence.licenseTag}` : ''}
               </span>
             )}
           </div>

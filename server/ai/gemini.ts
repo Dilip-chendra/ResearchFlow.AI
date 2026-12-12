@@ -22,7 +22,13 @@ import {
   LinkedInPostVariant,
   EmailMessageItem
 } from '../types';
-import { aiOrchestrator } from './orchestrator';
+import { aiGateway } from './gateway';
+import {
+  evaluateExecutionPolicy,
+  isGoogleSearchGroundingAllowed,
+  isGeminiManagedFreeTierConfirmed,
+  isZeroPaidPolicyEnforced,
+} from '../policy/zeroPaidPolicy';
 import { geminiProvider } from './providers/geminiProvider';
 import { openRouterProvider } from './providers/openrouterProvider';
 import { logger } from '../utils/logger';
@@ -43,7 +49,29 @@ export async function generateContentWithRetryAndFallback(params: {
   config?: any;
   preferredModel?: string;
   timeoutMs?: number;
+  workspaceId?: string;
 }): Promise<{ response: any; usedModel: string } | null> {
+  const usesGoogleSearch = Boolean(
+    Array.isArray(params.config?.tools) && params.config.tools.some((t: any) => Boolean(t?.googleSearch))
+  );
+  if (usesGoogleSearch && !isGoogleSearchGroundingAllowed()) {
+    evaluateExecutionPolicy({
+      providerId: 'google_search_grounding',
+      classification: 'PAID',
+      workspaceId: params.workspaceId,
+    });
+    return null;
+  }
+
+  if (isZeroPaidPolicyEnforced() && !isGeminiManagedFreeTierConfirmed()) {
+    evaluateExecutionPolicy({
+      providerId: params.preferredModel || 'gemini_direct',
+      classification: 'UNVERIFIED',
+      workspaceId: params.workspaceId,
+    });
+    return null;
+  }
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return null;
@@ -200,7 +228,7 @@ Return a valid JSON array of objects with the exact schema:
 ]`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<ExtractedEvidenceItem[]>(
+      const result = await aiGateway.execute<ExtractedEvidenceItem[]>(
         {
           taskType: 'RESEARCH_EXTRACTION',
           prompt,
@@ -311,7 +339,7 @@ Return a JSON object with this exact structure:
 }`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<IntelligenceResult>(
+      const result = await aiGateway.execute<IntelligenceResult>(
         {
           taskType: 'INTELLIGENCE_SYNTHESIS',
           prompt,
@@ -507,7 +535,7 @@ Return a complete JSON object matching this schema:
 }`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<CampaignBriefResult>(
+      const result = await aiGateway.execute<CampaignBriefResult>(
         {
           taskType: 'CAMPAIGN_STRATEGY',
           prompt,
@@ -701,7 +729,7 @@ Return JSON with exact structure:
 }`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<ChannelDraftsResult>(
+      const result = await aiGateway.execute<ChannelDraftsResult>(
         {
           taskType: 'CONTENT_GENERATION',
           prompt,
@@ -805,7 +833,7 @@ Return a JSON object matching this schema:
 }`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<QualityReviewScorecard>(
+      const result = await aiGateway.execute<QualityReviewScorecard>(
         {
           taskType: 'QUALITY_EVALUATION',
           prompt,
@@ -969,7 +997,7 @@ Apply the operator directive while preserving evidence grounding and zero AI cli
 Return the updated asset JSON structure matching the channel.`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<any>(
+      const result = await aiGateway.execute<any>(
         {
           taskType: 'CONTENT_GENERATION',
           prompt,
@@ -1076,7 +1104,7 @@ Return JSON schema:
 }`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<{
+      const result = await aiGateway.execute<{
         paragraph: string;
         keySignals: string[];
         strategicImplication: string;
@@ -1384,7 +1412,7 @@ Return STRICT JSON:
     };
 
     try {
-      const res = await aiOrchestrator.orchestrateStructured<{ tasks?: any[] }>(
+      const res = await aiGateway.execute<{ tasks?: any[] }>(
         {
           taskType: 'TASK_IDENTIFICATION',
           prompt,
@@ -1508,7 +1536,7 @@ For each actionable item, extract:
 Return a JSON array of actionable task objects.`;
 
     try {
-      const result = await aiOrchestrator.orchestrateStructured<ActionableTaskItem[]>(
+      const result = await aiGateway.execute<ActionableTaskItem[]>(
         {
           taskType: 'TASK_IDENTIFICATION',
           prompt,
@@ -1833,38 +1861,38 @@ Return a JSON array of actionable task objects.`;
       {
         id: 'li_variant_thought_leadership',
         type: 'THOUGHT_LEADERSHIP',
-        title: 'Thought Leadership: The Evidence Shift',
-        hook: `Most advice for ${aud} tells candidates to add more buzzwords. The real question: can a reviewer actually verify the evidence?`,
-        opening: `We spent the last month analyzing hiring tools, candidate applications, and screening benchmarks across the industry.`,
-        body: `Here is what the evidence revealed:\n\n1. Keyword density is no longer a moat. When every application uses the same generic AI phrases, reviewers look for tangible project proof.\n\n2. Incumbent platforms charge recurring fees for cosmetic templates, yet fail to solve the real bottleneck: verifiable competency proof.\n\n3. The candidates getting callbacks aren't the ones with the longest keyword list—they are the ones who articulate concrete deliverables.\n\nAt ${bName}, we designed our approach around ${primaryMsg.toLowerCase()}\n\nWhen your reputation and career velocity matter, choose proof over promises.`,
-        cta: `👉 Explore the full evidence teardown and benchmark insights in the comments.`,
+        title: 'Thought Leadership: Evidence-Grounded Positioning',
+        hook: `How can ${aud} separate verified capabilities from unsubstantiated vendor claims?`,
+        opening: `We compiled ${params.evidenceList.length} source-linked observations on ${bName} to isolate concrete proof points:`,
+        body: `${params.evidenceList.slice(0, 3).map((e, i) => `${i + 1}. ${e.claim}`).join('\n\n') || `1. Ground positioning strictly in source-supported observations (${primaryMsg}).`}\n\nAt ${bName}, every strategic claim maps directly to verifiable source excerpts rather than generic templates.\n\nChoose verifiable evidence over ungrounded promises.`,
+        cta: `👉 Review the full source-linked teardown and evidence summary.`,
         evidenceReferences: refs,
-        qualityScore: 9.2,
-        wordCount: 178,
+        qualityScore: 8.6,
+        wordCount: 96,
       },
       {
         id: 'li_variant_tactical',
         type: 'TACTICAL',
-        title: 'Tactical: 3-Step Evidence Framework',
-        hook: `If you are preparing applications for ${aud}, avoid these 3 common traps that get profiles filtered out:`,
-        opening: `Before submitting your next application, run through this quick calibration:`,
-        body: `• TRAP #1: Listing technologies without outcomes.\nInstead of: 'Proficient in Python and SQL'\nBetter: 'Engineered automated ETL pipeline processing 50k records daily with zero data loss.'\n\n• TRAP #2: Paying ongoing subscription fees for static templates.\nLegacy tools charge monthly retainers just to host a PDF. Focus your investment on precision positioning.\n\n• TRAP #3: Guessing what reviewers look for.\nMap your genuine experience directly to validated role benchmarks.\n\n${bName} automates this alignment, giving you an evidence-backed profile in under 5 minutes.`,
-        cta: `📌 Save this framework for your next application sprint.`,
+        title: 'Tactical: Evidence Verification Checklist',
+        hook: `Before selecting a solution, ${aud} can audit vendors against three concrete proof checks:`,
+        opening: `Based strictly on retrieved public sources:`,
+        body: `• CHECK #1: Verify primary documentation & filings (${params.evidenceList[0]?.sourceTitle || 'primary vendor source'}).\n\n• CHECK #2: Compare transparent terms vs. opaque enterprise commitments.\n\n• CHECK #3: Validate independent ecosystem signals rather than self-reported claims.\n\n${bName} organizes these verified proof points into structured campaign briefs.`,
+        cta: `📌 Save this checklist for your upcoming evaluation.`,
         evidenceReferences: refs,
-        qualityScore: 9.0,
-        wordCount: 185,
+        qualityScore: 8.5,
+        wordCount: 84,
       },
       {
         id: 'li_variant_product_led',
         type: 'PRODUCT_LED',
-        title: 'Product-Led: Evidence vs. Legacy Tool Comparison',
-        hook: `Why are legacy platforms still charging monthly subscriptions for generic templates in 2026?`,
-        opening: `A side-by-side benchmark of current market options reveals a stark difference in customer value.`,
-        body: `We compared standard tools against modern evidence-backed workflows for ${aud}:\n\n❌ Legacy Incumbents:\n• Opaque recurring billing with automatic renewals\n• Generic AI phrases that trigger reviewer fatigue\n• Cosmetic formatting changes with zero claim verification\n\n✅ ${bName} Standard:\n• Transparent pricing with zero hidden lock-ins\n• 100% verified evidence mapping directly to role requirements\n• Complete export flexibility in Markdown, JSON, and PDF\n\nStop guessing your positioning. Test your profile with verified evidence today.`,
-        cta: `🚀 Run a free positioning assessment with ${bName} (link in bio).`,
+        title: 'Product-Led: Source-Linked Positioning Brief',
+        hook: `Why verified evidence matters for ${aud} evaluating ${bName}:`,
+        opening: `Summary anchored on ${params.evidenceList.length} captured observations:`,
+        body: `Key observed signals:\n• ${params.evidenceList[0]?.claim || primaryMsg}\n• ${params.evidenceList[1]?.claim || 'Clear source provenance maintained across messaging assets'}\n\n${bName} keeps retrieved facts separated from unverified inferences so buyers evaluate real capabilities.`,
+        cta: `🚀 Explore verified positioning workflows with ${bName}.`,
         evidenceReferences: refs,
-        qualityScore: 8.9,
-        wordCount: 172,
+        qualityScore: 8.4,
+        wordCount: 72,
       },
     ];
   },
@@ -2366,37 +2394,36 @@ Return strictly valid JSON matching this schema:
     const deterministicRedTeam = () => ({
       counterAttackAngle: `Competitor attempts to frame ${businessName} as a lightweight point solution lacking complex enterprise compliance.`,
       anticipatedDefensiveMoves: [
-        'Offer aggressive 40% renewal discounts for customers quoting competitor alternatives',
-        'Accelerate parity roadmap features with beta access for enterprise logos',
-        'Emphasize vendor lock-in through proprietary data formats and migration friction',
+        'Offer renewal concessions when prospects compare total cost of ownership',
+        'Highlight existing ecosystem integrations and enterprise roadmap milestones',
+        'Emphasize switching costs and onboarding effort for incumbent deployments',
       ],
       vulnerabilityScore: 38,
       vulnerabilityLevel: 'MEDIUM' as const,
       vulnerabilityReasons: [
-        'Enterprise buyers may hesitate to migrate without SOC2 / ISO assurances',
-        'Competitor has deeper brand recognition among legacy procurement teams',
+        'INSUFFICIENT_LIVE_MODEL_VERIFICATION: Deterministic fallback cannot validate private competitor win/loss rates',
+        'Brand awareness in legacy procurement requires corroborating customer proof',
       ],
       preemptiveCountermeasures: [
-        'Lead with instant sandbox migration and side-by-side verification tests',
-        'Highlight transparent, predictable pricing with no seat penalties',
-        'Provide automated 1-click schema migration tools',
+        'Lead with transparent pricing comparisons anchored to captured public sources',
+        'Document verified onboarding timelines and migration steps cleanly',
       ],
       salesObjectionTalkTracks: [
         {
-          objection: 'The competitor claims your pricing is teaser rates that will jump after year 1.',
-          verifiedRebuttal: 'We provide permanent rate-locks in our standard service agreement, whereas the competitor has historically raised base seats by 25%.',
-          evidenceProofPoint: evidence.find((e) => e.category === 'Pricing')?.claim || 'Guaranteed price lock transparency',
+          objection: 'How does your pricing structure compare against incumbent enterprise tiers?',
+          verifiedRebuttal: `Position strictly around ${businessName}'s documented plan structure and captured source excerpts without speculative competitor inflation figures.`,
+          evidenceProofPoint: evidence.find((e) => e.category === 'Pricing')?.claim || 'INSUFFICIENT_EVIDENCE: Capture competitor pricing page first.',
         },
         {
-          objection: 'Our team is already trained on the incumbent UI.',
-          verifiedRebuttal: 'Our intuitive interface reduces onboarding to under 30 minutes, cutting administrative overhead immediately.',
-          evidenceProofPoint: evidence.find((e) => e.category === 'Features')?.claim || 'Modern intuitive workflow',
+          objection: 'Our team is already accustomed to the incumbent interface.',
+          verifiedRebuttal: 'Provide a scoped evaluation pilot anchored to concrete team deliverables and verifiable source data.',
+          evidenceProofPoint: evidence.find((e) => e.category === 'Features')?.claim || 'INSUFFICIENT_EVIDENCE: Capture product docs first.',
         },
       ],
     });
 
     try {
-      const orchestrated = await aiOrchestrator.orchestrateStructured<any>(
+      const orchestrated = await aiGateway.execute<any>(
         {
           taskType: 'CONFLICT_ANALYSIS',
           prompt,
@@ -2493,7 +2520,7 @@ Generate JSON with:
     });
 
     try {
-      const orchestrated = await aiOrchestrator.orchestrateStructured<any>(
+      const orchestrated = await aiGateway.execute<any>(
         {
           taskType: 'INTELLIGENCE_SYNTHESIS',
           prompt,
@@ -2580,10 +2607,10 @@ Generate JSON with:
         recommendedProductAngle: 'Emphasize "Enterprise Power with Startup Speed"',
       },
       {
-        title: 'Self-Serve Transparent Pricing Vacuum',
+        title: 'Self-Serve Transparent Pricing Opportunity',
         coordinates: { x: 40, y: 92 },
-        opportunityDescription: 'Over 80% of incumbent vendors hide pricing behind mandatory sales calls, alienating high-intent buyers looking for rapid trials.',
-        recommendedProductAngle: 'Lead with transparent pricing calculators and free sandbox trials',
+        opportunityDescription: 'Deterministic observation: several enterprise vendors gate tier details behind sales contact forms; verify pricing URLs directly per competitor before publishing quantitative percentages.',
+        recommendedProductAngle: 'Lead with transparent published pricing tables and verified documentation',
       },
     ];
 

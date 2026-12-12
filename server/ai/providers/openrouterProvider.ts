@@ -5,6 +5,7 @@ import { extractAndParseJson } from '../../utils/jsonParser';
 import { decryptSecret, redactSecrets } from '../security/cryptoVault';
 import { db } from '../../db/store';
 import { logger } from '../../utils/logger';
+import { isZeroPaidPolicyEnforced } from '../../policy/zeroPaidPolicy';
 
 export const OPENROUTER_BASE_URL = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
 export const OPENROUTER_DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
@@ -145,6 +146,9 @@ export class OpenRouterProvider implements AIProvider {
     const isFree = profile ? profile.free : (modelId.endsWith(':free') || modelId === 'openrouter/free');
     if (isFree) return null;
 
+    if (isZeroPaidPolicyEnforced() && !isByok) {
+      return `Zero-Paid policy blocked paid OpenRouter model "${modelId}". Configure a free model or workspace BYOK key.`;
+    }
     const globalCfg = freeModelRegistry.getControlConfig('GLOBAL');
     if (!globalCfg.allowPaidInference && !isByok) {
       return `Paid OpenRouter model "${modelId}" blocked: platform paid inference is disabled and no workspace BYOK key is active.`;
@@ -448,6 +452,18 @@ export class OpenRouterProvider implements AIProvider {
       };
     }
 
+    const paidErr = this.enforcePaidGuard(modelId, isByok, false);
+    if (paidErr) {
+      return {
+        success: false,
+        model: modelId,
+        latencyMs: 0,
+        results: [],
+        failureCategory: 'PROVIDER_UNAVAILABLE',
+        errorMessage: paidErr,
+      };
+    }
+
     const startTime = Date.now();
     await this.acquireConcurrencySlot();
     const controller = new AbortController();
@@ -567,6 +583,17 @@ export class OpenRouterProvider implements AIProvider {
         latencyMs: 0,
         failureCategory: 'PROVIDER_UNAVAILABLE',
         errorMessage: 'OPENROUTER_API_KEY is not configured.',
+      };
+    }
+
+    const paidErr = this.enforcePaidGuard(modelId, isByok, false);
+    if (paidErr) {
+      return {
+        success: false,
+        model: modelId,
+        latencyMs: 0,
+        failureCategory: 'PROVIDER_UNAVAILABLE',
+        errorMessage: paidErr,
       };
     }
 

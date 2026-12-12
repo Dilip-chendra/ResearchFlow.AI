@@ -1,4 +1,31 @@
 import {
+  CompetitorComparisonMatrixRow,
+  CompetitorDossier,
+  CustomerIntelligenceDossier,
+  MarketSizingReport,
+  MonitoringTargetItem,
+  MonitorSweepSummary,
+  AutonomousPlan,
+  AutonomousResearchMode,
+  AutonomousRunRecord,
+  WorkspaceMemorySummary,
+  CompetitorEvolutionSummary,
+  IndustryIntelligenceFramework,
+  MarketEvolutionAnalysis,
+  OpportunityScoringWeights,
+  PainCategoryTrendItem,
+  PredictiveEarlyWarningSignal,
+  SourceReliabilityLedgerEntry,
+  TemporalObservationRecord,
+  WeightedOpportunityScoreBreakdown,
+  WorkspaceGovernanceSummary,
+  WorkspacePersonalizationProfile,
+  BiFeedEventRecord,
+  BiNlQueryResponse,
+  BiWatchlistRecord,
+  BiWatchlistTargetType,
+  ExecutiveReportDocument,
+  ExecutiveReportKind,
   Workspace,
   ResearchJob,
   ResearchSource,
@@ -132,48 +159,79 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   };
 }
 
+const inFlightGets = new Map<string, Promise<any>>();
+
+const API_BASE_URL = String((import.meta as any)?.env?.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
 async function request<T>(endpoint: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   const timeoutMs = options.timeoutMs || 60000;
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = buildAuthHeaders((options.headers as Record<string, string>) || {});
+  const resolvedUrl = endpoint.startsWith('http://') || endpoint.startsWith('https://')
+    ? endpoint
+    : `${API_BASE_URL}${endpoint}`;
+
+  const dedupeKey =
+    method === 'GET' && !options.signal
+      ? `${currentWorkspaceId || 'none'}:${(currentAuthToken || '').slice(-8)}:${endpoint}`
+      : null;
+  if (dedupeKey && inFlightGets.has(dedupeKey)) {
+    return inFlightGets.get(dedupeKey) as Promise<T>;
+  }
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  const headers = buildAuthHeaders((options.headers as Record<string, string>) || {});
+  const execPromise = (async (): Promise<T> => {
+    try {
+      const response = await fetch(resolvedUrl, {
+        ...options,
+        headers,
+        signal: options.signal || controller.signal,
+      });
 
-  try {
-    const response = await fetch(endpoint, {
-      ...options,
-      headers,
-      signal: options.signal || controller.signal,
-    });
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({ error: response.statusText }));
+        const msg = errorBody.message || errorBody.error || `HTTP error ${response.status}`;
+        const err: any = new Error(msg);
+        err.status = response.status;
+        err.code = errorBody.code;
+        err.details = errorBody.details;
+        throw err;
+      }
 
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => ({ error: response.statusText }));
-      const msg = errorBody.message || errorBody.error || `HTTP error ${response.status}`;
-      const err: any = new Error(msg);
-      err.status = response.status;
-      err.code = errorBody.code;
-      err.details = errorBody.details;
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s. Please check your network connection.`);
+      }
       throw err;
+    } finally {
+      clearTimeout(timeoutId);
+      if (dedupeKey) {
+        inFlightGets.delete(dedupeKey);
+      }
     }
+  })();
 
-    return await response.json();
-  } catch (err: any) {
-    if (err.name === 'AbortError') {
-      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s. Please check your network connection.`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
+  if (dedupeKey) {
+    inFlightGets.set(dedupeKey, execPromise);
   }
+  return execPromise;
 }
 
 export const api = {
   // Auth & Session
+  getBetaStatus: () =>
+    request<{ success: boolean; inviteOnly: boolean; maxUsersCap: number | null; paymentCheckoutLive: boolean; supportEmail: string }>('/api/auth/beta-status'),
   getMe: () => request<{ user: any; workspaces: Workspace[]; activeWorkspaceId: string }>('/api/auth/me'),
   signup: (data: {
     email: string;
     password?: string;
     name: string;
+    inviteCode?: string;
     avatarUrl?: string;
     workspaceName?: string;
     businessName?: string;
@@ -394,8 +452,12 @@ export const api = {
   // Activity / Audit
   getActivity: (limit = 50) => request<AuditEvent[]>(`/api/activity?limit=${limit}`),
 
-  // Research Insights Summary (Gemini API)
-  getExecutiveSummary: () => request<ExecutiveSummaryResult>('/api/research/insights/summary'),
+  // Lightweight Overview Summary Bootstrap
+  getOverviewSummary: () => request<any>('/api/overview/summary'),
+
+  // Research Insights Summary (Fast deterministic/cached by default; AI synthesis on explicit regenerate)
+  getExecutiveSummary: (mode: 'fast' | 'ai' = 'fast') =>
+    request<ExecutiveSummaryResult>(`/api/research/insights/summary?mode=${mode}`),
   regenerateExecutiveSummary: () =>
     request<ExecutiveSummaryResult>('/api/research/insights/summary/regenerate', { method: 'POST' }),
 
@@ -428,7 +490,12 @@ export const api = {
   getShareLinks: (jobId: string) => request<ResearchShareLink[]>(`/api/research/jobs/${jobId}/share-links`),
   revokeShareLink: (id: string) =>
     request<{ success: boolean }>(`/api/research/share-links/${id}`, { method: 'DELETE' }),
-  getSharedResearch: (token: string) =>
+  unlockShareLink: (token: string, password: string) =>
+    request<{ unlocked: boolean; unlockToken: string; expiresInSeconds: number }>(`/api/share/research/${token}/unlock`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+  getSharedResearch: (token: string, unlockToken?: string) =>
     request<{
       shareLink: ResearchShareLink;
       job: ResearchJob;
@@ -438,7 +505,7 @@ export const api = {
       sources?: ResearchSource[];
       conflicts?: ConflictItem[];
       reviews?: ResearchReviewAssignment[];
-    }>(`/api/share/research/${token}`),
+    }>(`/api/share/research/${token}`, unlockToken ? { headers: { 'x-share-unlock-token': unlockToken } } : undefined),
 
   // Research Review Assignments
   assignReview: (
@@ -797,29 +864,29 @@ export const api = {
 
   // Authenticated Campaign Export
   exportCampaign: async (campaignId: string, format: 'markdown' | 'json') => {
-    const token = currentAuthToken || getStorageItem('rf_auth_token');
-    const demoMode = currentDemoMode || getStorageItem('rf_demo_mode') === 'true';
-    const wsId = currentWorkspaceId || getStorageItem('rf_workspace_id') || 'ws_demo_sandbox';
-    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/export?format=${format}`, {
-      headers: {
-        'x-workspace-id': wsId,
-        ...(demoMode ? { 'x-demo-mode': 'true' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => ({ error: response.statusText }));
-      throw new Error(errorBody.message || errorBody.error || `Export failed (${response.status})`);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/export?format=${format}`, {
+        headers: buildAuthHeaders(),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({ error: response.statusText }));
+        throw new Error(errorBody.message || errorBody.error || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `campaign-${campaignId}.${format === 'json' ? 'json' : 'md'}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } finally {
+      clearTimeout(timeoutId);
     }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `campaign-${campaignId}.${format === 'json' ? 'json' : 'md'}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   // ----------------------------------------------------
@@ -1150,5 +1217,406 @@ export const api = {
 
   getAdminSecurityEvents: () =>
     request<{ success: boolean; events: any[] }>('/api/admin/security-events'),
+
+  getFreeIntegrations: () =>
+    request<{ success: boolean; policy: any; providers: any[] }>('/api/integrations/providers'),
+
+  testFreeIntegration: (providerId: string, params?: Record<string, any>) =>
+    request<{ success: boolean; result: any; status: any }>(
+      `/api/integrations/providers/${encodeURIComponent(providerId)}/test`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ params }),
+      }
+    ),
+
+  toggleFreeIntegration: (providerId: string, enabled: boolean) =>
+    request<{ success: boolean; status: any; error?: string }>(
+      `/api/integrations/providers/${encodeURIComponent(providerId)}/toggle`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+      }
+    ),
+
+  queryFreeIntelligence: (payload: Record<string, any>) =>
+    request<{ success: boolean; observations?: any[]; unavailableGaps?: any[]; [k: string]: any }>(
+      '/api/integrations/query',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // Phase 2A Competitor Intelligence & Pricing Comparison
+  getCompetitors: () =>
+    request<{ success: boolean; dossiers: CompetitorDossier[]; matrix: CompetitorComparisonMatrixRow[] }>(
+      '/api/competitors'
+    ),
+
+  analyzeCompetitor: (payload: { competitorName: string; domainOrUrl: string; includeWayback?: boolean }) =>
+    request<{ success: boolean; dossier: CompetitorDossier; matrix: CompetitorComparisonMatrixRow[] }>(
+      '/api/competitors/analyze',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  createTaskFromCompetitorOpportunity: (competitorId: string, opportunityIndex: number) =>
+    request<{ success: boolean; task: ExecutionTask }>(
+      `/api/competitors/${encodeURIComponent(competitorId)}/create-task`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ opportunityIndex }),
+      }
+    ),
+
+  deleteCompetitor: (competitorId: string) =>
+    request<{ success: boolean }>(`/api/competitors/${encodeURIComponent(competitorId)}`, {
+      method: 'DELETE',
+    }),
+
+  // Phase 2B Customer Intelligence & Pain-Point Clustering
+  getVoiceOfCustomerDossiers: () =>
+    request<{ success: boolean; dossiers: CustomerIntelligenceDossier[] }>('/api/customer-intelligence'),
+
+  analyzeVoiceOfCustomer: (payload: { topic: string }) =>
+    request<{ success: boolean; dossier: CustomerIntelligenceDossier }>('/api/customer-intelligence/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createTaskFromVocCluster: (dossierId: string, clusterIndex: number) =>
+    request<{ success: boolean; task: ExecutionTask }>(
+      `/api/customer-intelligence/${encodeURIComponent(dossierId)}/create-task`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ clusterIndex }),
+      }
+    ),
+
+  deleteVoiceOfCustomerDossier: (dossierId: string) =>
+    request<{ success: boolean }>(`/api/customer-intelligence/${encodeURIComponent(dossierId)}`, {
+      method: 'DELETE',
+    }),
+
+  // Phase 2C Deterministic Market Sizing & Macro Intelligence
+  getMarketSizingReports: () =>
+    request<{ success: boolean; reports: MarketSizingReport[] }>('/api/market-sizing'),
+
+  calculateMarketSizing: (payload: {
+    marketName: string;
+    regionCodes: string[];
+    currency: string;
+    totalAccounts: number;
+    annualAcvNative: number;
+    addressablePct: number;
+    targetSharePct: number;
+    baselineAnnualRevenueUsd?: number;
+    targetEndRevenueUsd?: number;
+    horizonYears?: number;
+    annualGrowthOverridePct?: number;
+    includeLiveMacro?: boolean;
+  }) =>
+    request<{ success: boolean; report: MarketSizingReport }>('/api/market-sizing/calculate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createTaskFromMarketSizing: (reportId: string) =>
+    request<{ success: boolean; task: ExecutionTask }>(
+      `/api/market-sizing/${encodeURIComponent(reportId)}/create-task`,
+      { method: 'POST' }
+    ),
+
+  deleteMarketSizingReport: (reportId: string) =>
+    request<{ success: boolean }>(`/api/market-sizing/${encodeURIComponent(reportId)}`, {
+      method: 'DELETE',
+    }),
+
+  // Phase 2D: Bounded Monitoring Targets & On-Demand Sweeps
+  getMonitoringTargets: () =>
+    request<{ success: boolean; targets: MonitoringTargetItem[] }>('/api/monitoring/targets'),
+
+  registerMonitoringTarget: (payload: {
+    targetType: MonitoringTargetItem['targetType'];
+    targetUrl: string;
+    label?: string;
+    cadenceMinutes?: number;
+  }) =>
+    request<{ success: boolean; target: MonitoringTargetItem }>('/api/monitoring/targets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  runMonitoringSweep: (forceDue = true) =>
+    request<{ success: boolean } & MonitorSweepSummary>('/api/monitoring/sweep', {
+      method: 'POST',
+      body: JSON.stringify({ forceDue }),
+    }),
+
+  deleteMonitoringTarget: (id: string) =>
+    request<{ success: boolean }>(`/api/monitoring/targets/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // Phase 3: Autonomous Business Intelligence Agents & Orchestration
+  getAutonomousMemory: (q = '') =>
+    request<{ success: boolean; memory: WorkspaceMemorySummary; decisionLessons: string[] }>(
+      `/api/autonomous/memory?q=${encodeURIComponent(q)}`
+    ),
+
+  previewAutonomousPlan: (payload: {
+    objective: string;
+    mode: AutonomousResearchMode;
+    competitorUrls?: string[];
+    industry?: string;
+    targetAudience?: string;
+  }) =>
+    request<{ success: boolean; plan: AutonomousPlan }>('/api/autonomous/plan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAutonomousRuns: () =>
+    request<{ success: boolean; runs: AutonomousRunRecord[] }>('/api/autonomous/runs'),
+
+  startAutonomousRun: (payload: {
+    objective: string;
+    mode: AutonomousResearchMode;
+    competitorUrls?: string[];
+    industry?: string;
+    targetAudience?: string;
+    idempotencyKey?: string;
+    executeSynchronously?: boolean;
+  }) =>
+    request<{ success: boolean; run: AutonomousRunRecord }>('/api/autonomous/runs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAutonomousRun: (runId: string) =>
+    request<{ success: boolean; run: AutonomousRunRecord }>(`/api/autonomous/runs/${encodeURIComponent(runId)}`),
+
+  cancelAutonomousRun: (runId: string) =>
+    request<{ success: boolean; run: AutonomousRunRecord }>(
+      `/api/autonomous/runs/${encodeURIComponent(runId)}/cancel`,
+      { method: 'POST' }
+    ),
+
+  resumeAutonomousRun: (runId: string) =>
+    request<{ success: boolean; run: AutonomousRunRecord }>(
+      `/api/autonomous/runs/${encodeURIComponent(runId)}/resume`,
+      { method: 'POST' }
+    ),
+
+  createTaskFromAutonomousRun: (runId: string, alternativeIndex: number) =>
+    request<{ success: boolean; task: ExecutionTask }>(
+      `/api/autonomous/runs/${encodeURIComponent(runId)}/create-task`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ alternativeIndex }),
+      }
+    ),
+
+  deleteAutonomousRun: (runId: string) =>
+    request<{ success: boolean }>(`/api/autonomous/runs/${encodeURIComponent(runId)}`, {
+      method: 'DELETE',
+    }),
+
+  // Phase 4: Compounding Intelligence, Temporal Analytics, Industry Frameworks & Governance
+  getPhase4CompoundingBundle: () =>
+    request<{
+      success: boolean;
+      bundle: {
+        workspaceId: string;
+        measuredAt: string;
+        personalization: WorkspacePersonalizationProfile;
+        activeFramework?: IndustryIntelligenceFramework;
+        frameworks: IndustryIntelligenceFramework[];
+        competitorEvolution: CompetitorEvolutionSummary[];
+        customerPainEvolution: PainCategoryTrendItem[];
+        marketEvolution: MarketEvolutionAnalysis;
+        predictiveSignals: PredictiveEarlyWarningSignal[];
+        weightedOpportunities: WeightedOpportunityScoreBreakdown[];
+        outcomeAnalytics: {
+          totalDecisions: number;
+          evaluatedDecisions: number;
+          successRatePct: number | null;
+          byDecisionType: Array<{
+            decisionType: string;
+            total: number;
+            evaluated: number;
+            successes: number;
+            failures: number;
+            avgConfidenceCalibration: number;
+          }>;
+          causalityDisclaimer: string;
+          sampleSizeAdequateForInference: boolean;
+        };
+        reliabilityLedger: SourceReliabilityLedgerEntry[];
+        claimBenchmark: {
+          evaluatedCases: number;
+          passedCases: number;
+          exactMatchRate: number;
+          scopeDisclaimer: string;
+        };
+        recentTemporalObservations: TemporalObservationRecord[];
+        governance: WorkspaceGovernanceSummary;
+      };
+    }>('/api/phase4/compounding'),
+
+  savePhase4Personalization: (payload: Partial<WorkspacePersonalizationProfile>) =>
+    request<{ success: boolean; profile: WorkspacePersonalizationProfile }>('/api/phase4/personalization', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  scorePhase4Opportunities: (weights?: Partial<OpportunityScoringWeights>) =>
+    request<{ success: boolean; scores: WeightedOpportunityScoreBreakdown[] }>('/api/phase4/opportunities/score', {
+      method: 'POST',
+      body: JSON.stringify({ weights }),
+    }),
+
+  exportPhase4Intelligence: () =>
+    request<{ success: boolean; exportBundle: Record<string, any> }>('/api/phase4/governance/export'),
+
+  deleteTemporalObservation: (id: string) =>
+    request<{ success: boolean }>(`/api/phase4/temporal-observations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // Phase 5: Unified Business Intelligence Operating System
+  getBiFeed: (params?: { category?: string; unreadOnly?: boolean; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.category) qs.set('category', params.category);
+    if (params?.unreadOnly) qs.set('unreadOnly', 'true');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.offset) qs.set('offset', String(params.offset));
+    return request<{ success: boolean; events: BiFeedEventRecord[]; totalUnread: number }>(`/api/bi/feed?${qs.toString()}`);
+  },
+
+  markBiFeedRead: (id: string) =>
+    request<{ success: boolean; event: BiFeedEventRecord }>(`/api/bi/feed/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+    }),
+
+  getBiWatchlists: () =>
+    request<{ success: boolean; items: BiWatchlistRecord[] }>('/api/bi/watchlists'),
+
+  addBiWatchlistItem: (payload: {
+    targetType: BiWatchlistTargetType;
+    label: string;
+    targetUrl?: string;
+    cadenceMinutes?: number;
+    alertEnabled?: boolean;
+  }) =>
+    request<{ success: boolean; item: BiWatchlistRecord }>('/api/bi/watchlists', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  refreshBiWatchlistItem: (id: string) =>
+    request<{ success: boolean; item: BiWatchlistRecord; note: string }>(
+      `/api/bi/watchlists/${encodeURIComponent(id)}/refresh`,
+      { method: 'POST' }
+    ),
+
+  deleteBiWatchlistItem: (id: string) =>
+    request<{ success: boolean }>(`/api/bi/watchlists/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  askBiQuery: (query: string) =>
+    request<{ success: boolean; answer: BiNlQueryResponse }>('/api/bi/query', {
+      method: 'POST',
+      body: JSON.stringify({ query }),
+    }),
+
+  getBiRadar: () =>
+    request<{
+      success: boolean;
+      radar: {
+        workspaceId: string;
+        generatedAt: string;
+        opportunities: Array<
+          WeightedOpportunityScoreBreakdown & {
+            category: string;
+            epistemicLabel: string;
+            observedFacts: string[];
+            missingInformation: string[];
+            cheapestValidationExperiment?: string;
+            falsificationCriteria?: string;
+          }
+        >;
+        risks: Array<{
+          id: string;
+          kind: string;
+          epistemicLabel: string;
+          title: string;
+          detail: string;
+          uncertaintyNote: string;
+          falsificationCriteria: string;
+          severity: string;
+        }>;
+        openKnowledgeGaps: any[];
+      };
+    }>('/api/bi/radar'),
+
+  createBiDecision: (payload: {
+    title: string;
+    decisionType?: string;
+    rationale: string;
+    targetOutcome: string;
+    alternativesRejected?: string[];
+    evidenceIds?: string[];
+    createTask?: boolean;
+    ownerName?: string;
+    reviewDate?: string;
+  }) =>
+    request<{ success: boolean; decision: StrategicDecision; linkedTaskId?: string }>('/api/bi/decisions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getBiExecutiveReport: (kind: ExecutiveReportKind) =>
+    request<{ success: boolean; report: ExecutiveReportDocument }>(`/api/bi/reports/${encodeURIComponent(kind)}`),
+
+  getBiCapabilities: () =>
+    request<{
+      success: boolean;
+      inventory: {
+        measuredAt: string;
+        registeredProvidersTotal: number;
+        operationalNoAuthProvidersCount: number;
+        keyGatedAwaitingCredentialsCount: number;
+        restrictedOrDisabledProvidersCount: number;
+        autonomousAgentsCount: number;
+        industryFrameworksCount: number;
+        sqlForwardMigrationsCount: number;
+        externalPaidSpendUsd: number;
+        activePlan: { id: string; name: string; tier: string; quotas: any };
+        hostingStatus: Record<string, any>;
+      };
+    }>('/api/bi/capabilities'),
+
+  deleteAccount: () =>
+    request<{ success: boolean; message: string; deletedWorkspacesCount: number }>('/api/auth/account', {
+      method: 'DELETE',
+    }),
+
+  submitBetaFeedback: (payload: {
+    rating: number;
+    valuableCapability: string;
+    improvementRequest?: string;
+    optionalComment?: string;
+  }) =>
+    request<{ success: boolean; feedback: any }>('/api/analytics/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAdminProductAnalytics: () => request<{ success: boolean; analytics: any }>('/api/admin/product-analytics'),
 };
 

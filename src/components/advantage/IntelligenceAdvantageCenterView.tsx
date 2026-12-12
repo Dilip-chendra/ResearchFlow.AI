@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import {
   Network,
   Clock,
@@ -16,6 +16,7 @@ import {
   Layers,
   Sparkles,
   ExternalLink,
+  Sliders,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useWorkspace } from '../../context/WorkspaceContext';
@@ -32,7 +33,11 @@ import {
 } from '../../types';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
-type AdvantageTab = 'graph' | 'timeline' | 'evidence' | 'opportunities' | 'learning' | 'demo';
+type AdvantageTab = 'graph' | 'timeline' | 'evidence' | 'opportunities' | 'learning' | 'compounding' | 'demo';
+
+const LazyPhase4CompoundingTab = React.lazy(() =>
+  import('./Phase4CompoundingTab').then((m) => ({ default: m.Phase4CompoundingTab }))
+);
 
 const ENTITY_COLORS: Record<string, string> = {
   COMPANY: 'bg-[#111210] text-white border-zinc-800',
@@ -291,6 +296,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
           { id: 'evidence', label: 'Evidence & Gaps (EIE)', icon: ShieldCheck },
           { id: 'opportunities', label: 'Opportunities & Signals (ODE/SIE)', icon: Lightbulb },
           { id: 'learning', label: 'Decision Loop & Benchmark (DIL)', icon: GitBranch },
+          { id: 'compounding', label: 'Compounding & Personalization', icon: Sliders },
           { id: 'demo', label: '11-Step Investor Walkthrough', icon: Sparkles },
         ].map(t => {
           const Icon = t.icon;
@@ -820,7 +826,20 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 6: 11-Step Interactive Investor Demo Runner */}
+      {/* TAB 6: Phase 4 Compounding & Personalization (Lazy-Loaded) */}
+      {activeTab === 'compounding' && (
+        <Suspense
+          fallback={
+            <div className="bg-white rounded-xl border border-zinc-200 p-8 text-center text-xs text-zinc-500">
+              <RefreshCw className="w-4 h-4 animate-spin inline mr-2" /> Loading Compounding Intelligence...
+            </div>
+          }
+        >
+          <LazyPhase4CompoundingTab />
+        </Suspense>
+      )}
+
+      {/* TAB 7: 11-Step Interactive Investor Demo Runner */}
       {activeTab === 'demo' && (
         <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 pb-4">

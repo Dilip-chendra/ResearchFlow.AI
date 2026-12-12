@@ -60,7 +60,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
   onBack,
   onRefreshList,
 }) => {
-  const { addToast, setActiveView, setSelectedJobId } = useWorkspace();
+  const { addToast, setActiveView, setSelectedJobId, activeWorkspace } = useWorkspace();
   const [loading, setLoading] = useState(true);
   const [campaign, setCampaign] = useState<CampaignBrief | null>(null);
   const [job, setJob] = useState<ResearchJob | null>(null);
@@ -105,7 +105,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
 
   useEffect(() => {
     loadCampaignData();
-  }, [campaignId]);
+  }, [campaignId, activeWorkspace?.id]);
 
   const handleCopy = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -165,9 +165,23 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
       const updatedContent = { ...editingAsset.content };
 
       if (editingAsset.channel === 'LINKEDIN') {
-        (updatedContent as any).body = editText;
+        const contentAny = updatedContent as any;
+        if (Array.isArray(contentAny.variants) && contentAny.variants[selectedLiVariant]) {
+          contentAny.variants = contentAny.variants.map((v: any, idx: number) =>
+            idx === selectedLiVariant ? { ...v, body: editText } : v
+          );
+        } else {
+          contentAny.body = editText;
+        }
       } else if (editingAsset.channel === 'EMAIL') {
-        (updatedContent as any).body = editText;
+        const contentAny = updatedContent as any;
+        if (Array.isArray(contentAny.emails) && contentAny.emails[selectedEmailIndex]) {
+          contentAny.emails = contentAny.emails.map((em: any, idx: number) =>
+            idx === selectedEmailIndex ? { ...em, body: editText } : em
+          );
+        } else {
+          contentAny.body = editText;
+        }
       }
 
       const res = await api.updateCampaignAsset(campaign.id, editingAsset.id, {
@@ -1294,7 +1308,7 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
                 pri: 'HIGH',
               },
               {
-                title: `Publish SEO Comparison Article ("${campaign.primaryMessage.slice(0, 40)}...")`,
+                title: `Publish SEO Comparison Article ("${(campaign.primaryMessage || campaign.title || 'Core positioning').slice(0, 40)}...")`,
                 desc: 'Draft long-tail comparison pillar targeting high-intent decision queries.',
                 cat: 'LANDING_PAGE',
                 pri: 'MEDIUM',

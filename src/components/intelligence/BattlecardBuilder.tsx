@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { CompetitorBattlecard, ResearchJob } from '../../types';
 import { api } from '../../lib/api';
 import { Swords, ShieldAlert, Sparkles, HelpCircle, AlertOctagon, Copy, Check, Download, RefreshCw, Layers } from 'lucide-react';
-import jsPDF from 'jspdf';
 
 interface Props {
   job: ResearchJob;
@@ -44,8 +43,9 @@ export const BattlecardBuilder: React.FC<Props> = ({ job, onClose }) => {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     if (!battlecard) return;
+    const { default: jsPDF } = await import('jspdf');
     const doc = new jsPDF();
 
     doc.setFontSize(18);

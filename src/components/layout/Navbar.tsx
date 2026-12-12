@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { UserAvatar } from '../common/UserAvatar';
-import { CommandPalette } from './CommandPalette';
+
+const CommandPalette = lazy(() =>
+  import('./CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
 import {
   Plus,
   Building2,
@@ -87,8 +90,23 @@ export const Navbar: React.FC = () => {
   };
 
   useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setIsCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, []);
+
+  useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 20000);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchNotifications();
+      }
+    }, 45_000);
     return () => clearInterval(interval);
   }, [activeWorkspace?.id]);
 
@@ -438,7 +456,11 @@ export const Navbar: React.FC = () => {
         </div>
       </header>
 
-      <CommandPalette open={isCmdOpen} onOpenChange={setIsCmdOpen} />
+      {isCmdOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette open={isCmdOpen} onOpenChange={setIsCmdOpen} />
+        </Suspense>
+      )}
     </>
   );
 };

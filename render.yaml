@@ -1,0 +1,60 @@
+# Render Free Web Service Blueprint (Zero-Cost Commercial Beta Backend)
+# Do NOT populate secret values here; configure all secret values strictly in Render Dashboard.
+services:
+  - type: web
+    name: researchflow-ai-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs
+    startCommand: node dist/server.cjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: RF_SKIP_AUTO_DDL
+        value: "true"
+      - key: RF_ZERO_PAID_POLICY
+        value: "true"
+      - key: RF_ALLOW_PAID_LLM_FALLBACK
+        value: "false"
+      - key: RF_BILLING_CHECKOUT_ENABLED
+        value: "false"
+      - key: RF_BETA_INVITE_ONLY
+        value: "true"
+      - key: RF_BETA_MAX_USERS
+        value: "15"
+      - key: RF_BETA_INVITE_CODES
+        sync: false
+      - key: RF_BETA_ALLOWED_EMAILS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: AI_ENCRYPTION_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: RF_PUBLIC_APP_USER_AGENT
+        sync: false
+      # Optional free-tier provider credentials (configure only if activated)
+      - key: OPENALEX_API_KEY
+        sync: false
+      - key: FRED_API_KEY
+        sync: false
+      - key: US_CENSUS_API_KEY
+        sync: false
+      - key: DATA_GOV_IN_API_KEY
+        sync: false
+      - key: UK_COMPANIES_HOUSE_API_KEY
+        sync: false
+      - key: PATENTSVIEW_API_KEY
+        sync: false

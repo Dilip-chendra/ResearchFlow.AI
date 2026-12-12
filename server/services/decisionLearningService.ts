@@ -167,4 +167,68 @@ export const decisionLearningService = {
       calibrationNote,
     };
   },
+
+  /**
+   * Computes Phase 4 longitudinal expected-vs-actual outcome calibration analytics per decision category
+   * while strictly separating historical observation correlation from causal proof.
+   */
+  getCompoundingOutcomeAnalytics(workspaceId: string): {
+    totalDecisions: number;
+    evaluatedDecisions: number;
+    successRatePct: number | null;
+    byDecisionType: Array<{
+      decisionType: string;
+      total: number;
+      evaluated: number;
+      successes: number;
+      failures: number;
+      avgConfidenceCalibration: number;
+    }>;
+    causalityDisclaimer: string;
+    sampleSizeAdequateForInference: boolean;
+  } {
+    const all = db.getStrategicDecisions(workspaceId);
+    const evaluated = all.filter((d) => d.status !== 'PENDING_EVALUATION');
+    const successes = evaluated.filter((d) => d.status === 'SUCCESS').length;
+    const successRatePct = evaluated.length > 0 ? Math.round((successes / evaluated.length) * 100) : null;
+
+    const groups = new Map<string, StrategicDecision[]>();
+    for (const d of all) {
+      const list = groups.get(d.decisionType) || [];
+      list.push(d);
+      groups.set(d.decisionType, list);
+    }
+
+    const byDecisionType = Array.from(groups.entries()).map(([decisionType, list]) => {
+      const evalList = list.filter((d) => d.status !== 'PENDING_EVALUATION');
+      const succ = evalList.filter((d) => d.status === 'SUCCESS').length;
+      const fail = evalList.filter((d) => d.status === 'FAILED').length;
+      const avgAdj =
+        evalList.length === 0
+          ? 0
+          : Math.round(
+              evalList.reduce((sum, d) => sum + scoreOutcomeDelta(d.status).adjustment, 0) / evalList.length
+            );
+      return {
+        decisionType,
+        total: list.length,
+        evaluated: evalList.length,
+        successes: succ,
+        failures: fail,
+        avgConfidenceCalibration: avgAdj,
+      };
+    });
+
+    const sampleSizeAdequateForInference = evaluated.length >= 10;
+    return {
+      totalDecisions: all.length,
+      evaluatedDecisions: evaluated.length,
+      successRatePct,
+      byDecisionType,
+      sampleSizeAdequateForInference,
+      causalityDisclaimer: sampleSizeAdequateForInference
+        ? `Observed ${evaluated.length} historical outcomes. Associations reflect past workspace correlation only; confirm causality with controlled experiments.`
+        : `Only ${evaluated.length} evaluated decision outcome(s) recorded (<10 minimum for reliable statistical trend inference). Treat confidence shifts as directional hypotheses only, not causal proof.`,
+    };
+  },
 };

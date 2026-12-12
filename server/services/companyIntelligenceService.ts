@@ -3,7 +3,8 @@ import { logger } from '../utils/logger';
 import { validateSafeUrl } from '../crawler/ssrfGuard';
 import { DeepCompanyCrawler, CrawledPageData } from '../crawler/deepCrawler';
 import { connectorRegistry } from '../connectors/connectorRegistry';
-import { aiOrchestrator } from '../ai/orchestrator';
+import { aiGateway } from '../ai/gateway';
+import { deterministicToolRouter } from '../connectors/gateway/deterministicToolRouter';
 import { vectorRagService } from '../ai/openrouter/vectorRagService';
 import {
   CompanyProfile,
@@ -228,9 +229,21 @@ export class CompanyIntelligenceService {
     updates: Partial<CompanyProfile>
   ): Promise<CompanyProfile> {
     const current = await this.getOrInitProfile(workspaceId);
+    const {
+      id: _ignoreId,
+      workspaceId: _ignoreWs,
+      createdAt: _ignoreCreated,
+      profileCompleteness: _ignoreScore,
+      completenessBreakdown: _ignoreBd,
+      evidenceCoverage: _ignoreEc,
+      verificationCoverage: _ignoreVc,
+      sourceConnectivity: _ignoreSc,
+      researchFreshness: _ignoreRf,
+      ...allowedUpdates
+    } = updates as Record<string, any>;
     const updated: CompanyProfile = {
       ...current,
-      ...updates,
+      ...allowedUpdates,
       workspaceId,
       updatedAt: new Date().toISOString(),
     };
@@ -782,6 +795,25 @@ export class CompanyIntelligenceService {
     const properties = db.getDigitalProperties(workspaceId);
     const bi = db.getBusinessIntelligenceProfile(workspaceId);
 
+    // Deterministic company & public-entity verification at $0 before LLM synthesis
+    const enrichment = await deterministicToolRouter
+      .enrichResearchContext({
+        workspaceId,
+        userId,
+        businessName: company.companyName || 'Company',
+        objective: company.primaryObjective || 'Market Positioning',
+        description: company.description,
+        urls: properties.map((p) => p.url),
+        objectiveType: 'PUBLIC_COMPANY_ANALYSIS',
+      })
+      .catch(() => null);
+    const publicEntitySignals =
+      (enrichment?.observations || [])
+        .filter((o) => o.providerId !== 'fred_api')
+        .slice(0, 5)
+        .map((o) => `[${o.providerId}] ${o.claim}`)
+        .join('\n') || 'None retrieved';
+
     const prompt = `Analyze this company's intelligence footprint and extract structured strategic positioning:
 Company Name: ${company.companyName}
 Website: ${company.website}
@@ -790,6 +822,8 @@ Description: ${company.description}
 Industry: ${company.industry} (${company.businessModel})
 Primary Objective: ${company.primaryObjective}
 Digital Properties: ${properties.map(p => `${p.name} (${p.category}): ${p.url}`).join('; ') || 'None'}
+Public Registry & Open Entity Signals ($0 Gateway):
+${publicEntitySignals}
 Known Facts: ${bi?.whatWeKnow?.slice(0, 6).map(f => f.claim).join('; ') || 'Baseline initialized'}
 
 Return strict JSON:
@@ -809,7 +843,7 @@ Return strict JSON:
       marketSegments: [company.industry || 'Software & Services'].filter(Boolean),
     };
 
-    const res = await aiOrchestrator.orchestrateStructured<typeof fallback>(
+    const res = await aiGateway.execute<typeof fallback>(
       {
         taskType: 'GENERAL_MARKET_ANALYSIS',
         prompt,

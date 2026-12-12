@@ -220,6 +220,27 @@ export interface Evidence {
   reviewNotes?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  providerId?: string;
+  licenseTag?: string;
+  attributionText?: string;
+  confidenceBasis?:
+    | 'REGULATORY_FILING'
+    | 'OFFICIAL_STATISTICS'
+    | 'DIRECT_PRIMARY_EXCERPT'
+    | 'COMMUNITY_SIGNAL'
+    | 'CALCULATED_ESTIMATE'
+    | 'AI_SYNTHESIS'
+    | 'MISSING_INFORMATION';
+  retrievalCostUsd?: number;
+  entityIdentity?: string;
+  geographicScope?: string;
+  sourcePublicationDate?: string;
+  originalUnits?: string;
+  originalCurrency?: string;
+  numericalValue?: number;
+  dataFreshness?: string;
+  contentHash?: string;
+  confidenceMethodology?: string;
   canonicalHash?: string;
   duplicateOfId?: string;
   sourceTrustScore?: number;
@@ -589,7 +610,8 @@ export interface ResearchShareLink {
   scope: ShareScope;
   permission: SharePermission;
   passwordProtected?: boolean;
-  password?: string;
+  passwordHash?: string;
+  passwordSalt?: string;
   expiresAt?: string;
   createdById: string;
   createdByName: string;
@@ -1921,8 +1943,12 @@ export type RIGEntityType =
   | 'COMPETITOR'
   | 'PRODUCT'
   | 'FEATURE'
+  | 'PRICING_PLAN'
   | 'CUSTOMER_SEGMENT'
   | 'MARKET'
+  | 'TECHNOLOGY'
+  | 'PAIN_PROBLEM'
+  | 'RISK'
   | 'INDUSTRY_TREND'
   | 'PRICING_CHANGE'
   | 'PRODUCT_LAUNCH'
@@ -1942,12 +1968,20 @@ export type RIGRelationType =
   | 'COMPETES_WITH'
   | 'OFFERS_PRODUCT'
   | 'HAS_FEATURE'
+  | 'HAS_PRICING_PLAN'
   | 'TARGETS_SEGMENT'
   | 'OPERATES_IN'
+  | 'OPERATES_IN_MARKET'
+  | 'USES_TECHNOLOGY'
+  | 'ADDRESSES_PROBLEM'
+  | 'PARTNERS_WITH'
   | 'AFFECTS_SEGMENT'
   | 'EXPERIENCED_CHANGE'
   | 'SUPPORTED_BY'
+  | 'SUPPORTS_CLAIM'
   | 'CONTRADICTS'
+  | 'CONTRADICTS_CLAIM'
+  | 'CHANGED_OVER_TIME'
   | 'SUPERSEDES'
   | 'DUPLICATE_OF'
   | 'DERIVES_OPPORTUNITY'
@@ -2493,6 +2527,811 @@ export interface CollaborationWorkflowResult {
   };
   totalLatencyMs: number;
 }
+
+export interface ZeroPaidPolicySnapshot {
+  zeroPaidPolicyEnforced: boolean;
+  paidLlmFallbackAllowed: boolean;
+  geminiManagedFreeTierConfirmed: boolean;
+  googleSearchGroundingAllowed: boolean;
+  blockedAttemptCount: number;
+  recentBlockedAttempts: Array<{
+    timestamp: string;
+    providerId: string;
+    classification: string;
+    reason: string;
+  }>;
+}
+
+export interface FreeProviderRuntimeStatus {
+  providerId: string;
+  manifest: {
+    providerId: string;
+    name: string;
+    category: string;
+    protocol: string;
+    priority: 'P0' | 'P1' | 'P2' | 'P3' | 'BLOCKED';
+    zeroCostClassification: string;
+    commercialUseApproved: boolean;
+    commercialUseNotes: string;
+    licenseTag: string;
+    attributionRequired: boolean;
+    attributionTemplate: string;
+    creditCardRequired: boolean;
+    requiresKey: boolean;
+    requiredEnvVars: string[];
+    allowedDomains: string[];
+    docsUrl: string;
+    capabilities: string[];
+    mappedFeatures: string[];
+    disabledReason?: string;
+  };
+  state: string;
+  enabled: boolean;
+  configured: boolean;
+  lastTestedAt?: string;
+  lastSuccessfulRequestAt?: string;
+  lastError?: string;
+  lastLatencyMs?: number;
+  totalRequests: number;
+  cachedHits: number;
+  failedRequests: number;
+  quota: {
+    dailyUsed: number;
+    dailyLimit: number;
+    monthlyUsed: number;
+    monthlyLimit: number;
+    dailyRemaining: number;
+    backoffUntil?: string;
+    isEstimated: boolean;
+  };
+}
+
+// ============================================================================
+// PHASE 2A: COMPETITOR INTELLIGENCE DOSSIER, PRICING & COMPARISON MATRIX TYPES
+// ============================================================================
+
+export interface CompetitorPricingTier {
+  tierName: string;
+  priceText: string;
+  numericAmount?: number;
+  currency?: string;
+  normalizedMonthlyUsd?: number;
+  billingCycle: 'MONTHLY' | 'ANNUAL' | 'ONE_TIME' | 'CUSTOM' | 'FREE';
+  contactSales: boolean;
+  highlights: string[];
+  sourceUrl: string;
+  verbatimSnippet: string;
+}
+
+export interface CompetitorClaimItem {
+  claim: string;
+  sourceUrl: string;
+  snippet: string;
+  confidence: ConfidenceLevel;
+}
+
+export interface CompetitorOpportunityItem {
+  title: string;
+  rationale: string;
+  category: 'Pricing' | 'Positioning' | 'Product Gap' | 'Distribution';
+  priority: 'HIGH' | 'MEDIUM' | 'LOW';
+  evidenceSourceUrl: string;
+  recommendedAction: string;
+}
+
+export interface CompetitorHistoricalSnapshot {
+  capturedAt: string;
+  source: 'WEBSITE_CRAWL' | 'WAYBACK_CDX';
+  url: string;
+  archiveUrl?: string;
+  contentHash?: string;
+  pricingTierCount: number;
+  summary: string;
+  changedSincePrevious?: boolean;
+}
+
+export interface CompetitorDossier {
+  id: string;
+  workspaceId: string;
+  competitorName: string;
+  domain: string;
+  canonicalUrl: string;
+  identityResolution: {
+    wikidataQid?: string;
+    gleifLei?: string;
+    secCik?: string;
+    officialSummary?: string;
+  };
+  productsOffered: string[];
+  pricingModel: 'FREEMIUM' | 'TIERED_SAAS' | 'ENTERPRISE_CUSTOM' | 'OPEN_SOURCE' | 'UNAVAILABLE';
+  pricingAvailable: boolean;
+  hasFreeTier: boolean;
+  transparentPricing: boolean;
+  startingMonthlyUsd?: number;
+  pricingTiers: CompetitorPricingTier[];
+  features: string[];
+  targetSegments: string[];
+  positioningHeadlines: string[];
+  strengths: CompetitorClaimItem[];
+  weaknessesOrGaps: CompetitorClaimItem[];
+  opportunities: CompetitorOpportunityItem[];
+  historicalSnapshots: CompetitorHistoricalSnapshot[];
+  attributions: Array<{ providerId: string; licenseTag: string; attributionText: string; retrievedAt: string }>;
+  limitations: string[];
+  sourcePagesAnalyzed: Array<{ url: string; httpStatus: number; contentHash: string; retrievedAt: string }>;
+  retrievalCostUsd: 0;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompetitorComparisonMatrixRow {
+  competitorId: string;
+  competitorName: string;
+  domain: string;
+  pricingModel: CompetitorDossier['pricingModel'];
+  hasFreeTier: boolean;
+  transparentPricing: boolean;
+  startingMonthlyUsd?: number;
+  tierCount: number;
+  topFeatures: string[];
+  targetSegments: string[];
+  topStrength?: string;
+  topWeakness?: string;
+  waybackSnapshotsCount: number;
+  updatedAt: string;
+}
+
+// Phase 2B: Customer Intelligence & Pain-Point Clustering
+export interface CustomerSignalItem {
+  id: string;
+  providerId: string;
+  sourceUrl: string;
+  title: string;
+  excerpt: string;
+  publishedAt?: string;
+  sentiment: 'PAIN' | 'FEATURE_REQUEST' | 'POSITIVE' | 'NEUTRAL';
+  engagementScore: number;
+  attributionText: string;
+  licenseTag: string;
+}
+
+export interface CustomerPainCluster {
+  id: string;
+  theme: string;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
+  mentionCount: number;
+  providers: string[];
+  representativeClaims: Array<{ text: string; sourceUrl: string; providerId: string }>;
+  biasNotice: string;
+  recommendedAction: string;
+}
+
+export interface CustomerIntelligenceDossier {
+  id: string;
+  workspaceId: string;
+  topic: string;
+  signals: CustomerSignalItem[];
+  clusters: CustomerPainCluster[];
+  attributions: Array<{ providerId: string; licenseTag: string; attributionText: string; retrievedAt: string }>;
+  biasSummary: string[];
+  blockedSourcesNotice: string;
+  limitations: string[];
+  retrievalCostUsd: 0;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Phase 2C: Deterministic Market Sizing & Official Macro Intelligence
+export interface MarketSizingFormulaAudit {
+  metric: 'TAM' | 'SAM' | 'SOM' | 'CAGR' | 'YOY';
+  formulaExpression: string;
+  inputsUsed: Record<string, string | number>;
+  resultDisplay: string;
+}
+
+export interface MarketMacroBenchmark {
+  providerId: string;
+  indicatorTitle: string;
+  regionCode: string;
+  value: number;
+  units: string;
+  period: string;
+  sourceUrl: string;
+  licenseTag: string;
+  attributionText: string;
+  aiUsagePolicy: 'ALLOWED_SYNTHESIS' | 'PROHIBITED_DETERMINISTIC_ONLY';
+}
+
+export interface MarketSizingReport {
+  id: string;
+  workspaceId: string;
+  marketName: string;
+  regionCodes: string[];
+  currency: string;
+  fxRateToUsd: number;
+  totalAccounts: number;
+  annualAcvNative: number;
+  annualAcvUsd: number;
+  addressablePct: number;
+  targetSharePct: number;
+  tamUsd: number;
+  samUsd: number;
+  somUsd: number;
+  baselineAnnualRevenueUsd?: number;
+  targetEndRevenueUsd?: number;
+  horizonYears: number;
+  cagrPct: number;
+  yoyGrowthPct?: number;
+  projectionSeries: Array<{ year: number; somProjectedUsd: number; appliedAnnualGrowthPct: number }>;
+  formulaAudits: MarketSizingFormulaAudit[];
+  macroBenchmarks: MarketMacroBenchmark[];
+  attributions: Array<{ providerId: string; licenseTag: string; attributionText: string; retrievedAt: string }>;
+  limitations: string[];
+  llmTokensUsed: 0;
+  retrievalCostUsd: 0;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Phase 2D: Continuous Monitoring Targets & Bounded Sweep Results
+export type MonitoringTargetType = 'PRICING_PAGE' | 'CHANGELOG_RSS' | 'DOCS_PAGE' | 'NEWS_QUERY' | 'FILING_FEED';
+
+export interface MonitoringTargetItem {
+  id: string;
+  workspaceId: string;
+  targetType: MonitoringTargetType;
+  targetUrl: string;
+  label?: string;
+  cadenceMinutes: number;
+  nextRunAt: string;
+  etag?: string;
+  lastModified?: string;
+  lastContentSha256?: string;
+  lastExtractedSnippet?: string;
+  lastStatus: 'PENDING' | 'BASELINE' | 'UNCHANGED' | 'CHANGED' | 'UNAVAILABLE' | 'SSRF_BLOCKED';
+  failureStreak: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MonitorSweepSummary {
+  scanned: number;
+  changed: number;
+  unchanged: number;
+  blockedOrFailed: number;
+  durationMs: number;
+  results: Array<{
+    targetId: string;
+    targetUrl: string;
+    diffStatus: MonitoringTargetItem['lastStatus'];
+    changeItemId?: string;
+    reason?: string;
+  }>;
+}
+
+// Phase 3: Autonomous Business Intelligence Agents & Orchestration
+export type AutonomousResearchMode = 'QUICK' | 'STANDARD' | 'DEEP';
+
+export type AutonomousAgentId =
+  | 'market_intelligence'
+  | 'competitor_intelligence'
+  | 'customer_intelligence'
+  | 'technology_intelligence'
+  | 'opportunity_discovery'
+  | 'evidence_verification'
+  | 'strategic_decision'
+  | 'execution_planning'
+  | 'monitoring'
+  | 'intelligence_synthesis';
+
+export type AutonomousRunStatus =
+  | 'QUEUED'
+  | 'PLANNING'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'PARTIAL'
+  | 'CANCELLED'
+  | 'FAILED';
+
+export interface AutonomousModeBudget {
+  mode: AutonomousResearchMode;
+  maxConcurrency: number;
+  maxExternalRequests: number;
+  maxModelCalls: number;
+  maxAgentTimeoutMs: number;
+  maxTotalRunMs: number;
+  depthLabel: string;
+}
+
+export interface AutonomousPlanStep {
+  stepId: string;
+  agentId: AutonomousAgentId;
+  agentLabel: string;
+  pillar: 'UNDERSTAND' | 'DISCOVER' | 'DECIDE' | 'EXECUTE';
+  dependsOn: string[];
+  targetProviders: string[];
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'SKIPPED' | 'FAILED' | 'CANCELLED';
+  reusedFromMemory: boolean;
+  externalCallsMade: number;
+  modelCallsMade: number;
+  durationMs?: number;
+  summary?: string;
+  error?: string;
+}
+
+export interface AutonomousPlan {
+  intent:
+    | 'COMPETITOR_BENCHMARK'
+    | 'MARKET_EXPANSION'
+    | 'PRODUCT_LAUNCH_GTM'
+    | 'CUSTOMER_PAIN_DISCOVERY'
+    | 'TECH_STACK_ECOSYSTEM'
+    | 'STRATEGIC_AUDIT';
+  companyOrTopic: string;
+  industry: string;
+  geographyCodes: string[];
+  targetAudience: string;
+  competitorUrls: string[];
+  requiredInformation: string[];
+  budget: AutonomousModeBudget;
+  steps: AutonomousPlanStep[];
+}
+
+export interface AutonomousEvidenceItem {
+  id: string;
+  agentId: AutonomousAgentId;
+  providerId: string;
+  title: string;
+  claim: string;
+  sourceUrl: string;
+  licenseTag: string;
+  attributionText: string;
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  reusedFromMemory: boolean;
+  observedAt: string;
+  aiUsagePolicy: 'ALLOWED_SYNTHESIS' | 'PROHIBITED_DETERMINISTIC_ONLY';
+}
+
+export interface AutonomousVerificationFinding {
+  totalClaimsEvaluated: number;
+  verifiedCount: number;
+  duplicateCount: number;
+  unsupportedClaims: Array<{ claim: string; reason: string }>;
+  contradictoryPairs: Array<{ topic: string; claimA: string; claimB: string; severity: string }>;
+  outdatedWarnings: string[];
+  missingInformation: string[];
+  overallTrustScore: number;
+}
+
+export interface AutonomousStrategicAlternative {
+  id: string;
+  title: string;
+  recommendedPriority: 'HIGH' | 'MEDIUM' | 'LOW';
+  rationale: string;
+  tradeOffs: string[];
+  assumptions: string[];
+  supportingEvidenceIds: string[];
+  nextStepAction: string;
+  category: 'Pricing' | 'Product' | 'Positioning' | 'Content' | 'Campaign';
+}
+
+export interface AutonomousIntelligenceReport {
+  executiveSummary: string;
+  pillarUnderstand: {
+    companyOrTopic: string;
+    industry: string;
+    geographyCodes: string[];
+    targetAudience: string;
+    macroHighlights: string[];
+    decisionMemoryNotes: string[];
+  };
+  pillarDiscover: {
+    competitorsAnalyzed: Array<{ name: string; domain: string; pricingModel: string; startingMonthlyUsd?: number }>;
+    customerPainClusters: Array<{ theme: string; severity: string; mentionCount: number }>;
+    technologySignals: Array<{ source: string; title: string; metricDisplay?: string; sourceUrl: string }>;
+    opportunities: Array<{ title: string; rationale: string; priority: string; evidenceIds: string[] }>;
+  };
+  pillarDecide: {
+    verification: AutonomousVerificationFinding;
+    alternatives: AutonomousStrategicAlternative[];
+  };
+  pillarExecute: {
+    createdTaskIds: string[];
+    registeredMonitorIds: string[];
+    recommendedCampaignAngle?: string;
+    createdCampaignBriefId?: string;
+  };
+  limitations: string[];
+  attributions: Array<{ providerId: string; licenseTag: string; attributionText: string }>;
+}
+
+export interface AutonomousRunRecord {
+  id: string;
+  workspaceId: string;
+  objective: string;
+  mode: AutonomousResearchMode;
+  status: AutonomousRunStatus;
+  idempotencyKey?: string;
+  cancelled: boolean;
+  progressPercent: number;
+  plan: AutonomousPlan;
+  evidence: AutonomousEvidenceItem[];
+  reusedMemoryKeys: string[];
+  externalRequestsUsed: number;
+  modelCallsUsed: number;
+  retrievalCostUsd: 0;
+  limitations: string[];
+  report?: AutonomousIntelligenceReport;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface WorkspaceMemorySummary {
+  workspaceId: string;
+  competitorDossiersCount: number;
+  customerDossiersCount: number;
+  marketReportsCount: number;
+  evidenceCount: number;
+  rigNodesCount: number;
+  decisionOutcomesCount: number;
+  activeTasksCount: number;
+  changeAlertsCount: number;
+  reusableMatches: Array<{ kind: string; id: string; title: string; updatedAt: string; similarity: number }>;
+}
+
+// --- Phase 4: Proprietary Compounding Intelligence Infrastructure Types ---
+
+export type EpistemicLabel = 'OBSERVED_FACT' | 'ANALYTICAL_INFERENCE' | 'HYPOTHESIS' | 'FORECAST';
+
+export interface TemporalObservationRecord {
+  id: string;
+  workspaceId: string;
+  entityNodeId: string;
+  entityType: RIGEntityType | string;
+  canonicalEntityId: string;
+  observationType: string;
+  normalizedValue: Record<string, any>;
+  summaryText: string;
+  contentSha256: string;
+  sourceProviderId: string;
+  sourceUrl?: string;
+  observedAt: string;
+  effectiveDate?: string;
+  geographicScope?: string;
+  currency?: string;
+  units?: string;
+  confidenceBasis: string;
+  extractionMethod: string;
+  epistemicLabel: EpistemicLabel;
+  supersededById?: string;
+  licenseTag: string;
+  retentionPolicy: 'PERSISTENT_WORKSPACE' | 'EPHEMERAL_NO_CACHE';
+  aiUsagePolicy: 'ALLOWED_SYNTHESIS' | 'PROHIBITED_DETERMINISTIC_ONLY';
+  createdAt: string;
+}
+
+export interface SourceReliabilityLedgerEntry {
+  id: string;
+  workspaceId: string;
+  domainOrProvider: string;
+  sourceType: SourceAuthorityType;
+  reachabilityScore: number;
+  freshnessScore: number;
+  contradictionCount: number;
+  correctionCount: number;
+  verifiedClaimsCount: number;
+  syndicatedCloneCount: number;
+  compositeReliabilityScore: number;
+  licenseTag: string;
+  lastCheckedAt: string;
+  updatedAt: string;
+}
+
+export type WorkspaceCorrectionTargetType =
+  | 'ENTITY_MERGE'
+  | 'ENTITY_SPLIT'
+  | 'ALIAS_ADD'
+  | 'FACT_OVERRIDE'
+  | 'OPPORTUNITY_WEIGHTS'
+  | 'WORKSPACE_CONTEXT';
+
+export interface WorkspaceFactCorrectionRecord {
+  id: string;
+  workspaceId: string;
+  targetType: WorkspaceCorrectionTargetType;
+  targetKey: string;
+  payload: Record<string, any>;
+  createdByUserId?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StrategicMoveKind =
+  | 'TIER_ADDED'
+  | 'TIER_REMOVED'
+  | 'FREEMIUM_REMOVED'
+  | 'FREEMIUM_ADDED'
+  | 'ENTERPRISE_GATED'
+  | 'PRICE_INCREASE'
+  | 'PRICE_DECREASE'
+  | 'POSITIONING_SHIFT'
+  | 'FEATURE_EXPANSION';
+
+export interface CompetitorEvolutionEvent {
+  id: string;
+  competitorId: string;
+  competitorName: string;
+  moveKind: StrategicMoveKind;
+  observedAt: string;
+  effectiveDate?: string;
+  sourceUrl: string;
+  observedFact: string;
+  analyticalInterpretation: string;
+  uncertaintyStatement: string;
+  alternativeExplanations: string[];
+  epistemicLabel: EpistemicLabel;
+}
+
+export interface CompetitorEvolutionSummary {
+  competitorId: string;
+  competitorName: string;
+  domain: string;
+  snapshotsCount: number;
+  earliestObservedAt?: string;
+  latestObservedAt?: string;
+  events: CompetitorEvolutionEvent[];
+  missingDataCaveats: string[];
+}
+
+export interface PainCategoryTrendItem {
+  categoryKey: string;
+  theme: string;
+  totalMentions: number;
+  recentWindowCount: number;
+  priorWindowCount: number;
+  trendDeltaPct: number;
+  direction: 'ACCELERATING' | 'DECLINING' | 'STEADY' | 'INSUFFICIENT_HISTORY';
+  sourceDiversityCount: number;
+  sampleBiasNote: string;
+}
+
+export interface MarketTimeSeriesPoint {
+  period: string;
+  value: number;
+  providerId: string;
+  sourceUrl?: string;
+}
+
+export interface MarketEvolutionAnalysis {
+  indicatorTitle: string;
+  seriesLength: number;
+  latestPeriod?: string;
+  latestValue?: number;
+  yoyPct: number | null;
+  qoqPct: number | null;
+  cagrPct: number | null;
+  rollingAverage3: number | null;
+  volatilityStdDev: number | null;
+  trendDirection: 'UPWARD' | 'DOWNWARD' | 'FLAT' | 'INSUFFICIENT_DATA';
+  structuralShiftDetected: boolean;
+  structuralShiftReason?: string;
+  dataBasisNote: string;
+  points: MarketTimeSeriesPoint[];
+}
+
+export type IndustrySlug =
+  | 'b2b_saas'
+  | 'marketing_agencies'
+  | 'd2c_ecommerce'
+  | 'fintech'
+  | 'healthcare_services'
+  | 'edtech'
+  | 'developer_tools'
+  | 'ai_automation_services'
+  | 'local_b2b_services'
+  | 'digital_marketplaces';
+
+export interface IndustryIntelligenceFramework {
+  slug: IndustrySlug;
+  name: string;
+  priorityTier: 'PRIMARY_DEEP' | 'CORE_TEMPLATE';
+  targetSegments: string[];
+  pricingModels: string[];
+  acquisitionChannels: string[];
+  keyMetricsDefinition: string[];
+  painThemes: string[];
+  regulatoryAndComplianceChecks: string[];
+  recommendedFreeProviders: string[];
+  opportunityHeuristics: string[];
+  knownBlindSpots: string[];
+  benchmarkPolicyNote: string;
+}
+
+export interface OpportunityScoringWeights {
+  customerDemandFrequency: number;
+  problemSeverity: number;
+  evidenceStrength: number;
+  evidenceRecency: number;
+  competitorWeaknessGap: number;
+  marketGrowthMacro: number;
+  executionFeasibility: number;
+  strategicFit: number;
+  regulatoryComplexityPenalty: number;
+  uncertaintyPenalty: number;
+}
+
+export interface WeightedOpportunityScoreBreakdown {
+  opportunityId: string;
+  title: string;
+  compositeScore: number; // 0-100 across available weighted dimensions
+  completenessRatio: number; // 0-1 (fraction of positive dimensions with real data)
+  availableDimensions: string[];
+  missingDimensions: string[];
+  dimensionScores: Record<string, number | null>;
+  caveat: string;
+}
+
+export interface PredictiveEarlyWarningSignal {
+  id: string;
+  workspaceId: string;
+  signalType: 'PRICING_INSTABILITY' | 'DEMAND_ACCELERATION' | 'MACRO_HEADWIND' | 'CONFLICT_SPIKE';
+  epistemicLabel: 'FORECAST' | 'HYPOTHESIS';
+  title: string;
+  triggerCondition: string;
+  directionalRange: string;
+  uncertaintyNote: string;
+  falsificationCriteria: string;
+  supportingObservationIds: string[];
+  createdAt: string;
+}
+
+export interface WorkspacePersonalizationProfile {
+  workspaceId: string;
+  industrySlug: IndustrySlug;
+  companyName: string;
+  targetGeography: string;
+  primaryBuyerSegment: string;
+  positioningStatement: string;
+  riskTolerance: 'CONSERVATIVE' | 'BALANCED' | 'AGGRESSIVE';
+  priorities: string[];
+  opportunityWeights: OpportunityScoringWeights;
+  updatedAt: string;
+}
+
+export interface WorkspaceGovernanceSummary {
+  workspaceId: string;
+  observationsCount: number;
+  maxObservationsBudget: number;
+  estimatedStorageBytes: number;
+  syndicatedClonesSuppressed: number;
+  ephemeralOnlyRecordsSkipped: number;
+  aiProhibitedRecordsCount: number;
+  providersBreakdown: Array<{
+    providerId: string;
+    count: number;
+    licenseTag: string;
+    retentionPolicy: string;
+    aiUsagePolicy: string;
+  }>;
+  scaleProjections: Array<{
+    workspaceCount: 10 | 100 | 1000;
+    estimatedObservations: number;
+    estimatedPostgresMb: number;
+    neonFreeLimitMb: number;
+    utilizationPct: number;
+    recommendation: string;
+  }>;
+}
+
+// --- Phase 5: Unified Business Intelligence Operating System Types ---
+
+export type BiFeedCategory =
+  | 'COMPETITOR_PRICING'
+  | 'PRODUCT_LAUNCH'
+  | 'FEATURE_CHANGE'
+  | 'MARKET_INDICATOR'
+  | 'CUSTOMER_TREND'
+  | 'TECHNOLOGY_SIGNAL'
+  | 'COMPANY_ANNOUNCEMENT'
+  | 'OPPORTUNITY'
+  | 'STRATEGIC_RISK'
+  | 'EVIDENCE_CORRECTION'
+  | 'RESEARCH_COMPLETE'
+  | 'EXECUTION_MILESTONE';
+
+export interface BiFeedEventRecord {
+  id: string;
+  workspaceId: string;
+  category: BiFeedCategory;
+  entityLabel: string;
+  title: string;
+  summary: string;
+  sourceUrls: string[];
+  significance: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  confidence: ConfidenceLevel;
+  relevanceScore: number;
+  recommendedAction?: string;
+  contentSha256: string;
+  effectiveDate?: string;
+  observedAt: string;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export type BiWatchlistTargetType =
+  | 'COMPANY'
+  | 'COMPETITOR'
+  | 'PRODUCT'
+  | 'MARKET'
+  | 'INDUSTRY'
+  | 'TECHNOLOGY'
+  | 'CUSTOMER_PROBLEM'
+  | 'ECONOMIC_INDICATOR'
+  | 'OPPORTUNITY';
+
+export interface BiWatchlistRecord {
+  id: string;
+  workspaceId: string;
+  targetType: BiWatchlistTargetType;
+  targetKey: string;
+  label: string;
+  targetUrl?: string;
+  cadenceMinutes: number;
+  alertEnabled: boolean;
+  lastCheckedAt?: string;
+  lastSuccessAt?: string;
+  status: 'ACTIVE' | 'PAUSED' | 'DEGRADED' | 'ON_DEMAND_ONLY';
+  providerLimitation?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiNlQueryResponse {
+  query: string;
+  intent: string;
+  resolvedEntities: string[];
+  answerSummary: string;
+  epistemicLabel: 'OBSERVED_FACT' | 'ANALYTICAL_INFERENCE' | 'HYPOTHESIS';
+  evidenceUsedCount: number;
+  citations: Array<{ title: string; url: string; snippet: string; trustScore?: number }>;
+  knowledgeGaps: string[];
+  uncertaintyNote: string;
+  recommendedNextSteps: Array<{ label: string; actionView: string; priority: 'HIGH' | 'MEDIUM' | 'LOW' }>;
+  retrievalCostUsd: 0;
+  llmCallsUsed: number;
+}
+
+export type ExecutiveReportKind =
+  | 'EXECUTIVE_BRIEF'
+  | 'COMPETITOR_INTELLIGENCE'
+  | 'MARKET_OPPORTUNITY'
+  | 'CUSTOMER_DEMAND'
+  | 'STRATEGIC_RECOMMENDATION'
+  | 'WEEKLY_DIGEST'
+  | 'MONTHLY_REVIEW'
+  | 'DECISION_EXECUTION_REVIEW';
+
+export interface ExecutiveReportDocument {
+  reportKind: ExecutiveReportKind;
+  title: string;
+  workspaceId: string;
+  workspaceName: string;
+  generatedAt: string;
+  executiveSummary: string;
+  keyFindings: Array<{ text: string; epistemicLabel: EpistemicLabel; sourceUrl?: string }>;
+  historicalChanges: string[];
+  strategicImplications: string[];
+  recommendedActions: Array<{ title: string; priority: string; owner?: string }>;
+  sources: Array<{ title: string; url: string; licenseTag?: string }>;
+  dataLimitations: string[];
+  hasSufficientData: boolean;
+}
+
+
+
 
 
 

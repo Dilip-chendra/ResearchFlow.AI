@@ -55,10 +55,10 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     setIsExporting(true);
     try {
-      generateResearchJobPDF(jobData);
+      await generateResearchJobPDF(jobData);
     } catch (e) {
       console.error(e);
     } finally {

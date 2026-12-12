@@ -1,4 +1,5 @@
 import { AIProvider, AIProviderRequestOptions, AIProviderResponse } from '../types';
+import { redactSecrets } from '../security/cryptoVault';
 import { extractAndParseJson } from '../../utils/jsonParser';
 import { logger } from '../../utils/logger';
 
@@ -89,8 +90,9 @@ export class AnthropicProvider implements AIProvider {
     isJsonMode: boolean,
     customApiKey?: string
   ): Promise<AIProviderResponse<string>> {
-    const key = customApiKey || process.env.ANTHROPIC_API_KEY;
-    if (!key) {
+    const hasCustom = customApiKey !== undefined;
+    const key = hasCustom ? customApiKey : process.env.ANTHROPIC_API_KEY;
+    if (!key || key.trim().length === 0) {
       return {
         success: false,
         content: '',
@@ -98,7 +100,7 @@ export class AnthropicProvider implements AIProvider {
         provider: 'anthropic',
         latencyMs: 0,
         failureCategory: 'PROVIDER_UNAVAILABLE',
-        errorMessage: 'Anthropic API key not provided for call.',
+        errorMessage: hasCustom ? 'Empty custom Anthropic API key provided.' : 'Anthropic API key not provided for call.',
       };
     }
 
@@ -134,7 +136,7 @@ export class AnthropicProvider implements AIProvider {
       const latencyMs = Date.now() - startTime;
 
       if (!response.ok) {
-        const errorBody = await response.text();
+        const errorBody = redactSecrets(await response.text());
         logger.error(`Anthropic error HTTP ${response.status}:`, errorBody);
 
         let failureCategory: any = 'PROVIDER_UNAVAILABLE';

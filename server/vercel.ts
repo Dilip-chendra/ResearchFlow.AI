@@ -2,10 +2,15 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import { apiRouter } from './api/routes';
 import { db } from './db/store';
+import { assertProductionStartupPolicy } from './policy/productionGuard';
+import { createStrictCorsMiddleware } from './policy/corsPolicy';
 import { demoService } from './services/demoService';
 import { logger } from './utils/logger';
 
+assertProductionStartupPolicy();
+
 const app = express();
+app.set('trust proxy', 1);
 
 // Enable JSON Body Parser with rawBody for Razorpay webhook HMAC & URL-encoded parser
 app.use(express.json({
@@ -16,16 +21,8 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// CORS & Preflight headers for Vercel Serverless environment
-app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-workspace-id, x-demo-mode, x-user-id');
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-  next();
-});
+// Strict Allowlist CORS & Preflight headers (never wildcard * in production)
+app.use(createStrictCorsMiddleware());
 
 // Ensure persistent data from Neon Postgres is hydrated on serverless container start
 if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
@@ -34,18 +31,10 @@ if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
   });
 }
 
-// Hydration & incremental cross-container sync guard middleware for all serverless API requests
-app.use(async (req, res, next) => {
+// Request correlation middleware (hydration & sync execute cleanly once inside apiRouter middleware)
+app.use((req, res, next) => {
   const corrId = String(req.headers['x-correlation-id'] || `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   res.setHeader('x-correlation-id', corrId);
-  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
-    try {
-      await db.ensureHydrated();
-      await db.syncIncrementalFromNeon();
-    } catch (err: any) {
-      logger.warn(`[VERCEL] [${corrId}] syncIncrementalFromNeon middleware warning:`, err?.message || err);
-    }
-  }
   next();
 });
 

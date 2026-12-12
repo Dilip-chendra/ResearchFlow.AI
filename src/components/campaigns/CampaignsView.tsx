@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { api } from '../../lib/api';
 import { ResearchJob, CampaignBrief, CampaignAsset } from '../../types';
@@ -22,10 +22,17 @@ import {
   Flame,
   UserCheck,
 } from 'lucide-react';
-import { CampaignDetailWorkspace } from './CampaignDetailWorkspace';
-import { CreativeStudioModal } from './CreativeStudioModal';
-import { RedTeamSimulatorModal } from './RedTeamSimulatorModal';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
+
+const CampaignDetailWorkspace = lazy(() =>
+  import('./CampaignDetailWorkspace').then((m) => ({ default: m.CampaignDetailWorkspace }))
+);
+const CreativeStudioModal = lazy(() =>
+  import('./CreativeStudioModal').then((m) => ({ default: m.CreativeStudioModal }))
+);
+const RedTeamSimulatorModal = lazy(() =>
+  import('./RedTeamSimulatorModal').then((m) => ({ default: m.RedTeamSimulatorModal }))
+);
 
 export const CampaignsView: React.FC = () => {
   const { activeWorkspace, addToast, setSelectedJobId, setActiveView, selectedJobId } = useWorkspace();
@@ -63,6 +70,7 @@ export const CampaignsView: React.FC = () => {
   };
 
   useEffect(() => {
+    setActiveCampaignId(null);
     loadCampaigns();
   }, [activeWorkspace?.id]);
 
@@ -92,14 +100,16 @@ export const CampaignsView: React.FC = () => {
       ? (scoredCampaigns.reduce((acc, c) => acc + Number(c.qualityScore), 0) / scoredCampaigns.length).toFixed(1)
       : '—';
 
-  // If a campaign workspace is active, render full detail view
+  // If a campaign workspace is active, render full detail view lazily
   if (activeCampaignId) {
     return (
-      <CampaignDetailWorkspace
-        campaignId={activeCampaignId}
-        onBack={() => setActiveCampaignId(null)}
-        onRefreshList={loadCampaigns}
-      />
+      <Suspense fallback={<div className="p-10 text-xs text-zinc-500">Loading campaign workspace...</div>}>
+        <CampaignDetailWorkspace
+          campaignId={activeCampaignId}
+          onBack={() => setActiveCampaignId(null)}
+          onRefreshList={loadCampaigns}
+        />
+      </Suspense>
     );
   }
 
@@ -333,21 +343,25 @@ export const CampaignsView: React.FC = () => {
 
       {/* Red Team Modal */}
       {selectedBriefForRedTeam && (
-        <RedTeamSimulatorModal
-          brief={selectedBriefForRedTeam.brief}
-          businessName={selectedBriefForRedTeam.businessName}
-          onClose={() => setSelectedBriefForRedTeam(null)}
-        />
+        <Suspense fallback={null}>
+          <RedTeamSimulatorModal
+            brief={selectedBriefForRedTeam.brief}
+            businessName={selectedBriefForRedTeam.businessName}
+            onClose={() => setSelectedBriefForRedTeam(null)}
+          />
+        </Suspense>
       )}
 
       {/* Creative Studio Modal */}
       {selectedBriefForCreative && (
-        <CreativeStudioModal
-          brief={selectedBriefForCreative.brief}
-          businessName={selectedBriefForCreative.businessName}
-          assets={selectedBriefForCreative.assets}
-          onClose={() => setSelectedBriefForCreative(null)}
-        />
+        <Suspense fallback={null}>
+          <CreativeStudioModal
+            brief={selectedBriefForCreative.brief}
+            businessName={selectedBriefForCreative.businessName}
+            assets={selectedBriefForCreative.assets}
+            onClose={() => setSelectedBriefForCreative(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

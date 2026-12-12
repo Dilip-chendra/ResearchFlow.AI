@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import {
   Target,
   ShieldAlert,
@@ -47,8 +47,16 @@ import { ChangeRadarSection } from './ChangeRadarSection';
 import { DecisionLedgerSection } from './DecisionLedgerSection';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
+const CustomerIntelligencePanel = React.lazy(() =>
+  import('./CustomerIntelligencePanel').then((m) => ({ default: m.CustomerIntelligencePanel }))
+);
+const MarketSizingPanel = React.lazy(() =>
+  import('./MarketSizingPanel').then((m) => ({ default: m.MarketSizingPanel }))
+);
+
 export const WarRoomView: React.FC = () => {
   const { activeWorkspace, addToast, setActiveView } = useWorkspace();
+  const [warRoomSubTab, setWarRoomSubTab] = useState<'command' | 'customer' | 'market'>('command');
   const [perspective, setPerspective] = useState<WarRoomRolePerspective>('all');
   const [overview, setOverview] = useState<WarRoomOverviewResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -230,10 +238,71 @@ export const WarRoomView: React.FC = () => {
     );
   }
 
+  const renderWarRoomSubTabs = () => (
+    <div className="flex items-center gap-1.5 bg-zinc-100 p-1 rounded-xl border border-zinc-200">
+      <button
+        type="button"
+        onClick={() => setWarRoomSubTab('command')}
+        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+          warRoomSubTab === 'command' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+        }`}
+      >
+        Command Overview
+      </button>
+      <button
+        type="button"
+        onClick={() => setWarRoomSubTab('customer')}
+        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+          warRoomSubTab === 'customer' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+        }`}
+      >
+        Voice of Customer (2B)
+      </button>
+      <button
+        type="button"
+        onClick={() => setWarRoomSubTab('market')}
+        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+          warRoomSubTab === 'market' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+        }`}
+      >
+        Market Sizing (2C)
+      </button>
+    </div>
+  );
+
+  // VOICE OF CUSTOMER / MARKET SIZING LAZY PANELS
+  if (warRoomSubTab === 'customer' || warRoomSubTab === 'market') {
+    return (
+      <div className="space-y-6 pb-16">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-zinc-200 rounded-2xl p-4 shadow-2xs">
+          <div>
+            <h2 className="text-lg font-extrabold text-zinc-950 tracking-tight">MARKET WAR ROOM</h2>
+            <p className="text-xs text-zinc-500">
+              {warRoomSubTab === 'customer'
+                ? 'Customer Intelligence & Community Pain Clustering ($0)'
+                : 'Deterministic TAM / SAM / SOM & Official Macro Benchmarks (0 LLM tokens)'}
+            </p>
+          </div>
+          {renderWarRoomSubTabs()}
+        </div>
+        <Suspense
+          fallback={
+            <div className="p-10 text-center text-xs text-zinc-500 bg-white border border-zinc-200 rounded-2xl">
+              Loading strategic intelligence module...
+            </div>
+          }
+        >
+          {warRoomSubTab === 'customer' ? <CustomerIntelligencePanel /> : <MarketSizingPanel />}
+        </Suspense>
+      </div>
+    );
+  }
+
   // EMPTY STATE (Section 6 of requirements)
   if (!overview || !overview.marketModel) {
     return (
-      <div className="max-w-4xl mx-auto py-12 px-4">
+      <div className="max-w-4xl mx-auto py-8 px-4 space-y-5">
+        <div className="flex justify-end">{renderWarRoomSubTabs()}</div>
         <div className="p-10 rounded-2xl border-2 border-dashed border-zinc-200 bg-white text-center space-y-6 shadow-sm">
           <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center mx-auto text-[#0B5D4B]">
             <Target className="w-8 h-8" />
@@ -284,6 +353,8 @@ export const WarRoomView: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-16">
+      <div className="flex justify-end -mb-4">{renderWarRoomSubTabs()}</div>
+
       {/* 1. WAR ROOM TOP HERO & TITLE */}
       <div className="bg-white rounded-2xl border border-zinc-200 p-5 md:p-7 shadow-xs relative overflow-hidden min-w-0">
         <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-emerald-50/50 via-purple-50/30 to-transparent pointer-events-none rounded-bl-full" />

@@ -1,8 +1,21 @@
 import crypto from 'crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Router, Request, Response } from 'express';
-import { db, DEMO_WORKSPACE_ID, FOUNDER_EMAIL } from '../db/store';
+import { db, DEMO_WORKSPACE_ID, FOUNDER_EMAIL, getSessionJwtSecret } from '../db/store';
+import { neonAdapter } from '../db/neonAdapter';
+import { freeProviderRegistry } from '../connectors/gateway/providerRegistry';
+import { universalProviderGateway } from '../connectors/gateway/providerGateway';
+import { deterministicToolRouter } from '../connectors/gateway/deterministicToolRouter';
+import { getZeroPaidPolicySnapshot } from '../policy/zeroPaidPolicy';
+import '../connectors/providers';
 import { researchService, verifyWorkerSignature } from '../services/researchService';
+import { competitorIntelligenceService } from '../services/competitorIntelligenceService';
+import { customerIntelligenceService } from '../services/customerIntelligenceService';
+import { marketSizingService } from '../services/marketSizingService';
+import { safeStreamableMcpClient } from '../connectors/mcp/safeMcpClient';
+import { autonomousPlannerService } from '../services/autonomousPlannerService';
+import { autonomousOrchestratorService } from '../services/autonomousOrchestratorService';
+import { intelligenceMemoryService } from '../services/intelligenceMemoryService';
 import { validateSafeUrl } from '../crawler/ssrfGuard';
 import { conflictService } from '../services/conflictService';
 import { evaluationService } from '../services/evaluationService';
@@ -32,6 +45,7 @@ import { DEFAULT_PLANS, getPlanById } from '../billing/planCatalog';
 import { razorpayService } from '../billing/razorpayService';
 import { entitlementEngine } from '../billing/entitlementEngine';
 import { aiGateway } from '../ai/gateway';
+import { deriveDomainSubkey } from '../ai/security/cryptoVault';
 import { User, Workspace, ActionableTaskItem, ExecutionTask, JobStatus, AIProviderType } from '../types';
 import { signalMonitoringService } from '../services/signalMonitoringService';
 import { emailService } from '../services/emailService';
@@ -39,16 +53,42 @@ import { intelligenceAdvantageService } from '../services/intelligenceAdvantageS
 import { intelligenceGraphService } from '../services/intelligenceGraphService';
 import { evidenceIntelligenceEngine } from '../services/evidenceIntelligenceEngine';
 import { opportunityDiscoveryEngine } from '../services/opportunityDiscoveryEngine';
+import { temporalAnalyticsService } from '../services/temporalAnalyticsService';
+import { industryIntelligenceService } from '../services/industryIntelligenceService';
+import { dataGovernanceService } from '../services/dataGovernanceService';
 import { decisionLearningService } from '../services/decisionLearningService';
+import { biOperatingSystemService } from '../services/biOperatingSystemService';
+import { productAnalyticsService } from '../services/productAnalyticsService';
+import { evaluateClosedBetaSignupAdmission, getClosedBetaPublicStatus } from '../policy/betaAccessPolicy';
 import { moatEvaluationService } from '../services/moatEvaluationService';
 import { extractAndParseJson } from '../utils/jsonParser';
 
 export const apiRouter = Router();
 
+// Ensure Express 4 forwards both sync throws and async rejections from every route handler to our error middleware
+for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+  const orig = (apiRouter as any)[method].bind(apiRouter);
+  (apiRouter as any)[method] = (path: any, ...handlers: any[]) =>
+    orig(
+      path,
+      ...handlers.map((h) =>
+        typeof h === 'function' && h.length < 4
+          ? (req: Request, res: Response, next: any) => {
+              try {
+                return Promise.resolve(h(req, res, next)).catch(next);
+              } catch (syncErr) {
+                return next(syncErr);
+              }
+            }
+          : h
+      )
+    );
+}
+
 const GOOGLE_JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number; failClosed?: boolean } {
   const now = Date.now();
   const existing = rateLimitBuckets.get(key);
   if (!existing || now > existing.resetAt) {
@@ -60,6 +100,47 @@ function checkRateLimit(key: string, maxRequests: number, windowMs: number): { a
     return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
   }
   return { allowed: true, retryAfterSec: 0 };
+}
+
+async function checkDistributedRouteRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number; failClosed?: boolean }> {
+  const distributed = await neonAdapter.checkDistributedRateLimit(key, maxRequests, windowMs);
+  if (distributed !== null) {
+    return distributed;
+  }
+  return checkRateLimit(key, maxRequests, windowMs);
+}
+
+function getClientIp(req: Request): string {
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function getTrustedServerOrigin(): string {
+  const configured = (process.env.APP_URL || '').trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // ignore invalid APP_URL
+    }
+  }
+  const vercelUrl = (process.env.VERCEL_URL || '').trim();
+  if (vercelUrl) {
+    const withScheme = vercelUrl.startsWith('http') ? vercelUrl : `https://${vercelUrl}`;
+    try {
+      return new URL(withScheme).origin;
+    } catch {
+      // ignore invalid VERCEL_URL
+    }
+  }
+  const port = Number(process.env.PORT || 3001);
+  return `http://127.0.0.1:${port}`;
 }
 
 function getRequestToken(req: Request): string {
@@ -75,11 +156,26 @@ function sendHttpError(res: Response, status: number, error: string, code?: stri
 
 // Security headers + rate limiting + Neon sync + FAIL-CLOSED authentication & tenant isolation middleware
 apiRouter.use(async (req, res, next) => {
+  const reqStartNs = process.hrtime.bigint();
+  const origEnd = res.end.bind(res);
+  res.end = ((...args: any[]) => {
+    try {
+      if (!res.headersSent) {
+        const durMs = Number(process.hrtime.bigint() - reqStartNs) / 1e6;
+        res.setHeader('Server-Timing', `rf-api;dur=${durMs.toFixed(1)}`);
+      }
+    } catch {
+      // ignore timing header errors
+    }
+    return (origEnd as any)(...args);
+  }) as any;
+
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('X-XSS-Protection', '0');
+  res.setHeader('Cache-Control', 'private, no-store');
 
   if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -88,10 +184,21 @@ apiRouter.use(async (req, res, next) => {
   const correlationId = String(req.headers['x-correlation-id'] || `api_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   res.setHeader('x-correlation-id', correlationId);
 
+  const reqPathLower = (req.path || '').toLowerCase();
+  const skipSync = req.method === 'OPTIONS' || reqPathLower === '/health' || reqPathLower === '/billing/plans';
+  const forceFullSync =
+    (req.method !== 'GET' && req.method !== 'HEAD') ||
+    reqPathLower.startsWith('/auth/') ||
+    reqPathLower.startsWith('/workspace/') ||
+    reqPathLower.startsWith('/admin/') ||
+    reqPathLower.startsWith('/byok') ||
+    reqPathLower.startsWith('/share/') ||
+    reqPathLower.startsWith('/billing/');
+
   try {
     await db.ensureHydrated();
-    if (req.method !== 'OPTIONS') {
-      await db.syncIncrementalFromNeon();
+    if (!skipSync) {
+      await db.syncIncrementalFromNeon(forceFullSync);
     }
   } catch (err: any) {
     logger.warn(`[API] [${correlationId}] Middleware sync warning:`, err?.message || err);
@@ -99,7 +206,7 @@ apiRouter.use(async (req, res, next) => {
 
   if (req.method !== 'OPTIONS') {
     const reqPath = (req.path || '').toLowerCase();
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const clientIp = getClientIp(req);
 
     // Strict Production Fail-Closed Database Guard (never silently fall back to local JSON or demo fixtures)
     if (db.isProductionDatabaseUnavailable() && !['/health', '/billing/plans'].includes(reqPath)) {
@@ -112,28 +219,35 @@ apiRouter.use(async (req, res, next) => {
       });
     }
 
-    // Sliding-window rate limits on auth & expensive operations
+    // Sliding-window rate limits on auth & expensive operations (cross-instance DB backed when Postgres configured)
     if (reqPath.startsWith('/auth/') && reqPath !== '/auth/me' && reqPath !== '/auth/profile') {
-      const rl = checkRateLimit(`auth:${clientIp}:${reqPath}`, 40, 60_000);
+      const rl = await checkDistributedRouteRateLimit(`auth:${clientIp}:${reqPath}`, 40, 60_000);
       if (!rl.allowed) {
         db.recordOperationalMetric('rate_limit');
         res.setHeader('Retry-After', String(rl.retryAfterSec));
+        if (rl.failClosed) {
+          return res.status(503).json({ error: 'Distributed rate limiter unavailable.', code: 'RATE_LIMIT_UNAVAILABLE', retryAfterSec: rl.retryAfterSec });
+        }
         return res.status(429).json({ error: 'Too many authentication attempts. Please wait briefly.', retryAfterSec: rl.retryAfterSec });
       }
     } else if (
       req.method === 'POST' &&
       (reqPath === '/research/jobs' || reqPath === '/company/crawl' || reqPath === '/ai/openrouter/collaborate')
     ) {
-      const rl = checkRateLimit(`heavy:${clientIp}:${reqPath}`, 20, 60_000);
+      const rl = await checkDistributedRouteRateLimit(`heavy:${clientIp}:${reqPath}`, 20, 60_000);
       if (!rl.allowed) {
         db.recordOperationalMetric('rate_limit');
         res.setHeader('Retry-After', String(rl.retryAfterSec));
+        if (rl.failClosed) {
+          return res.status(503).json({ error: 'Distributed rate limiter unavailable.', code: 'RATE_LIMIT_UNAVAILABLE', retryAfterSec: rl.retryAfterSec });
+        }
         return res.status(429).json({ error: 'Rate limit exceeded for heavy intelligence operation.', retryAfterSec: rl.retryAfterSec });
       }
     }
 
     const isPublicRoute =
       reqPath === '/health' ||
+      reqPath === '/auth/beta-status' ||
       reqPath === '/auth/login' ||
       reqPath === '/auth/signup' ||
       reqPath === '/auth/register' ||
@@ -147,6 +261,7 @@ apiRouter.use(async (req, res, next) => {
       reqPath === '/billing/webhook' ||
       reqPath === '/internal/worker/advance-job' ||
       reqPath === '/internal/worker/sweep-stalled' ||
+      reqPath === '/internal/worker/sweep-monitors' ||
       reqPath.startsWith('/share/research/');
 
     if (!isPublicRoute) {
@@ -168,9 +283,25 @@ apiRouter.use(async (req, res, next) => {
         return sendHttpError(res, 403, 'Account suspended. Contact administrator.', 'ACCOUNT_SUSPENDED');
       }
 
-      // Enforce upfront strict workspace boundary whenever x-workspace-id is provided (prevents 500 catch blocks leaking)
+      // Enforce upfront strict workspace boundary UNCONDITIONALLY (prevents DEMO_READ_ONLY bypass when x-workspace-id is omitted)
       const requestedWsId = ((req.headers['x-workspace-id'] as string) || '').trim();
-      if (requestedWsId) {
+      const isSensitiveRoute =
+        reqPath.startsWith('/byok') ||
+        reqPath.startsWith('/workspace/members') ||
+        reqPath.startsWith('/ai/bansos/config') ||
+        reqPath.startsWith('/ai/bansos/reset') ||
+        reqPath.startsWith('/ai/openrouter/') ||
+        reqPath.startsWith('/billing/');
+      if (isDemoSandbox && isSensitiveRoute && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        return sendHttpError(
+          res,
+          403,
+          'Demo mode cannot modify credentials, billing, AI routing configs, or workspace members.',
+          'DEMO_READ_ONLY'
+        );
+      }
+
+      if (requestedWsId || isDemoSandbox || user?.id === 'usr_demo_founder') {
         try {
           const authorizedWsId = getWorkspaceId(req, res);
           // Enforce immutable read-only shared reference ws_demo_sandbox: anonymous visitors may not mutate shared demo data
@@ -196,6 +327,12 @@ apiRouter.use(async (req, res, next) => {
   }
 
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const mutateWsId = ((req.headers['x-workspace-id'] as string) || '').trim();
+    if (mutateWsId && !reqPathLower.startsWith('/research/insights/summary')) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) invalidateExecutiveSummaryCache(mutateWsId);
+      });
+    }
     const origJson = res.json.bind(res);
     let flushed = false;
     res.json = ((body?: any) => {
@@ -455,8 +592,12 @@ apiRouter.post('/profile/avatar', handleUploadAvatar);
 apiRouter.delete('/auth/profile/avatar', handleRemoveAvatar);
 apiRouter.delete('/profile/avatar', handleRemoveAvatar);
 
+apiRouter.get('/auth/beta-status', (_req: Request, res: Response) => {
+  res.json({ success: true, ...getClosedBetaPublicStatus() });
+});
+
 apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Response) => {
-  const { email, password, name, avatarUrl, workspaceName, businessName, industry, targetAudience } = req.body;
+  const { email, password, name, avatarUrl, workspaceName, businessName, industry, targetAudience, inviteCode } = req.body;
   if (!email || typeof email !== 'string' || !email.trim()) {
     return res.status(400).json({ error: 'Email address is required for registration.' });
   }
@@ -522,12 +663,28 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
       });
     }
 
+    // 1b. Closed-Beta Server-Side Admission Control for brand-new signups
+    const betaAdmission = evaluateClosedBetaSignupAdmission({ email: normalizedEmail, inviteCode });
+    if (!betaAdmission.allowed) {
+      db.recordSecurityEvent({
+        type: 'AUTH_FAILURE',
+        actorEmailMasked: db.maskEmail(normalizedEmail),
+        endpoint: '/api/auth/signup',
+        summary: `Blocked closed-beta signup without valid invite (${betaAdmission.code})`,
+      });
+      return res.status(betaAdmission.statusCode).json({
+        error: betaAdmission.error,
+        code: betaAdmission.code,
+      });
+    }
+
     const { user, token, verificationToken } = await db.registerUserAsync({
       email: normalizedEmail,
       password: password.trim(),
       name: name.trim(),
       avatarUrl,
       emailVerified: false,
+      skipRemoteLookup: true,
     });
 
     // Dispatch verification email when mailer is available
@@ -574,6 +731,7 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
     }
 
     const workspaces = db.getWorkspacesForUser(user.id);
+    productAnalyticsService.recordEvent('signup_completed', activeWorkspaceId || workspaces[0]?.id || 'anonymous');
 
     res.json({
       user,
@@ -591,16 +749,16 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
 
 apiRouter.post('/auth/send-verification', async (req: Request, res: Response) => {
   const user = getAuthUser(req);
-  const targetEmail = (req.body?.email || user?.email || '').toString().trim().toLowerCase();
-  if (!targetEmail) {
-    return res.status(400).json({ error: 'Email address is required.' });
+  if (!user || user.id === 'usr_demo_founder' || !user.email) {
+    return res.status(401).json({ error: 'Authenticated account session required to send email verification.' });
   }
+  const targetEmail = user.email.trim().toLowerCase();
   const token = db.issueEmailVerificationToken(targetEmail);
   if (!token) {
     return res.status(404).json({ error: 'Account not found.' });
   }
   if (!targetEmail.endsWith('.local')) {
-    const origin = `${req.protocol}://${req.get('host') || 'researchflow.ai'}`;
+    const origin = getTrustedServerOrigin();
     await emailService.sendVerificationEmail({
       to: targetEmail,
       verificationToken: token,
@@ -672,6 +830,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
 
   const { user, token } = authResult;
   const workspaces = db.getWorkspacesForUser(user.id);
+  productAnalyticsService.recordEvent('returning_login', workspaces[0]?.id || 'anonymous');
 
   res.json({
     user,
@@ -709,7 +868,13 @@ apiRouter.post('/auth/google', async (req: Request, res: Response) => {
   }
 
   try {
-    const expectedClientId = process.env.GOOGLE_CLIENT_ID;
+    const expectedClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    if (!expectedClientId && (process.env.VERCEL || process.env.NODE_ENV === 'production')) {
+      return res.status(503).json({
+        error: 'Google OAuth client configuration (GOOGLE_CLIENT_ID) is missing in production.',
+        code: 'OAUTH_MISCONFIGURED',
+      });
+    }
     let verifiedPayload: any = null;
 
     // 1. Primary: Cryptographic RS256 JWKS verification using Google's public certificates
@@ -744,6 +909,20 @@ apiRouter.post('/auth/google', async (req: Request, res: Response) => {
     const oauthSub = String(verifiedPayload.sub || '').trim();
     if (!verifiedEmail || !oauthSub) {
       return res.status(400).json({ error: 'Google token missing verified email or subject claim.' });
+    }
+
+    const existingGoogleUser = db.getUserByEmail(verifiedEmail) || (await db.getUserAccountAsync(verifiedEmail));
+    if (!existingGoogleUser) {
+      const betaAdmission = evaluateClosedBetaSignupAdmission({
+        email: verifiedEmail,
+        inviteCode: typeof req.body?.inviteCode === 'string' ? req.body.inviteCode : undefined,
+      });
+      if (!betaAdmission.allowed) {
+        return res.status(betaAdmission.statusCode).json({
+          error: betaAdmission.error,
+          code: betaAdmission.code,
+        });
+      }
     }
 
     const session = db.issueSessionForVerifiedOAuth({
@@ -798,6 +977,29 @@ apiRouter.post('/auth/logout', (req: Request, res: Response) => {
     db.invalidateSession(token);
   }
   res.json({ success: true, message: 'Logged out successfully.' });
+});
+
+// Self-Service Account Deletion (GDPR / Closed Beta removal)
+apiRouter.delete('/auth/account', async (req: Request, res: Response) => {
+  const user = getAuthUser(req);
+  if (!user || user.id === 'usr_demo_founder' || user.id.startsWith('usr_demo_')) {
+    return res.status(401).json({ error: 'Authenticated personal account required for deletion.' });
+  }
+  if (user.isFounder || user.role === 'SUPER_ADMIN') {
+    return res.status(403).json({ error: 'Founder platform administration accounts cannot be self-deleted via UI.' });
+  }
+  const tok = getRequestToken(req);
+  const result = await db.deleteUserAccount(user.id);
+  if (!result.deleted) {
+    return res.status(404).json({ error: 'Account could not be located or deleted.' });
+  }
+  if (tok) db.invalidateSession(tok);
+  productAnalyticsService.recordEvent('account_deleted', result.deletedWorkspaces[0] || 'deleted');
+  res.json({
+    success: true,
+    message: 'Your account, active sessions, and exclusively owned workspace records have been deleted.',
+    deletedWorkspacesCount: result.deletedWorkspaces.length,
+  });
 });
 
 apiRouter.post('/auth/forgot-password', async (req: Request, res: Response) => {
@@ -970,20 +1172,25 @@ apiRouter.get('/workspace/members', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/workspace/members', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req, res);
+  const { workspaceId: wsId, user } = requireAdminMember(req);
   const { name, email, role, title, department } = req.body;
   if (!name || !email) {
     return res.status(400).json({ error: 'Member name and email are required' });
+  }
+  const normalizedRole = String(role || 'REVIEWER').toUpperCase();
+  const ws = db.getWorkspace(wsId);
+  if (normalizedRole === 'OWNER' && ws?.ownerId !== user.id) {
+    return res.status(403).json({ error: 'Only the workspace owner can assign the OWNER role.' });
   }
 
   const member = db.addMember({
     id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     workspaceId: wsId,
-    name: name.trim(),
-    email: email.trim(),
-    role: role || 'REVIEWER',
-    title: title || 'Team Reviewer',
-    department: department || 'General',
+    name: String(name).trim(),
+    email: String(email).trim(),
+    role: (['OWNER', 'ADMIN', 'EDITOR', 'REVIEWER', 'VIEWER'].includes(normalizedRole) ? normalizedRole : 'REVIEWER') as any,
+    title: typeof title === 'string' && title.trim() ? title.trim() : 'Team Reviewer',
+    department: typeof department === 'string' && department.trim() ? department.trim() : 'General',
     avatarUrl: `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80`,
     joinedAt: new Date().toISOString(),
   });
@@ -1018,6 +1225,7 @@ apiRouter.post('/research/discover-competitors', async (req: Request, res: Respo
   if (!businessName && !businessDescription) {
     return res.status(400).json({ error: 'Business name or description is required.' });
   }
+  const wsId = getWorkspaceId(req, res);
 
   try {
     const prompt = `You are an expert market research analyst and competitive intelligence strategist.
@@ -1046,13 +1254,20 @@ Return STRICT JSON only matching this format:
 
     let competitors: Array<{ name: string; url: string; reason: string }> = [];
     try {
-      const result = await aiOrchestrator.executeTask('RESEARCH_EXTRACTION', prompt, {
-        systemInstruction: 'You are an expert market research analyst. Output valid JSON only.',
-        preferredProvider: 'gemini',
-      });
+      const result = await aiGateway.execute<any>(
+        {
+          taskType: 'RESEARCH_EXTRACTION',
+          prompt,
+          systemInstruction: 'You are an expert market research analyst. Output valid JSON only.',
+          workspaceId: wsId,
+        },
+        () => ({ competitors: [] })
+      );
 
-      const parsed = extractAndParseJson<any>(result.output).data;
-      if (Array.isArray(parsed.competitors)) {
+      const parsed = typeof result.data === 'string'
+        ? extractAndParseJson<any>(result.data).data
+        : result.data;
+      if (Array.isArray(parsed?.competitors)) {
         competitors = parsed.competitors;
       } else if (Array.isArray(parsed)) {
         competitors = parsed;
@@ -1244,9 +1459,21 @@ apiRouter.get('/research/jobs/:id', async (req: Request, res: Response) => {
 
 apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  const owned = db.getResearchJob(req.params.id, wsId) || (await db.ensureResearchJobLoaded(req.params.id, wsId));
+  if (!owned || owned.workspaceId !== wsId) {
+    return res.status(404).json({ error: `Research job ${req.params.id} not found in workspace.` });
+  }
+  const runCheck = entitlementEngine.check(wsId, 'RESEARCH_RUN', 1);
+  if (!runCheck.allowed) {
+    return res.status(402).json({
+      error: 'Payment Required',
+      code: 'QUOTA_EXCEEDED',
+      message: runCheck.reason,
+      details: { feature: 'RESEARCH_RUN', planName: runCheck.planName, tier: runCheck.tier },
+    });
+  }
   const requestedMode = (req.body?.mode || req.query.mode || '') as string;
-  const host = req.get('host') || '';
-  const workerOrigin = host ? `${req.protocol}://${host}` : '';
+  const workerOrigin = getTrustedServerOrigin();
   try {
     let job;
     if (requestedMode === 'durable' || (process.env.VERCEL && requestedMode !== 'sync')) {
@@ -1286,8 +1513,7 @@ apiRouter.post('/internal/worker/advance-job', async (req: Request, res: Respons
     });
     return res.status(401).json({ error: 'Invalid or expired worker signature.' });
   }
-  const host = req.get('host') || '';
-  const workerOrigin = host ? `${req.protocol}://${host}` : '';
+  const workerOrigin = getTrustedServerOrigin();
   try {
     const job = await researchService.runServerlessStepBatch(String(jobId), String(workspaceId), workerOrigin);
     await db.flushNeonWrites();
@@ -1300,7 +1526,12 @@ apiRouter.post('/internal/worker/advance-job', async (req: Request, res: Respons
 apiRouter.post('/internal/worker/sweep-stalled', async (req: Request, res: Response) => {
   const cronSecret = (process.env.CRON_SECRET || '').trim();
   const authHeader = String(req.headers['authorization'] || '');
-  const authorizedCron = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+  const expectedBearer = cronSecret ? `Bearer ${cronSecret}` : '';
+  const authorizedCron = Boolean(
+    expectedBearer &&
+      authHeader.length === expectedBearer.length &&
+      crypto.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expectedBearer))
+  );
   const ts = String(req.headers['x-rf-worker-ts'] || '');
   const sig = String(req.headers['x-rf-worker-sig'] || '');
   const authorizedHmac = verifyWorkerSignature('sweep', 'global', ts, sig);
@@ -1310,6 +1541,26 @@ apiRouter.post('/internal/worker/sweep-stalled', async (req: Request, res: Respo
   const sweep = researchService.sweepStalledAndTimedOutJobs();
   await db.flushNeonWrites();
   return res.json({ success: true, ...sweep });
+});
+
+apiRouter.post('/internal/worker/sweep-monitors', async (req: Request, res: Response) => {
+  const cronSecret = (process.env.CRON_SECRET || '').trim();
+  const authHeader = String(req.headers['authorization'] || '');
+  const expectedBearer = cronSecret ? `Bearer ${cronSecret}` : '';
+  const authorizedCron = Boolean(
+    expectedBearer &&
+      authHeader.length === expectedBearer.length &&
+      crypto.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expectedBearer))
+  );
+  const ts = String(req.headers['x-rf-worker-ts'] || '');
+  const sig = String(req.headers['x-rf-worker-sig'] || '');
+  const authorizedHmac = verifyWorkerSignature('sweep-monitors', 'global', ts, sig);
+  if (!authorizedCron && !authorizedHmac) {
+    return res.status(401).json({ error: 'Worker authorization required.' });
+  }
+  const summary = await signalMonitoringService.runBoundedMonitorSweep({ maxTargets: 10 });
+  await db.flushNeonWrites();
+  return res.json({ success: true, ...summary });
 });
 
 apiRouter.post('/research/jobs/:id/advance', async (req: Request, res: Response) => {
@@ -1354,13 +1605,93 @@ apiRouter.delete('/research/jobs/:id', async (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-apiRouter.get('/research/jobs/:id/sources', (req: Request, res: Response) => {
-  const sources = db.listSources(req.params.id);
+function sanitizeShareLink(link: any) {
+  if (!link) return link;
+  const { password, passwordHash, passwordSalt, ...rest } = link;
+  return rest;
+}
+
+function hashSharePassword(password: string): { passwordHash: string; passwordSalt: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
+  return { passwordHash: derived, passwordSalt: salt };
+}
+
+function verifySharePassword(password: string, shareLink: any): boolean {
+  if (!password || !shareLink) return false;
+  if (shareLink.passwordHash && shareLink.passwordSalt) {
+    const derived = crypto.scryptSync(password, shareLink.passwordSalt, 32);
+    const stored = Buffer.from(shareLink.passwordHash, 'hex');
+    return derived.length === stored.length && crypto.timingSafeEqual(derived, stored);
+  }
+  return false;
+}
+
+function getShareUnlockSecret(): Buffer {
+  return deriveDomainSubkey(getSessionJwtSecret(), 'rf-share-unlock-v1');
+}
+
+function createShareUnlockToken(shareLink: any): string {
+  const exp = Date.now() + 15 * 60 * 1000; // 15 min short-lived share scope
+  const payload = Buffer.from(
+    JSON.stringify({ sid: shareLink.id, tok: shareLink.token, exp })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', getShareUnlockSecret()).update(`share:${payload}`).digest('base64url');
+  return `shk_${payload}.${sig}`;
+}
+
+function verifyShareUnlockToken(unlockToken: string | undefined, shareLink: any): boolean {
+  if (!unlockToken || typeof unlockToken !== 'string' || !unlockToken.startsWith('shk_')) return false;
+  try {
+    const [payload, sig] = unlockToken.slice(4).split('.');
+    if (!payload || !sig) return false;
+    const expectedSig = crypto
+      .createHmac('sha256', getShareUnlockSecret())
+      .update(`share:${payload}`)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!decoded.exp || Date.now() > decoded.exp) return false;
+    return decoded.sid === shareLink.id && decoded.tok === shareLink.token;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveOwnedResearchJob(
+  req: Request,
+  res: Response,
+  jobId: string,
+  options: { allowDemoReadOnly?: boolean } = {}
+) {
+  const wsId = getWorkspaceId(req, res);
+  const job = await db.ensureResearchJobLoaded(jobId, wsId);
+  if (job && job.workspaceId === wsId) {
+    return { job, wsId };
+  }
+  if (options.allowDemoReadOnly && wsId === DEMO_WORKSPACE_ID) {
+    const demoJob = await db.ensureResearchJobLoaded(jobId, DEMO_WORKSPACE_ID);
+    if (demoJob && demoJob.workspaceId === DEMO_WORKSPACE_ID) {
+      return { job: demoJob, wsId };
+    }
+  }
+  res.status(404).json({ error: 'Research job not found in this workspace.' });
+  return null;
+}
+
+apiRouter.get('/research/jobs/:id/sources', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const sources = db.listSources(owned.job.id);
   res.json(sources);
 });
 
-apiRouter.get('/research/jobs/:id/evidence', (req: Request, res: Response) => {
-  const evidence = db.listEvidence(req.params.id);
+apiRouter.get('/research/jobs/:id/evidence', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const evidence = db.listEvidence(owned.job.id);
   res.json(evidence);
 });
 
@@ -1370,19 +1701,23 @@ apiRouter.get('/evidence', (req: Request, res: Response) => {
   res.json(evidence);
 });
 
-apiRouter.get('/research/jobs/:id/conflicts', (req: Request, res: Response) => {
-  const conflicts = db.listConflicts(req.params.id);
+apiRouter.get('/research/jobs/:id/conflicts', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const conflicts = db.listConflicts(owned.job.id);
   res.json(conflicts);
 });
 
 apiRouter.post('/conflicts/:id/resolve', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
   const { status, resolutionNotes } = req.body;
   const resolved = conflictService.resolveConflict(
     req.params.id,
     status || 'HUMAN_VERIFIED',
-    resolutionNotes || ''
+    resolutionNotes || '',
+    wsId
   );
-  if (!resolved) return res.status(404).json({ error: 'Conflict item not found' });
+  if (!resolved) return res.status(404).json({ error: 'Conflict item not found in this workspace' });
   res.json(resolved);
 });
 
@@ -1390,26 +1725,40 @@ apiRouter.post('/conflicts/:id/resolve', (req: Request, res: Response) => {
 // Research Item Sharing & Unique Link Generation
 // ----------------------------------------------------
 apiRouter.post('/research/jobs/:id/share', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
+  const authUser = getAuthUser(req);
   const job = db.getResearchJob(req.params.id, wsId);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
   const { scope, permission, password, passwordProtected, expiresAt } = req.body;
-  const token = `rf_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
+  const hasPassword = Boolean(passwordProtected && typeof password === 'string' && password.trim().length > 0);
+  if (passwordProtected && !hasPassword) {
+    return res.status(400).json({ error: 'A non-empty password is required when password protection is enabled.' });
+  }
+  let normalizedExpiresAt: string | undefined;
+  if (expiresAt !== undefined && expiresAt !== null && String(expiresAt).trim() !== '') {
+    const parsedExp = Date.parse(String(expiresAt));
+    if (!Number.isFinite(parsedExp) || parsedExp <= Date.now()) {
+      return res.status(400).json({ error: 'expiresAt must be a valid future ISO timestamp.' });
+    }
+    normalizedExpiresAt = new Date(parsedExp).toISOString();
+  }
+  const hashed = hasPassword ? hashSharePassword(String(password)) : {};
+  const token = `rf_${crypto.randomBytes(12).toString('base64url')}`;
 
   const shareLink = db.createShareLink({
-    id: `sh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `sh_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     token,
     researchJobId: job.id,
     workspaceId: wsId,
     title: `${job.businessName} - Market Intelligence & Research Brief`,
     scope: scope || 'FULL_DOSSIER',
     permission: permission || 'VIEW_ONLY',
-    passwordProtected: !!passwordProtected,
-    password: password || undefined,
-    expiresAt: expiresAt || undefined,
-    createdById: 'usr_default_founder',
-    createdByName: 'Alex Chen',
+    passwordProtected: hasPassword,
+    ...hashed,
+    expiresAt: normalizedExpiresAt,
+    createdById: authUser?.id || 'usr_owner',
+    createdByName: authUser?.name || 'Workspace Member',
     createdAt: new Date().toISOString(),
     viewsCount: 0,
     isActive: true,
@@ -1419,22 +1768,74 @@ apiRouter.post('/research/jobs/:id/share', (req: Request, res: Response) => {
     workspaceId: wsId,
     researchJobId: job.id,
     eventType: 'share_link_created',
-    summary: `Generated unique share link for "${job.businessName}" (${shareLink.scope}, ${shareLink.permission})`,
-    details: { token: shareLink.token, scope: shareLink.scope, permission: shareLink.permission },
+    summary: `Generated unique share link for "${job.businessName}" (${shareLink.scope}, ${shareLink.permission}, protected=${hasPassword})`,
+    details: { shareId: shareLink.id, scope: shareLink.scope, permission: shareLink.permission, passwordProtected: hasPassword },
   });
 
-  res.json(shareLink);
+  res.json(sanitizeShareLink(shareLink));
 });
 
-apiRouter.get('/research/jobs/:id/share-links', (req: Request, res: Response) => {
-  const links = db.listShareLinks(req.params.id);
-  res.json(links);
+apiRouter.get('/research/jobs/:id/share-links', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id);
+  if (!owned) return;
+  const links = db.listShareLinks(owned.job.id).filter((l) => l.workspaceId === owned.wsId);
+  res.json(links.map(sanitizeShareLink));
 });
 
 apiRouter.delete('/research/share-links/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const existing = db.getShareLink(req.params.id);
+  if (!existing || existing.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Share link not found in this workspace' });
+  }
   const ok = db.revokeShareLink(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Share link not found' });
   res.json({ success: true });
+});
+
+apiRouter.post('/share/research/:token/unlock', async (req: Request, res: Response) => {
+  const clientIp = getClientIp(req);
+  const rl = await checkDistributedRouteRateLimit(`share_unlock:${clientIp}:${req.params.token}`, 10, 5 * 60_000);
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    if (rl.failClosed) {
+      return res.status(503).json({
+        error: 'Distributed rate limiter unavailable. Cannot verify share unlock securely.',
+        code: 'RATE_LIMIT_UNAVAILABLE',
+        retryAfterSec: rl.retryAfterSec,
+      });
+    }
+    return res.status(429).json({
+      error: 'Too many unlock attempts. Please wait before trying again.',
+      code: 'RATE_LIMITED',
+      retryAfterSec: rl.retryAfterSec,
+    });
+  }
+
+  const shareLink = db.getShareLinkByToken(req.params.token);
+  if (!shareLink) {
+    return res.status(404).json({ error: 'Share link not found, inactive, or has been revoked.' });
+  }
+  if (shareLink.expiresAt && new Date(shareLink.expiresAt).getTime() < Date.now()) {
+    return res.status(410).json({ error: 'This research share link has expired.' });
+  }
+  if (!shareLink.passwordProtected) {
+    return res.json({ unlocked: true, unlockToken: createShareUnlockToken(shareLink), expiresInSeconds: 900 });
+  }
+
+  const submittedPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!verifySharePassword(submittedPassword, shareLink)) {
+    db.recordSecurityEvent({
+      type: 'AUTH_FAILURE',
+      targetWorkspaceId: shareLink.workspaceId,
+      endpoint: req.originalUrl,
+      summary: `Invalid share password attempt for token ${shareLink.id}`,
+    });
+    return res.status(401).json({ error: 'Invalid share password.', code: 'INVALID_SHARE_PASSWORD' });
+  }
+
+  const unlockToken = createShareUnlockToken(shareLink);
+  res.json({ unlocked: true, unlockToken, expiresInSeconds: 900 });
 });
 
 // Public resolver for shared research links
@@ -1448,6 +1849,22 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
     return res.status(410).json({ error: 'This research share link has expired.' });
   }
 
+  if (shareLink.passwordProtected) {
+    const authHdr = String(req.headers['authorization'] || '');
+    const tokenFromAuth = authHdr.startsWith('Share ') ? authHdr.slice(6).trim() : '';
+    const unlockToken =
+      (req.headers['x-share-unlock-token'] as string) ||
+      tokenFromAuth;
+
+    if (!verifyShareUnlockToken(unlockToken, shareLink)) {
+      return res.status(401).json({
+        requiresPassword: true,
+        code: 'SHARE_PASSWORD_REQUIRED',
+        error: 'Password verification required to view this protected research dossier.',
+      });
+    }
+  }
+
   db.incrementShareLinkViews(shareLink.id);
 
   const job = db.getResearchJob(shareLink.researchJobId, shareLink.workspaceId);
@@ -1458,10 +1875,27 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
   const conflicts = db.listConflicts(job.id);
   const intelligence = db.getIntelligenceByJobId(job.id);
   const campaignBrief = db.getCampaignBriefByJobId(job.id);
-  const reviews = db.listReviewAssignments(job.id);
+  const sanitizedReviews =
+    shareLink.scope === 'FULL_DOSSIER'
+      ? db.listReviewAssignments(job.id).map((r) => ({
+          id: r.id,
+          researchJobId: r.researchJobId,
+          targetSection: r.targetSection,
+          noteContextSnippet: r.noteContextSnippet,
+          assignedToName: r.assignedToName,
+          assignedToRole: r.assignedToRole,
+          assignedByName: r.assignedByName,
+          priority: r.priority,
+          status: r.status,
+          instructions: r.instructions,
+          reviewerFeedback: r.reviewerFeedback,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+        }))
+      : [];
 
   res.json({
-    shareLink,
+    shareLink: sanitizeShareLink(shareLink),
     job: {
       id: job.id,
       businessName: job.businessName,
@@ -1489,7 +1923,7 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
         : [],
     sources: shareLink.scope === 'FULL_DOSSIER' ? sources : [],
     conflicts: shareLink.scope === 'FULL_DOSSIER' ? conflicts : [],
-    reviews,
+    reviews: sanitizedReviews,
   });
 });
 
@@ -1498,6 +1932,7 @@ apiRouter.get('/share/research/:token', (req: Request, res: Response) => {
 // ----------------------------------------------------
 apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  const actor = getAuthUser(req);
   const job = db.getResearchJob(req.params.id, wsId);
   if (!job) return res.status(404).json({ error: 'Research job not found' });
 
@@ -1511,7 +1946,9 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
   } = req.body;
 
   const member = db.getMember(memberId);
-  if (!member) return res.status(400).json({ error: 'Selected team member not found' });
+  if (!member || member.workspaceId !== wsId) {
+    return res.status(400).json({ error: 'Selected team member not found in this workspace' });
+  }
 
   const assignment = db.createReviewAssignment({
     id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1524,8 +1961,8 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
     assignedToEmail: member.email,
     assignedToAvatar: member.avatarUrl,
     assignedToRole: member.title || member.role,
-    assignedByMemberId: 'usr_default_founder',
-    assignedByName: 'Alex Chen',
+    assignedByMemberId: actor?.id || 'usr_member',
+    assignedByName: actor?.name || actor?.displayName || 'Workspace Member',
     priority: priority || 'HIGH',
     dueDate: dueDate || undefined,
     instructions: instructions || 'Please review this research item and verify competitive findings.',
@@ -1560,8 +1997,10 @@ apiRouter.post('/research/jobs/:id/assign-review', (req: Request, res: Response)
   res.json(assignment);
 });
 
-apiRouter.get('/research/jobs/:id/reviews', (req: Request, res: Response) => {
-  const reviews = db.listReviewAssignments(req.params.id);
+apiRouter.get('/research/jobs/:id/reviews', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const reviews = db.listReviewAssignments(owned.job.id, owned.job.workspaceId);
   res.json(reviews);
 });
 
@@ -1572,6 +2011,11 @@ apiRouter.get('/research/reviews', (req: Request, res: Response) => {
 });
 
 apiRouter.patch('/research/reviews/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const existing = db.getReviewAssignment(req.params.id);
+  if (!existing || existing.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Review assignment not found in this workspace' });
+  }
   const { status, reviewerFeedback } = req.body;
   const updated = db.updateReviewAssignment(req.params.id, {
     status,
@@ -1595,24 +2039,255 @@ apiRouter.patch('/research/reviews/:id', (req: Request, res: Response) => {
 });
 
 apiRouter.delete('/research/reviews/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const existing = db.getReviewAssignment(req.params.id);
+  if (!existing || existing.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Review assignment not found in this workspace' });
+  }
   const ok = db.deleteReviewAssignment(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Review assignment not found' });
   res.json({ success: true });
 });
 
 // ----------------------------------------------------
-// Executive Insights & Summary (Gemini Powered)
+// Fast Workspace Overview Bootstrap Endpoint (Single-RTT Projection)
 // ----------------------------------------------------
-apiRouter.get('/research/insights/summary', async (req: Request, res: Response) => {
+const CATEGORY_COLORS_MAP: Record<string, string> = {
+  Pricing: '#0B5D4B',
+  Positioning: '#199E80',
+  Features: '#0ea5e9',
+  Audience: '#10b981',
+  Messaging: '#8b5cf6',
+  Differentiators: '#f59e0b',
+  'Pain Points': '#ef4444',
+  'Potential Gaps': '#ec4899',
+  'Trust Signals': '#14b8a6',
+  Product: '#64748b',
+  'Call To Action': '#f97316',
+};
+
+function computeCategoryBreakdown(items: any[]) {
+  const map: Record<string, any> = {};
+  for (const item of items) {
+    const cat = item.category || 'Product';
+    if (!map[cat]) {
+      map[cat] = {
+        category: cat,
+        total: 0,
+        highConfidence: 0,
+        medConfidence: 0,
+        lowConfidence: 0,
+        facts: 0,
+        inferences: 0,
+        recommendations: 0,
+        warnings: 0,
+        color: CATEGORY_COLORS_MAP[cat] || '#94a3b8',
+      };
+    }
+    const bucket = map[cat];
+    bucket.total += 1;
+    if (item.confidence === 'HIGH') bucket.highConfidence += 1;
+    else if (item.confidence === 'MEDIUM') bucket.medConfidence += 1;
+    else bucket.lowConfidence += 1;
+    if (item.evidenceType === 'FACT') bucket.facts += 1;
+    else if (item.evidenceType === 'INFERENCE') bucket.inferences += 1;
+    else if (item.evidenceType === 'RECOMMENDATION') bucket.recommendations += 1;
+    else if (item.evidenceType === 'WARNING') bucket.warnings += 1;
+  }
+  return Object.values(map).sort((a, b) => b.total - a.total);
+}
+
+apiRouter.get('/overview/summary', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  const jobs = db.listResearchJobs(wsId);
+  const tasks = db.listTasks(wsId);
+  const allEvidence = db.listAllEvidenceForWorkspace(wsId);
+  const activity = db.listAuditEvents(wsId, 8);
+  const warRoom = warRoomService.getWarRoomOverview(wsId);
+  const decisions = db.getStrategicDecisions(wsId);
+  const companyProfile = await companyIntelligenceService.getOrInitProfile(wsId).catch(() => null);
+
+  const activeStatuses = new Set([
+    'queued',
+    'validating',
+    'researching',
+    'extracting',
+    'normalizing',
+    'analyzing',
+    'generating',
+    'generating_tasks',
+    'quality_check',
+    'validating_output',
+  ]);
+  const reviewQueueJobs = jobs.filter((j) => j.status === 'awaiting_review');
+  const activeJobs = jobs.filter((j) => activeStatuses.has(j.status));
+  const completedJobs = jobs.filter((j) => j.status === 'completed' || j.status === 'approved');
+
+  const corroboratedEvidenceCount = allEvidence.filter(
+    (e) =>
+      e.isVerified ||
+      e.verificationStatus === 'USER_CONFIRMED' ||
+      e.verificationStatus === 'CORROBORATED' ||
+      e.verificationStatus === 'SOURCE_SUPPORTED'
+  ).length;
+  const conflictingEvidence = allEvidence.filter((e) => e.verificationStatus === 'CONFLICTING');
+  const pendingDecisions = decisions.filter((d) => d.status === 'PENDING_EVALUATION');
+  const closedDecisions = decisions.filter((d) => d.status !== 'PENDING_EVALUATION');
+  const pendingTasks = tasks.filter((t) => t.status !== 'COMPLETED');
+  const completedTasks = tasks.filter((t) => t.status === 'COMPLETED');
+
+  const byJobMap: Record<string, { stats: any[]; totalCount: number }> = {};
+  const jobIdsPresent = new Set<string>(allEvidence.map((e) => e.researchJobId).filter(Boolean));
+  for (const jId of jobIdsPresent) {
+    const subset = allEvidence.filter((e) => e.researchJobId === jId);
+    byJobMap[jId] = { stats: computeCategoryBreakdown(subset), totalCount: subset.length };
+  }
+
+  const slimJob = (j: any) => ({
+    id: j.id,
+    workspaceId: j.workspaceId,
+    businessName: j.businessName,
+    campaignObjective: j.campaignObjective,
+    status: j.status,
+    progressPercent: j.progressPercent,
+    currentStage: j.currentStage,
+    currentStepMessage: j.currentStepMessage,
+    sourcesCount: j.sourcesCount || 0,
+    evidenceCount: j.evidenceCount || 0,
+    conflictsCount: j.conflictsCount || 0,
+    createdAt: j.createdAt,
+    completedAt: j.completedAt,
+    lastHeartbeatAt: j.lastHeartbeatAt,
+  });
+
+  res.json({
+    metrics: {
+      totalJobs: jobs.length,
+      activeJobsCount: activeJobs.length,
+      reviewQueueCount: reviewQueueJobs.length,
+      completedJobsCount: completedJobs.length,
+      totalEvidenceCount: allEvidence.length,
+      corroboratedEvidenceCount,
+      conflictingCount: conflictingEvidence.length,
+      recentMovesCount: warRoom.recentMoves?.length || 0,
+      threatsCount: warRoom.threats?.length || 0,
+      opportunitiesCount: warRoom.opportunities?.length || 0,
+      pendingDecisionsCount: pendingDecisions.length,
+      closedDecisionsCount: closedDecisions.length,
+      totalTasksCount: tasks.length,
+      pendingTasksCount: pendingTasks.length,
+      completedTasksCount: completedTasks.length,
+      activityCount: activity.length,
+      profileCompleteness: companyProfile?.profileCompleteness ?? 0,
+      isWorkspaceInitialized:
+        jobs.length > 0 || allEvidence.length > 0 || Boolean(warRoom?.marketModel),
+    },
+    activeJobs: activeJobs.slice(0, 6).map(slimJob),
+    reviewQueueJobs: reviewQueueJobs.slice(0, 4).map(slimJob),
+    completedJobs: completedJobs.slice(0, 4).map(slimJob),
+    pendingTasks: pendingTasks.slice(0, 5),
+    completedTasks: completedTasks.slice(0, 3),
+    conflictingEvidence: conflictingEvidence.slice(0, 4).map((ce) => ({
+      id: ce.id,
+      researchJobId: ce.researchJobId,
+      sourceTitle: ce.sourceTitle,
+      sourceUrl: ce.sourceUrl,
+      claim: ce.claim,
+    })),
+    recentEvidence: allEvidence.slice(0, 4).map((e) => ({
+      id: e.id,
+      researchJobId: e.researchJobId,
+      verificationStatus: e.verificationStatus,
+      isVerified: e.isVerified,
+      evidenceType: e.evidenceType,
+      sourceTitle: e.sourceTitle,
+      sourceUrl: e.sourceUrl,
+      claim: e.claim,
+    })),
+    recentMoves: (warRoom.recentMoves || []).slice(0, 4),
+    threats: (warRoom.threats || []).slice(0, 4),
+    opportunities: (warRoom.opportunities || []).slice(0, 4),
+    pendingDecisions: pendingDecisions.slice(0, 4),
+    recentActivity: activity.slice(0, 6),
+    missingProfileFields: companyProfile?.missingFields || [],
+    biCommandSummary: {
+      activeWatchlistsCount: db.listBiWatchlistItems(wsId).length,
+      unreadFeedCount: db.listBiFeedEvents(wsId, { unreadOnly: true, limit: 100 }).length,
+      industrySlug: industryIntelligenceService.getPersonalizationProfile(wsId).industrySlug,
+      primaryBuyerSegment: industryIntelligenceService.getPersonalizationProfile(wsId).primaryBuyerSegment,
+      topOpportunity: opportunityDiscoveryEngine.scoreOpportunitiesWeighted(wsId)[0] || null,
+    },
+    categoryDistribution: {
+      totalEvidenceCount: allEvidence.length,
+      allStats: computeCategoryBreakdown(allEvidence),
+      byJob: byJobMap,
+      jobOptions: jobs.slice(0, 20).map((j) => ({ id: j.id, businessName: j.businessName })),
+    },
+  });
+});
+
+// ----------------------------------------------------
+// Executive Insights & Summary (Cached + Non-Blocking Fast Mode)
+// ----------------------------------------------------
+const executiveSummaryCache = new Map<string, { fingerprint: string; summary: any; cachedAt: number }>();
+const EXECUTIVE_SUMMARY_CACHE_TTL_MS = 10 * 60_000;
+
+export function invalidateExecutiveSummaryCache(workspaceId?: string): void {
+  if (!workspaceId) executiveSummaryCache.clear();
+  else executiveSummaryCache.delete(workspaceId);
+}
+
+apiRouter.get('/research/insights/summary', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
   const workspace = db.getWorkspace(wsId);
   const jobs = db.listResearchJobs(wsId);
-  const evidenceList = db.listAllEvidenceForWorkspace(wsId);
+  const evidenceList = db
+    .listAllEvidenceForWorkspace(wsId)
+    .filter((e) => e.providerId !== 'fred_api');
   const conflicts = db.listConflictsForWorkspace(wsId);
 
   const targetBusinessName = workspace?.businessName || jobs[0]?.businessName || workspace?.name || 'Your Business';
   const targetDescription = workspace?.description || jobs[0]?.businessDescription || 'Market intelligence and strategic positioning workspace.';
   const targetAudience = workspace?.targetAudience || jobs[0]?.targetAudience || 'Target audience and market decision makers';
+  const fingerprint = `${jobs.length}:${evidenceList.length}:${jobs[0]?.completedAt || jobs[0]?.lastHeartbeatAt || jobs[0]?.createdAt || ''}:${jobs[0]?.status || ''}:${conflicts.length}`;
+
+  const cached = executiveSummaryCache.get(wsId);
+  if (
+    cached &&
+    cached.fingerprint === fingerprint &&
+    Date.now() - cached.cachedAt < EXECUTIVE_SUMMARY_CACHE_TTL_MS
+  ) {
+    return res.json({ ...cached.summary, cacheHit: true });
+  }
+
+  // Non-blocking fast deterministic summary on initial dashboard render unless ?mode=ai is requested
+  if (String(req.query.mode || 'fast') === 'fast') {
+    const domains = Array.from(
+      new Set(
+        evidenceList
+          .map((e) => {
+            try {
+              return e.sourceUrl ? new URL(e.sourceUrl).hostname : '';
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean)
+      )
+    );
+    const fastSummary = geminiAIService.heuristicExecutiveSummary(
+      {
+        businessName: targetBusinessName,
+        businessDescription: targetDescription,
+        targetAudience,
+        latestJobs: jobs,
+        evidenceList,
+        conflictsCount: conflicts.filter((c) => c.status === 'UNRESOLVED').length,
+      },
+      domains
+    );
+    return res.json({ ...fastSummary, synthesisMode: 'DETERMINISTIC_FAST', cacheHit: false });
+  }
 
   try {
     const summary = await geminiAIService.generateExecutiveSummary({
@@ -1624,7 +2299,12 @@ apiRouter.get('/research/insights/summary', async (req: Request, res: Response) 
       conflictsCount: conflicts.filter((c) => c.status === 'UNRESOLVED').length,
       workspaceId: wsId,
     });
-    res.json(summary);
+    executiveSummaryCache.set(wsId, { fingerprint, summary, cachedAt: Date.now() });
+    if (executiveSummaryCache.size > 200) {
+      const oldest = executiveSummaryCache.keys().next().value;
+      if (oldest) executiveSummaryCache.delete(oldest);
+    }
+    res.json({ ...summary, cacheHit: false });
   } catch (err: any) {
     logger.error('Error generating executive summary', err);
     res.status(500).json({ error: 'Failed to generate executive summary' });
@@ -1632,15 +2312,18 @@ apiRouter.get('/research/insights/summary', async (req: Request, res: Response) 
 });
 
 apiRouter.post('/research/insights/summary/regenerate', async (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const wsId = getWorkspaceId(req, res);
   const workspace = db.getWorkspace(wsId);
   const jobs = db.listResearchJobs(wsId);
-  const evidenceList = db.listAllEvidenceForWorkspace(wsId);
+  const evidenceList = db
+    .listAllEvidenceForWorkspace(wsId)
+    .filter((e) => e.providerId !== 'fred_api');
   const conflicts = db.listConflictsForWorkspace(wsId);
 
   const targetBusinessName = workspace?.businessName || jobs[0]?.businessName || workspace?.name || 'Your Business';
   const targetDescription = workspace?.description || jobs[0]?.businessDescription || 'Market intelligence and strategic positioning workspace.';
   const targetAudience = workspace?.targetAudience || jobs[0]?.targetAudience || 'Target audience and market decision makers';
+  const fingerprint = `${jobs.length}:${evidenceList.length}:${jobs[0]?.completedAt || jobs[0]?.lastHeartbeatAt || jobs[0]?.createdAt || ''}:${jobs[0]?.status || ''}:${conflicts.length}`;
 
   try {
     const summary = await geminiAIService.generateExecutiveSummary({
@@ -1652,21 +2335,26 @@ apiRouter.post('/research/insights/summary/regenerate', async (req: Request, res
       conflictsCount: conflicts.filter((c) => c.status === 'UNRESOLVED').length,
       workspaceId: wsId,
     });
-    res.json(summary);
+    executiveSummaryCache.set(wsId, { fingerprint, summary, cachedAt: Date.now() });
+    res.json({ ...summary, cacheHit: false });
   } catch (err: any) {
     logger.error('Error regenerating executive summary', err);
     res.status(500).json({ error: 'Failed to regenerate executive summary' });
   }
 });
 
-apiRouter.get('/research/jobs/:id/intelligence', (req: Request, res: Response) => {
-  const intel = db.getIntelligenceByJobId(req.params.id);
+apiRouter.get('/research/jobs/:id/intelligence', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const intel = db.getIntelligenceByJobId(owned.job.id);
   if (!intel) return res.status(404).json({ error: 'Intelligence report not found' });
   res.json(intel);
 });
 
-apiRouter.get('/research/jobs/:id/campaign', (req: Request, res: Response) => {
-  const brief = db.getCampaignBriefByJobId(req.params.id);
+apiRouter.get('/research/jobs/:id/campaign', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const brief = db.getCampaignBriefByJobId(owned.job.id);
   if (!brief) return res.status(404).json({ error: 'Campaign brief not found' });
   res.json(brief);
 });
@@ -1681,22 +2369,20 @@ apiRouter.post('/research/jobs/:id/campaign/edit', (req: Request, res: Response)
   }
 });
 
-apiRouter.get('/research/jobs/:id/assets', (req: Request, res: Response) => {
-  const assets = db.listCampaignAssets(req.params.id);
+apiRouter.get('/research/jobs/:id/assets', async (req: Request, res: Response) => {
+  const owned = await resolveOwnedResearchJob(req, res, req.params.id, { allowDemoReadOnly: true });
+  if (!owned) return;
+  const assets = db.listCampaignAssets(owned.job.id).filter((a) => !a.workspaceId || a.workspaceId === owned.job.workspaceId);
   res.json(assets);
 });
 
 apiRouter.post('/research/jobs/:id/approve', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
-  const isDemo = req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox';
+  const wsId = getWorkspaceId(req, res);
   const { reviewNotes, approvedBy } = req.body;
   try {
-    const rawJob = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
-    if (!rawJob) return res.status(404).json({ error: 'Job not found' });
-    if (rawJob.workspaceId !== wsId && !isDemo && !rawJob.isDemo && rawJob.workspaceId !== 'ws_demo_sandbox') {
-      return res.status(403).json({ error: 'Unauthorized: Job belongs to a different workspace' });
-    }
-    const job = researchService.approveJob(rawJob.id, rawJob.workspaceId, reviewNotes, approvedBy);
+    const rawJob = db.getResearchJob(req.params.id, wsId);
+    if (!rawJob) return res.status(404).json({ error: 'Job not found in this workspace' });
+    const job = researchService.approveJob(rawJob.id, wsId, reviewNotes, approvedBy);
     res.json(job);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1704,16 +2390,12 @@ apiRouter.post('/research/jobs/:id/approve', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/research/jobs/:id/reject', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
-  const isDemo = req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox';
+  const wsId = getWorkspaceId(req, res);
   const { reason } = req.body;
   try {
-    const rawJob = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
-    if (!rawJob) return res.status(404).json({ error: 'Job not found' });
-    if (rawJob.workspaceId !== wsId && !isDemo && !rawJob.isDemo && rawJob.workspaceId !== 'ws_demo_sandbox') {
-      return res.status(403).json({ error: 'Unauthorized: Job belongs to a different workspace' });
-    }
-    const job = researchService.rejectJob(rawJob.id, rawJob.workspaceId, reason || 'Rejected by reviewer');
+    const rawJob = db.getResearchJob(req.params.id, wsId);
+    if (!rawJob) return res.status(404).json({ error: 'Job not found in this workspace' });
+    const job = researchService.rejectJob(rawJob.id, wsId, reason || 'Rejected by reviewer');
     res.json(job);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1858,10 +2540,9 @@ apiRouter.post('/tasks/batch', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/research/jobs/:id/extract-tasks', async (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
-  const isDemo = req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox';
-  const job = db.getResearchJob(req.params.id, wsId) || (isDemo ? db.getResearchJob(req.params.id) : undefined);
-  if (!job) return res.status(404).json({ error: 'Research job not found' });
+  const wsId = getWorkspaceId(req, res);
+  const job = db.getResearchJob(req.params.id, wsId);
+  if (!job) return res.status(404).json({ error: 'Research job not found in this workspace' });
 
   const { customNotes, persist } = req.body;
   const resolvedWsId = job.workspaceId || wsId;
@@ -1928,6 +2609,7 @@ apiRouter.post('/research/jobs/:id/extract-tasks', async (req: Request, res: Res
 });
 
 apiRouter.post('/research/extract-tasks', async (req: Request, res: Response) => {
+  const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
   const { notes, businessName, campaignObjective, targetAudience } = req.body;
   try {
     const aiPromise = geminiAIService.identifyTasksFromNotes({
@@ -1935,6 +2617,7 @@ apiRouter.post('/research/extract-tasks', async (req: Request, res: Response) =>
       businessName: businessName || 'Target Business',
       campaignObjective,
       targetAudience,
+      workspaceId: wsId,
     });
 
     const timeoutPromise = new Promise<ActionableTaskItem[]>((_, reject) =>
@@ -1955,24 +2638,34 @@ apiRouter.post('/research/extract-tasks', async (req: Request, res: Response) =>
 });
 
 apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
-  let target = db.getTask(req.params.id, wsId);
-  if (!target && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
-    target = db.getTask(req.params.id);
-  }
-  if (!target) return res.status(404).json({ error: 'Task not found' });
+  const wsId = getWorkspaceId(req, res);
+  const target = db.getTask(req.params.id, wsId);
+  if (!target) return res.status(404).json({ error: 'Task not found in this workspace' });
+
+  const body = req.body || {};
+  const allowedUpdates: Partial<ExecutionTask> = {};
+  if (typeof body.title === 'string') allowedUpdates.title = body.title;
+  if (typeof body.description === 'string') allowedUpdates.description = body.description;
+  if (typeof body.priority === 'string') allowedUpdates.priority = body.priority as any;
+  if (typeof body.category === 'string') allowedUpdates.category = body.category as any;
+  if (typeof body.status === 'string') allowedUpdates.status = body.status as any;
+  if (typeof body.dueDateRecommendation === 'string') allowedUpdates.dueDateRecommendation = body.dueDateRecommendation;
+  if (typeof body.expectedOutcome === 'string') allowedUpdates.expectedOutcome = body.expectedOutcome;
+  if (typeof body.reason === 'string') allowedUpdates.reason = body.reason;
+  if (typeof body.evidenceReference === 'string') allowedUpdates.evidenceReference = body.evidenceReference;
 
   const updated = db.updateTask({
     ...target,
-    ...req.body,
-    completedAt: req.body.status === 'COMPLETED' ? new Date().toISOString() : target.completedAt,
+    ...allowedUpdates,
+    workspaceId: target.workspaceId,
+    completedAt: allowedUpdates.status === 'COMPLETED' ? new Date().toISOString() : target.completedAt,
   });
 
-  // Automatically sync completion progress to linked Strategic Decision
+  // Automatically sync completion progress to linked Strategic Decision inside same workspace
   const linkedDecisionId = updated.decisionId;
   if (linkedDecisionId) {
     const dec = db.getStrategicDecision(linkedDecisionId);
-    if (dec) {
+    if (dec && dec.workspaceId === wsId) {
       const allTasks = db.listTasks(dec.workspaceId);
       const relatedTasks = allTasks.filter(t => t.decisionId === linkedDecisionId || t.id === dec.taskId);
       const completedCount = relatedTasks.filter(t => t.status === 'COMPLETED').length;
@@ -1994,12 +2687,9 @@ apiRouter.patch('/tasks/:id', (req: Request, res: Response) => {
 });
 
 apiRouter.delete('/tasks/:id', async (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
-  let target = db.getTask(req.params.id, wsId);
-  if (!target && (req.headers['x-demo-mode'] === 'true' || wsId === 'ws_demo_sandbox')) {
-    target = db.getTask(req.params.id);
-  }
-  if (!target) return res.status(404).json({ error: 'Task not found' });
+  const wsId = getWorkspaceId(req, res);
+  const target = db.getTask(req.params.id, wsId);
+  if (!target) return res.status(404).json({ error: 'Task not found in this workspace' });
 
   db.deleteTask(target.id);
   await db.flushNeonWrites();
@@ -2044,9 +2734,11 @@ apiRouter.get('/baseline', (req: Request, res: Response) => {
 apiRouter.put('/baseline', (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
   const existing = db.getBaselineMetric(wsId);
+  const { id: _ignoreId, workspaceId: _ignoreWs, ...allowedBaseline } = req.body || {};
   const updated = db.updateBaselineMetric({
     ...existing,
-    ...req.body,
+    ...allowedBaseline,
+    workspaceId: wsId,
     lastUpdated: new Date().toISOString(),
   });
   res.json(updated);
@@ -2106,6 +2798,9 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
   const dlNewConfigured = dlNewProvider.isConfigured();
 
   const isLiveCheck = req.query.live === 'true';
+  if (isLiveCheck) {
+    requirePlatformAdmin(req, false);
+  }
 
   let orHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
   let geminiHealth: { healthy: boolean; latencyMs: number; error?: string } | null = null;
@@ -2114,7 +2809,7 @@ apiRouter.get('/ai/health', async (req: Request, res: Response) => {
 
   if (isLiveCheck) {
     if (openRouterConfigured) {
-      orHealth = await openRouterProvider.healthCheck('openrouter/free');
+      orHealth = await openRouterProvider.healthCheck(undefined, 'openrouter/free');
     }
     if (geminiConfigured) {
       geminiHealth = await geminiProvider.healthCheck();
@@ -2204,31 +2899,55 @@ apiRouter.get('/ai/diagnostics', async (req: Request, res: Response) => {
   });
 });
 
-apiRouter.post('/ai/sync-catalog', async (req: Request, res: Response) => {
+apiRouter.post('/ai/sync-catalog', async (req: Request, res: Response, next) => {
   try {
+    const adminUser = requirePlatformAdmin(req, false);
     const models = await aiOrchestrator.syncCatalog();
+    db.recordAudit({
+      workspaceId: getWorkspaceId(req),
+      eventType: 'SYSTEM_EVENT',
+      summary: `Platform admin ${adminUser.email} synced OpenRouter catalog (${models.length} models)`,
+    });
     res.json({
       success: true,
       count: models.length,
       models,
     });
   } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'ADMIN_REQUIRED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 apiRouter.post('/ai/routing-mode', (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, true);
   const { mode } = req.body;
   if (!['FREE_ONLY', 'BALANCED', 'CUSTOM'].includes(mode)) {
     return res.status(400).json({ error: 'Invalid routing mode. Must be FREE_ONLY, BALANCED, or CUSTOM.' });
   }
   aiOrchestrator.setRoutingMode(mode);
+  db.recordAudit({
+    workspaceId: getWorkspaceId(req),
+    eventType: 'SYSTEM_EVENT',
+    summary: `Super admin ${adminUser.email} changed global AI routing mode to ${mode}`,
+  });
   res.json({ success: true, mode });
 });
 
 apiRouter.post('/ai/test-mode', (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'Chaos/failure injection endpoint is disabled in production.', code: 'CHAOS_DISABLED_IN_PROD' });
+  }
   const { enabled, failureType } = req.body;
   aiOrchestrator.setTestMode(Boolean(enabled), failureType);
+  db.recordAudit({
+    workspaceId: getWorkspaceId(req),
+    eventType: 'SYSTEM_EVENT',
+    summary: `Admin ${adminUser.email} updated AI failure injection mode (enabled=${Boolean(enabled)})`,
+  });
   res.json({
     success: true,
     testMode: aiOrchestrator.getTestMode(),
@@ -2236,8 +2955,14 @@ apiRouter.post('/ai/test-mode', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/ai/reset-health', (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, false);
   const { modelId } = req.body;
   freeModelRegistry.resetModelHealth(modelId);
+  db.recordAudit({
+    workspaceId: getWorkspaceId(req),
+    eventType: 'SYSTEM_EVENT',
+    summary: `Admin ${adminUser.email} reset AI model health (${modelId || 'ALL'})`,
+  });
   res.json({
     success: true,
     health: aiOrchestrator.getHealthStatus(),
@@ -2245,6 +2970,7 @@ apiRouter.post('/ai/reset-health', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/ai/ping', async (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
   const { provider, modelId } = req.body;
   try {
     if (provider === 'gemini') {
@@ -2308,6 +3034,7 @@ apiRouter.post('/ai/bansos/reset', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/ai/bansos/test-models', async (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
   const { workspaceId } = requireAuthorizedWorkspace(req);
   const { modelId, all } = req.body || {};
   try {
@@ -2430,7 +3157,7 @@ apiRouter.post('/ai/dlnew/stream', async (req: Request, res: Response) => {
     });
   }
 
-  const iterator = dlNewProvider.streamChatCompletion(resolvedModel, {
+  const gwStream = aiGateway.authorizeStream('DL_NEW', workspaceId, resolvedModel, {
     taskType: 'RESEARCH_EXTRACTION',
     prompt: prompt.trim(),
     systemInstruction:
@@ -2442,6 +3169,13 @@ apiRouter.post('/ai/dlnew/stream', async (req: Request, res: Response) => {
     workspaceId,
     userId,
   });
+  if (!gwStream.allowed || !gwStream.iterator) {
+    return res.status(gwStream.statusCode || 402).json({
+      success: false,
+      error: gwStream.error || 'AI gateway denied streaming execution.',
+    });
+  }
+  const iterator = gwStream.iterator;
 
   // Peek at first event so an immediate HTTP 429 or upstream config error returns proper JSON status code
   const firstStep = await iterator.next();
@@ -2656,9 +3390,20 @@ apiRouter.put('/schedules/:id', (req: Request, res: Response) => {
   const existing = db.getSchedule(req.params.id, wsId);
   if (!existing) return res.status(404).json({ error: 'Schedule not found' });
 
+  const body = req.body || {};
+  const allowed: Partial<typeof existing> = {};
+  if (typeof body.name === 'string') allowed.name = body.name;
+  if (typeof body.frequency === 'string') allowed.frequency = body.frequency;
+  if (typeof body.isActive === 'boolean') allowed.isActive = body.isActive;
+  if (Array.isArray(body.sourceUrls)) allowed.sourceUrls = body.sourceUrls;
+  if (typeof body.businessDescription === 'string') allowed.businessDescription = body.businessDescription;
+  if (typeof body.campaignObjective === 'string') allowed.campaignObjective = body.campaignObjective;
+  if (typeof body.targetAudience === 'string') allowed.targetAudience = body.targetAudience;
+
   const updated = db.saveSchedule({
     ...existing,
-    ...req.body,
+    ...allowed,
+    workspaceId: existing.workspaceId,
     updatedAt: new Date().toISOString(),
   });
   res.json(updated);
@@ -2913,19 +3658,35 @@ apiRouter.post('/evidence/:id/review', (req: Request, res: Response) => {
 // Workspace Members Management
 // ----------------------------------------------------
 apiRouter.put('/workspace/members/:id/role', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
-  const user = getAuthUser(req) || { id: 'usr_anon', name: 'Admin' };
+  const { workspaceId: wsId, user } = requireAdminMember(req);
   const { role } = req.body;
 
   if (!role) return res.status(400).json({ error: 'New role is required' });
+  const targetMember = db.getMember(req.params.id);
+  if (!targetMember || targetMember.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Member not found in workspace' });
+  }
+  const ws = db.getWorkspace(wsId);
+  const normalizedRole = String(role).toUpperCase();
+  if ((targetMember.role === 'OWNER' || normalizedRole === 'OWNER') && ws?.ownerId !== user.id) {
+    return res.status(403).json({ error: 'Only the workspace owner can modify or assign the OWNER role.' });
+  }
 
-  const updated = db.updateMemberRole(req.params.id, wsId, role, user.name);
+  const updated = db.updateMemberRole(req.params.id, wsId, normalizedRole, user.name);
   if (!updated) return res.status(404).json({ error: 'Member not found in workspace' });
   res.json(updated);
 });
 
 apiRouter.delete('/workspace/members/:id', (req: Request, res: Response) => {
-  const wsId = getWorkspaceId(req);
+  const { workspaceId: wsId, user } = requireAdminMember(req);
+  const targetMember = db.getMember(req.params.id);
+  if (!targetMember || targetMember.workspaceId !== wsId) {
+    return res.status(404).json({ error: 'Member not found' });
+  }
+  const ws = db.getWorkspace(wsId);
+  if (targetMember.role === 'OWNER' && ws?.ownerId !== user.id) {
+    return res.status(403).json({ error: 'Cannot remove workspace owner.' });
+  }
   const ok = db.deleteMember(req.params.id, wsId);
   if (!ok) return res.status(404).json({ error: 'Member not found' });
   res.json({ success: true });
@@ -3077,8 +3838,16 @@ apiRouter.get('/research/jobs/:id/export', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // Automated Cross-Tenant Isolation Test Endpoint
 // ----------------------------------------------------
-apiRouter.post('/admin/test-cross-tenant-isolation', async (req: Request, res: Response) => {
+apiRouter.post('/admin/test-cross-tenant-isolation', async (req: Request, res: Response, next) => {
   try {
+    requirePlatformAdmin(req, true);
+    if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        error: 'Mutating cross-tenant simulation endpoint is disabled in production.',
+        code: 'TEST_ENDPOINT_DISABLED_IN_PROD',
+      });
+    }
     // 1. Create Tenant A
     const tenantAEmail = `test_tenant_a_${Date.now()}@isolation.test`;
     const authA = db.registerUser({ email: tenantAEmail, name: 'Tenant A Admin' });
@@ -3190,6 +3959,9 @@ apiRouter.post('/admin/test-cross-tenant-isolation', async (req: Request, res: R
       },
     });
   } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'ADMIN_REQUIRED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -3335,14 +4107,14 @@ apiRouter.put('/campaigns/:id/assets/:assetId', (req: Request, res: Response) =>
   const { content, title, reviewStatus } = req.body;
 
   try {
-    let brief = db.getCampaignBrief(req.params.id) || db.getCampaignBriefByJobId(req.params.id);
-    if (brief && brief.workspaceId && brief.workspaceId !== wsId) {
-      return res.status(403).json({ error: 'Unauthorized: Campaign belongs to a different workspace' });
+    const brief = db.getCampaignBrief(req.params.id) || db.getCampaignBriefByJobId(req.params.id);
+    if (!brief || (brief.workspaceId && brief.workspaceId !== wsId)) {
+      return res.status(404).json({ error: 'Campaign not found in this workspace' });
     }
 
     const asset = db.getCampaignAsset(assetId);
-    if (!asset) {
-      return res.status(404).json({ error: 'Asset not found' });
+    if (!asset || asset.researchJobId !== brief.researchJobId || (asset.workspaceId && asset.workspaceId !== wsId)) {
+      return res.status(404).json({ error: 'Asset not found in this campaign' });
     }
 
     if (content) asset.content = content;
@@ -3382,7 +4154,9 @@ apiRouter.post('/campaigns/:id/regenerate-asset', async (req: Request, res: Resp
     }
 
     const asset = db.getCampaignAsset(assetId);
-    if (!asset) return res.status(404).json({ error: 'Asset not found' });
+    if (!asset || (asset.workspaceId && asset.workspaceId !== wsId) || asset.researchJobId !== brief.researchJobId) {
+      return res.status(404).json({ error: 'Asset not found in this campaign/workspace' });
+    }
 
     const evidence = db.listEvidence(brief.researchJobId);
 
@@ -4519,6 +5293,7 @@ apiRouter.get('/company/facts/corrections', (req: Request, res: Response) => {
 apiRouter.get('/billing/plans', (req: Request, res: Response) => {
   res.json({
     success: true,
+    paymentCheckoutLive: process.env.RF_BILLING_CHECKOUT_ENABLED === 'true',
     plans: DEFAULT_PLANS,
   });
 });
@@ -4531,6 +5306,7 @@ apiRouter.get('/billing/subscription', (req: Request, res: Response) => {
 
     res.json({
       success: true,
+      paymentCheckoutLive: process.env.RF_BILLING_CHECKOUT_ENABLED === 'true',
       subscription,
       plan,
       usage,
@@ -4552,6 +5328,14 @@ apiRouter.post('/billing/create-order', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'planId is required' });
     }
 
+    const requestedPlan = getPlanById(String(planId));
+    if (requestedPlan && requestedPlan.monthlyPriceINR > 0 && process.env.RF_BILLING_CHECKOUT_ENABLED !== 'true') {
+      return res.status(503).json({
+        error: 'Paid checkout is disabled during Closed Beta. All workspaces run on Free Community (₹0/mo) limits until launch approval.',
+        code: 'CHECKOUT_DISABLED_BETA',
+      });
+    }
+
     const orderResult = await razorpayService.createCheckoutOrder({
       workspaceId: wsId,
       userId,
@@ -4571,6 +5355,12 @@ apiRouter.post('/billing/create-order', async (req: Request, res: Response) => {
 
 apiRouter.post('/billing/verify-payment', async (req: Request, res: Response) => {
   try {
+    if (process.env.RF_BILLING_CHECKOUT_ENABLED !== 'true') {
+      return res.status(503).json({
+        error: 'Paid checkout verification is disabled during Closed Beta.',
+        code: 'CHECKOUT_DISABLED_BETA',
+      });
+    }
     const wsId = getWorkspaceId(req, res);
     const user = getAuthUser(req);
     const userId = user?.id || 'usr_default_founder';
@@ -4660,14 +5450,27 @@ apiRouter.get('/byok/keys', (req: Request, res: Response) => {
 
 apiRouter.post('/byok/test', async (req: Request, res: Response) => {
   try {
+    const { workspaceId: wsId } = requireAuthorizedWorkspace(req);
     const { provider, apiKey, modelId } = req.body;
     if (!provider || !apiKey) {
       return res.status(400).json({ error: 'provider and apiKey are required' });
+    }
+    if (!['BANSOS', 'DL_NEW'].includes(String(provider).toUpperCase())) {
+      const byokCheck = entitlementEngine.check(wsId, 'BYOK_ACCESS');
+      if (!byokCheck.allowed) {
+        return res.status(402).json({
+          error: 'Payment Required',
+          code: 'BYOK_NOT_ALLOWED',
+          message: byokCheck.reason,
+        });
+      }
     }
 
     const result = await aiGateway.testConnection(provider as AIProviderType, apiKey, modelId);
     res.json({ success: result.healthy, ...result });
   } catch (err: any) {
+    if (err.message === 'UNAUTHENTICATED') return res.status(401).json({ error: 'Unauthenticated' });
+    if (err.message === 'UNAUTHORIZED_WORKSPACE') return res.status(403).json({ error: 'Forbidden workspace access' });
     res.status(500).json({ error: err.message });
   }
 });
@@ -4777,15 +5580,16 @@ function requireAuthorizedWorkspace(req: Request): { user: User; workspaceId: st
 
 function requireAdminMember(req: Request): { user: User; workspaceId: string } {
   const { user, workspaceId } = requireAuthorizedWorkspace(req);
+  if (user.id === 'usr_demo_founder' || user.id === 'usr_default_founder') {
+    throw new Error('ADMIN_REQUIRED');
+  }
   const ws = db.getWorkspace(workspaceId);
   const members = db.listMembers(workspaceId);
   const member = members.find(m => m.email?.toLowerCase() === user.email?.toLowerCase() || m.id === user.id);
   const isOwnerOrAdmin =
     ws?.ownerId === user.id ||
     member?.role === 'OWNER' ||
-    member?.role === 'ADMIN' ||
-    user.id === 'usr_demo_founder' ||
-    user.id === 'usr_default_founder';
+    member?.role === 'ADMIN';
   if (!isOwnerOrAdmin) {
     throw new Error('ADMIN_REQUIRED');
   }
@@ -4953,7 +5757,30 @@ apiRouter.get('/ai/openrouter/registry', (req: Request, res: Response) => {
 
 apiRouter.put('/ai/openrouter/config', (req: Request, res: Response) => {
   const scope = req.body?.scope === 'GLOBAL' ? 'GLOBAL' : 'WORKSPACE';
-  const auth = scope === 'GLOBAL' ? requireAdminMember(req) : requireAuthorizedWorkspace(req);
+  if (scope === 'GLOBAL') {
+    const adminUser = requirePlatformAdmin(req, true);
+    const updates = req.body || {};
+    const saved = freeModelRegistry.updateControlConfig('GLOBAL', {
+      freeModelFirst: updates.freeModelFirst,
+      allowPaidInference: updates.allowPaidInference,
+      maxConcurrency: updates.maxConcurrency,
+      defaultTimeoutMs: updates.defaultTimeoutMs,
+      dailyQuotaRequests: updates.dailyQuotaRequests,
+      monthlyQuotaRequests: updates.monthlyQuotaRequests,
+      activeEmbeddingModel: updates.activeEmbeddingModel,
+      activeRerankModel: updates.activeRerankModel,
+      disabledModels: updates.disabledModels,
+      preferredTaskModels: updates.preferredTaskModels,
+      fallbackOrder: updates.fallbackOrder,
+    });
+    db.recordAudit({
+      workspaceId: getWorkspaceId(req),
+      eventType: 'SYSTEM_EVENT',
+      summary: `Super admin ${adminUser.email} updated global OpenRouter Control Center policy (freeFirst=${saved.freeModelFirst})`,
+    });
+    return res.json({ success: true, scope: 'GLOBAL', config: saved });
+  }
+  const auth = requireAuthorizedWorkspace(req);
   const updates = req.body || {};
 
   if (scope === 'WORKSPACE') {
@@ -4970,32 +5797,11 @@ apiRouter.put('/ai/openrouter/config', (req: Request, res: Response) => {
     const saved = freeModelRegistry.updateControlConfig(auth.workspaceId, safeUpdates);
     return res.json({ success: true, scope: 'WORKSPACE', config: saved });
   }
-
-  const saved = freeModelRegistry.updateControlConfig('GLOBAL', {
-    freeModelFirst: updates.freeModelFirst,
-    allowPaidInference: updates.allowPaidInference,
-    maxConcurrency: updates.maxConcurrency,
-    defaultTimeoutMs: updates.defaultTimeoutMs,
-    dailyQuotaRequests: updates.dailyQuotaRequests,
-    monthlyQuotaRequests: updates.monthlyQuotaRequests,
-    activeEmbeddingModel: updates.activeEmbeddingModel,
-    activeRerankModel: updates.activeRerankModel,
-    disabledModels: updates.disabledModels,
-    preferredTaskModels: updates.preferredTaskModels,
-    fallbackOrder: updates.fallbackOrder,
-  });
-
-  db.recordAudit({
-    workspaceId: auth.workspaceId,
-    eventType: 'SYSTEM_EVENT',
-    summary: `Admin updated global OpenRouter Control Center policy (freeFirst=${saved.freeModelFirst}, maxConcurrency=${saved.maxConcurrency})`,
-  });
-
-  res.json({ success: true, scope: 'GLOBAL', config: saved });
 });
 
 apiRouter.post('/ai/openrouter/models/toggle', (req: Request, res: Response) => {
-  const { workspaceId } = requireAdminMember(req);
+  const adminUser = requirePlatformAdmin(req, true);
+  const workspaceId = getWorkspaceId(req);
   const { modelId, enabled } = req.body || {};
   if (!modelId || typeof enabled !== 'boolean') {
     return res.status(400).json({ error: 'modelId and boolean enabled are required.' });
@@ -5007,12 +5813,13 @@ apiRouter.post('/ai/openrouter/models/toggle', (req: Request, res: Response) => 
   db.recordAudit({
     workspaceId,
     eventType: 'SYSTEM_EVENT',
-    summary: `Admin ${enabled ? 'enabled' : 'disabled'} OpenRouter model ${modelId}`,
+    summary: `Super admin ${adminUser.email} ${enabled ? 'enabled' : 'disabled'} OpenRouter model ${modelId}`,
   });
   res.json({ success: true, model: updated, globalConfig: freeModelRegistry.getControlConfig('GLOBAL') });
 });
 
 apiRouter.post('/ai/openrouter/health-check', async (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
   const { workspaceId } = requireAuthorizedWorkspace(req);
   const { modelId, all, force } = req.body || {};
   try {
@@ -5051,6 +5858,19 @@ apiRouter.post('/ai/openrouter/stream', async (req: Request, res: Response) => {
     endpointType: 'CHAT',
   });
   const targetModel = route.primaryModel || 'openrouter/free';
+  const gwStream = aiGateway.authorizeStream('OPENROUTER', workspaceId, targetModel, {
+    taskType: 'GENERAL_MARKET_ANALYSIS',
+    prompt: prompt.trim(),
+    systemInstruction: typeof systemInstruction === 'string' ? systemInstruction : undefined,
+    workspaceId,
+    userId: user.id,
+  });
+  if (!gwStream.allowed || !gwStream.iterator) {
+    return res.status(gwStream.statusCode || 402).json({
+      success: false,
+      error: gwStream.error || 'AI gateway denied OpenRouter stream.',
+    });
+  }
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -5060,13 +5880,7 @@ apiRouter.post('/ai/openrouter/stream', async (req: Request, res: Response) => {
   let closed = false;
   req.on('close', () => { closed = true; });
 
-  for await (const evt of openRouterProvider.streamChatCompletion(targetModel, {
-    taskType: 'GENERAL_MARKET_ANALYSIS',
-    prompt: prompt.trim(),
-    systemInstruction: typeof systemInstruction === 'string' ? systemInstruction : undefined,
-    workspaceId,
-    userId: user.id,
-  })) {
+  for await (const evt of gwStream.iterator) {
     if (closed) break;
     res.write(`data: ${JSON.stringify({ ...evt, model: targetModel })}\n\n`);
   }
@@ -5317,6 +6131,12 @@ apiRouter.get('/admin/security-events', (req: Request, res: Response) => {
 
 apiRouter.post('/admin/run-test-suite', async (req: Request, res: Response) => {
   requirePlatformAdmin(req, true);
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    return res.status(403).json({
+      error: 'Test suite execution endpoint is disabled in production.',
+      code: 'DISABLED_IN_PRODUCTION',
+    });
+  }
   try {
     const { runAllTests } = await import('../tests/e2e.test');
     const results = await runAllTests();
@@ -5325,6 +6145,802 @@ apiRouter.post('/admin/run-test-suite', async (req: Request, res: Response) => {
     logger.error('Test suite runner error:', err);
     res.status(500).json({ error: err.message });
   }
+});
+
+apiRouter.get('/integrations/providers', (req: Request, res: Response) => {
+  requireAuthorizedWorkspace(req);
+  const providers = freeProviderRegistry.listStatuses();
+  res.json({
+    success: true,
+    policy: getZeroPaidPolicySnapshot(),
+    providers,
+  });
+});
+
+apiRouter.post('/integrations/providers/:id/test', async (req: Request, res: Response, next) => {
+  try {
+    const { user, workspaceId } = requireAuthorizedWorkspace(req);
+    const result = await universalProviderGateway.testProviderConnection(
+      req.params.id,
+      workspaceId,
+      req.body?.params
+    );
+    const updatedStatus = freeProviderRegistry.getStatus(req.params.id);
+    db.recordAudit({
+      workspaceId,
+      eventType: 'SYSTEM_EVENT',
+      summary: `User ${user.email} tested free provider "${req.params.id}" (ok=${result.ok}, latency=${result.latencyMs}ms)`,
+      details: { providerId: req.params.id, ok: result.ok, errorCode: result.errorCode },
+    });
+    res.json({
+      success: result.ok,
+      result,
+      status: updatedStatus,
+    });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/integrations/providers/:id/toggle', (req: Request, res: Response) => {
+  const adminUser = requirePlatformAdmin(req, true);
+  const workspaceId = getWorkspaceId(req);
+  const { enabled } = req.body || {};
+  if (typeof enabled !== 'boolean') {
+    return res.status(400).json({ error: 'Boolean enabled flag is required.' });
+  }
+  const updated = freeProviderRegistry.setEnabled(req.params.id, enabled);
+  if (!updated) {
+    return res.status(404).json({ error: `Provider "${req.params.id}" not found.` });
+  }
+  db.recordAudit({
+    workspaceId,
+    eventType: 'SYSTEM_EVENT',
+    summary: `Super admin ${adminUser.email} ${enabled ? 'enabled' : 'disabled'} provider "${req.params.id}" (state=${updated.state})`,
+  });
+  if (enabled && !updated.enabled) {
+    return res.status(403).json({
+      success: false,
+      error: updated.lastError || 'Provider cannot be enabled under Zero-Paid or configuration policy.',
+      status: updated,
+    });
+  }
+  res.json({ success: true, status: updated });
+});
+
+apiRouter.post('/integrations/query', async (req: Request, res: Response, next) => {
+  try {
+    const { user, workspaceId } = requireAuthorizedWorkspace(req);
+    const {
+      providerId,
+      capability,
+      params,
+      objectiveType,
+      businessName,
+      objective,
+      countryCode,
+      ticker,
+      cik,
+      urls,
+    } = req.body || {};
+
+    if (providerId && typeof providerId === 'string') {
+      const execRes = await universalProviderGateway.execute(providerId, {
+        workspaceId,
+        userId: user.id,
+        capability: capability || 'default',
+        params: params || {},
+      });
+      return res.status(execRes.ok ? 200 : 400).json({
+        success: execRes.ok,
+        providerId,
+        ...execRes,
+      });
+    }
+
+    const enrichment = await deterministicToolRouter.enrichResearchContext({
+      workspaceId,
+      userId: user.id,
+      businessName: String(businessName || objective || 'Market Analysis'),
+      objective: String(objective || businessName || 'Competitive & macro analysis'),
+      objectiveType: objectiveType || 'AUTO',
+      countryCode,
+      ticker,
+      cik,
+      urls: Array.isArray(urls) ? urls : [],
+    });
+
+    res.json({
+      success: true,
+      ...enrichment,
+    });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ----------------------------------------------------
+// Phase 2A: Competitor Intelligence & Pricing Comparison Matrix
+// ----------------------------------------------------
+apiRouter.get('/competitors', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const dossiers = db.listCompetitorDossiers(wsId);
+  const matrix = competitorIntelligenceService.getComparisonMatrix(wsId);
+  res.json({ success: true, dossiers, matrix });
+});
+
+apiRouter.post('/competitors/analyze', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const competitorName = String(req.body?.competitorName || '').trim();
+    const domainOrUrl = String(req.body?.domainOrUrl || '').trim();
+    const includeWayback = req.body?.includeWayback !== false;
+    if (!competitorName || !domainOrUrl) {
+      return res.status(400).json({ error: 'competitorName and domainOrUrl are required.' });
+    }
+    const dossier = await competitorIntelligenceService.analyzeCompetitor({
+      workspaceId: wsId,
+      competitorName,
+      domainOrUrl,
+      includeWayback,
+    });
+    const matrix = competitorIntelligenceService.getComparisonMatrix(wsId);
+    res.json({ success: true, dossier, matrix });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
+    res.status(400).json({ error: err?.message || 'Competitor analysis failed.' });
+  }
+});
+
+apiRouter.get('/competitors/:id/history', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const dossier = db.getCompetitorDossier(req.params.id, wsId);
+  if (!dossier) {
+    return res.status(404).json({ error: 'Competitor dossier not found in this workspace.' });
+  }
+  res.json({ success: true, snapshots: dossier.historicalSnapshots, limitations: dossier.limitations });
+});
+
+apiRouter.post('/competitors/:id/create-task', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const oppIndex = Number(req.body?.opportunityIndex ?? 0);
+  try {
+    const task = competitorIntelligenceService.createTaskFromOpportunity(wsId, req.params.id, oppIndex);
+    res.json({ success: true, task });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Failed to create task from opportunity.' });
+  }
+});
+
+apiRouter.delete('/competitors/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = db.deleteCompetitorDossier(req.params.id, wsId);
+  if (!removed) {
+    return res.status(404).json({ error: 'Competitor dossier not found in this workspace.' });
+  }
+  res.json({ success: true });
+});
+
+// ----------------------------------------------------
+// Phase 2B: Customer Intelligence & Voice of Customer
+// ----------------------------------------------------
+apiRouter.get('/customer-intelligence', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const dossiers = db.listCustomerDossiers(wsId);
+  res.json({ success: true, dossiers });
+});
+
+apiRouter.post('/customer-intelligence/analyze', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const topic = String(req.body?.topic || '').trim();
+    if (topic.length < 2) {
+      return res.status(400).json({ error: 'Topic must be at least 2 characters.' });
+    }
+    const dossier = await customerIntelligenceService.analyzeTopic({
+      workspaceId: wsId,
+      topic,
+    });
+    res.json({ success: true, dossier });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
+    res.status(400).json({ error: err?.message || 'Customer intelligence analysis failed.' });
+  }
+});
+
+apiRouter.post('/customer-intelligence/:id/create-task', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const clusterIndex = Number(req.body?.clusterIndex ?? 0);
+  try {
+    const task = customerIntelligenceService.createTaskFromCluster(wsId, req.params.id, clusterIndex);
+    res.json({ success: true, task });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Failed to create task from pain cluster.' });
+  }
+});
+
+apiRouter.delete('/customer-intelligence/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = db.deleteCustomerDossier(req.params.id, wsId);
+  if (!removed) {
+    return res.status(404).json({ error: 'Customer dossier not found in this workspace.' });
+  }
+  res.json({ success: true });
+});
+
+// ----------------------------------------------------
+// Phase 2C: Deterministic Market Sizing & Macro Intelligence
+// ----------------------------------------------------
+apiRouter.get('/market-sizing', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const reports = db.listMarketSizingReports(wsId);
+  res.json({ success: true, reports });
+});
+
+apiRouter.post('/market-sizing/calculate', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const marketName = String(req.body?.marketName || '').trim();
+    if (marketName.length < 2) {
+      return res.status(400).json({ error: 'marketName must be at least 2 characters.' });
+    }
+    const report = await marketSizingService.calculateAndPersist({
+      workspaceId: wsId,
+      marketName,
+      regionCodes: Array.isArray(req.body?.regionCodes) ? req.body.regionCodes : ['USA', 'IND'],
+      currency: String(req.body?.currency || 'USD'),
+      totalAccounts: Number(req.body?.totalAccounts || 1000),
+      annualAcvNative: Number(req.body?.annualAcvNative || 1200),
+      addressablePct: Number(req.body?.addressablePct || 35),
+      targetSharePct: Number(req.body?.targetSharePct || 5),
+      baselineAnnualRevenueUsd: req.body?.baselineAnnualRevenueUsd ? Number(req.body.baselineAnnualRevenueUsd) : undefined,
+      targetEndRevenueUsd: req.body?.targetEndRevenueUsd ? Number(req.body.targetEndRevenueUsd) : undefined,
+      horizonYears: req.body?.horizonYears ? Number(req.body.horizonYears) : 3,
+      annualGrowthOverridePct:
+        typeof req.body?.annualGrowthOverridePct === 'number' ? req.body.annualGrowthOverridePct : undefined,
+      includeLiveMacro: req.body?.includeLiveMacro !== false,
+    });
+    res.json({ success: true, report });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
+    res.status(400).json({ error: err?.message || 'Market sizing calculation failed.' });
+  }
+});
+
+apiRouter.post('/market-sizing/:id/create-task', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  try {
+    const task = marketSizingService.createGtmTask(wsId, req.params.id);
+    res.json({ success: true, task });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Failed to create market sizing task.' });
+  }
+});
+
+apiRouter.delete('/market-sizing/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = db.deleteMarketSizingReport(req.params.id, wsId);
+  if (!removed) {
+    return res.status(404).json({ error: 'Market sizing report not found in this workspace.' });
+  }
+  res.json({ success: true });
+});
+
+// ----------------------------------------------------
+// Phase 2D: Bounded Monitoring Targets & Sweep Controls
+// ----------------------------------------------------
+apiRouter.get('/monitoring/targets', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const targets = signalMonitoringService.listMonitoringTargets(wsId);
+  res.json({ success: true, targets });
+});
+
+apiRouter.post('/monitoring/targets', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const targetUrl = String(req.body?.targetUrl || '').trim();
+  if (!targetUrl) {
+    return res.status(400).json({ error: 'targetUrl is required.' });
+  }
+  try {
+    const target = await signalMonitoringService.registerMonitoringTarget(wsId, {
+      targetType: req.body?.targetType || 'PRICING_PAGE',
+      targetUrl,
+      label: req.body?.label,
+      cadenceMinutes: req.body?.cadenceMinutes,
+    });
+    res.json({ success: true, target });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to register monitoring target.' });
+  }
+});
+
+apiRouter.post('/monitoring/sweep', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const summary = await signalMonitoringService.runBoundedMonitorSweep({
+    workspaceId: wsId,
+    maxTargets: 10,
+    forceDue: Boolean(req.body?.forceDue),
+  });
+  res.json({ success: true, ...summary });
+});
+
+apiRouter.delete('/monitoring/targets/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = signalMonitoringService.deleteMonitoringTarget(req.params.id, wsId);
+  if (!removed) {
+    return res.status(404).json({ error: 'Monitoring target not found in this workspace.' });
+  }
+  res.json({ success: true });
+});
+
+// ----------------------------------------------------
+// Phase 3: Secure Admin-Governed Read-Only MCP Registry
+// ----------------------------------------------------
+apiRouter.get('/mcp/servers', (_req: Request, res: Response) => {
+  const servers = safeStreamableMcpClient.listRegisteredServers();
+  res.json({ success: true, servers });
+});
+
+apiRouter.post('/mcp/servers/register', async (req: Request, res: Response, next: any) => {
+  try {
+    const adminUser = requirePlatformAdmin(req, true);
+    const { serverId, name, endpointUrl, licenseTag, sourceRightsNotes, dailyQuotaLimit, approvedByAdmin } = req.body || {};
+    if (!serverId || !name || !endpointUrl) {
+      return res.status(400).json({ error: 'serverId, name, and endpointUrl are required.' });
+    }
+    const server = await safeStreamableMcpClient.registerServerByAdmin({
+      adminUserId: adminUser.id,
+      serverId: String(serverId),
+      name: String(name),
+      endpointUrl: String(endpointUrl),
+      licenseTag: String(licenseTag || 'Public Verified'),
+      sourceRightsNotes: sourceRightsNotes ? String(sourceRightsNotes) : undefined,
+      dailyQuotaLimit: dailyQuotaLimit ? Number(dailyQuotaLimit) : undefined,
+      approvedByAdmin: approvedByAdmin !== false,
+    });
+    res.json({ success: true, server });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'ADMIN_REQUIRED') {
+      return next(err);
+    }
+    res.status(400).json({ error: err?.message || 'MCP registration failed.' });
+  }
+});
+
+apiRouter.post('/mcp/invoke', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const user = (req as any).user;
+  const { endpointUrl, toolName, argumentsObj } = req.body || {};
+  if (!endpointUrl || !toolName) {
+    return res.status(400).json({ error: 'endpointUrl and toolName are required.' });
+  }
+  const result = await safeStreamableMcpClient.invokeAllowlistedTool({
+    endpointUrl: String(endpointUrl),
+    toolName: String(toolName),
+    argumentsObj: argumentsObj && typeof argumentsObj === 'object' ? argumentsObj : {},
+    workspaceId: wsId,
+    userId: user?.id,
+  });
+  res.status(result.ok ? 200 : 403).json(result);
+});
+
+// ----------------------------------------------------
+// Phase 3: Autonomous Business Intelligence Agents & Orchestration
+// ----------------------------------------------------
+apiRouter.get('/autonomous/memory', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const query = String(req.query.q || '');
+  const mem = intelligenceMemoryService.lookupReusableMemory(wsId, query);
+  res.json({ success: true, memory: mem.summary, decisionLessons: mem.decisionLessons });
+});
+
+apiRouter.post('/autonomous/plan', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const objective = String(req.body?.objective || '').trim();
+  if (objective.length < 4) {
+    return res.status(400).json({ error: 'objective must be at least 4 characters.' });
+  }
+  const mode = (['QUICK', 'STANDARD', 'DEEP'].includes(String(req.body?.mode)) ? req.body.mode : 'STANDARD') as any;
+  const plan = autonomousPlannerService.buildPlan({
+    workspaceId: wsId,
+    objective,
+    mode,
+    competitorUrls: Array.isArray(req.body?.competitorUrls) ? req.body.competitorUrls : undefined,
+    industry: req.body?.industry,
+    targetAudience: req.body?.targetAudience,
+  });
+  res.json({ success: true, plan });
+});
+
+apiRouter.get('/autonomous/runs', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const runs = autonomousOrchestratorService.listRuns(wsId);
+  res.json({ success: true, runs });
+});
+
+apiRouter.post('/autonomous/runs', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const objective = String(req.body?.objective || '').trim();
+    if (objective.length < 4) {
+      return res.status(400).json({ error: 'objective must be at least 4 characters.' });
+    }
+    const mode = (['QUICK', 'STANDARD', 'DEEP'].includes(String(req.body?.mode)) ? req.body.mode : 'STANDARD') as any;
+    const run = await autonomousOrchestratorService.startRun({
+      workspaceId: wsId,
+      objective,
+      mode,
+      competitorUrls: Array.isArray(req.body?.competitorUrls) ? req.body.competitorUrls : undefined,
+      industry: req.body?.industry,
+      targetAudience: req.body?.targetAudience,
+      idempotencyKey: req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined,
+      executeSynchronously: req.body?.executeSynchronously === true,
+      offlineTestMode: req.body?.offlineTestMode === true,
+    });
+    res.json({ success: true, run });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
+      return next(err);
+    }
+    res.status(400).json({ error: err?.message || 'Failed to launch autonomous research run.' });
+  }
+});
+
+apiRouter.get('/autonomous/runs/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const run = autonomousOrchestratorService.getRun(wsId, req.params.id);
+  if (!run) {
+    return res.status(404).json({ error: 'Autonomous run not found in this workspace.' });
+  }
+  res.json({ success: true, run });
+});
+
+apiRouter.post('/autonomous/runs/:id/cancel', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  try {
+    const run = await autonomousOrchestratorService.cancelRun(wsId, req.params.id);
+    res.json({ success: true, run });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Run not found.' });
+  }
+});
+
+apiRouter.post('/autonomous/runs/:id/resume', async (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  try {
+    const run = await autonomousOrchestratorService.resumeRun(wsId, req.params.id);
+    res.json({ success: true, run });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Run not found.' });
+  }
+});
+
+apiRouter.post('/autonomous/runs/:id/create-task', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const run = autonomousOrchestratorService.getRun(wsId, req.params.id);
+  if (!run || !run.report) {
+    return res.status(404).json({ error: 'Completed autonomous run report not found in this workspace.' });
+  }
+  const altIndex = Number(req.body?.alternativeIndex ?? 0);
+  const alt = run.report.pillarDecide.alternatives[altIndex];
+  if (!alt) {
+    return res.status(404).json({ error: 'Strategic alternative not found.' });
+  }
+  const task = db.saveTask({
+    id: `task_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    workspaceId: wsId,
+    researchJobId: run.id,
+    title: alt.title.slice(0, 140),
+    description: `${alt.rationale} Trade-offs: ${alt.tradeOffs.join('; ')}`,
+    recommendedAction: alt.nextStepAction,
+    evidenceReference: run.evidence.find((e) => alt.supportingEvidenceIds.includes(e.id))?.sourceUrl || `Run ${run.id}`,
+    priority: alt.recommendedPriority,
+    category: alt.category,
+    status: 'TODO',
+    createdAt: new Date().toISOString(),
+  });
+  res.json({ success: true, task });
+});
+
+apiRouter.delete('/autonomous/runs/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = db.deleteAutonomousRun(req.params.id, wsId);
+  if (!removed) {
+    return res.status(404).json({ error: 'Autonomous run not found in this workspace.' });
+  }
+  res.json({ success: true });
+});
+
+// ----------------------------------------------------
+// Phase 4: Proprietary Compounding Intelligence Infrastructure
+// ----------------------------------------------------
+apiRouter.get('/phase4/compounding', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const bundle = intelligenceAdvantageService.getPhase4CompoundingBundle(wsId);
+  res.json({ success: true, bundle });
+});
+
+apiRouter.get('/phase4/temporal-observations', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+  const offset = Math.max(0, Number(req.query.offset || 0));
+  const canonicalEntityId = req.query.canonicalEntityId ? String(req.query.canonicalEntityId) : undefined;
+  const observationType = req.query.observationType ? String(req.query.observationType) : undefined;
+  const observations = db.listTemporalObservations(wsId, {
+    limit,
+    offset,
+    canonicalEntityId,
+    observationType,
+  });
+  res.json({ success: true, observations });
+});
+
+apiRouter.delete('/phase4/temporal-observations/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = db.deleteTemporalObservation(req.params.id, wsId);
+  if (!removed) {
+    return res.status(404).json({ error: 'Temporal observation not found in this workspace.' });
+  }
+  res.json({ success: true });
+});
+
+apiRouter.get('/phase4/competitors/evolution', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const competitorId = req.query.competitorId ? String(req.query.competitorId) : undefined;
+  const evolution = temporalAnalyticsService.getCompetitorEvolutionSummary(wsId, competitorId);
+  res.json({ success: true, evolution });
+});
+
+apiRouter.post('/phase4/market/evolution', (req: Request, res: Response) => {
+  getWorkspaceId(req, res);
+  const indicatorTitle = String(req.body?.indicatorTitle || 'Workspace Market Series').trim();
+  const points = Array.isArray(req.body?.points) ? req.body.points : [];
+  const isEstimateBased = Boolean(req.body?.isEstimateBased);
+  const analysis = temporalAnalyticsService.computeMarketEvolutionAnalysis(indicatorTitle, points, isEstimateBased);
+  res.json({ success: true, analysis });
+});
+
+apiRouter.get('/phase4/industries', (_req: Request, res: Response) => {
+  res.json({ success: true, frameworks: industryIntelligenceService.listFrameworks() });
+});
+
+apiRouter.post('/phase4/personalization', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const userId = (req as any).userId;
+    const profile = await industryIntelligenceService.savePersonalizationProfile(wsId, req.body || {}, userId);
+    productAnalyticsService.recordEvent('onboarding_completed', wsId, { metadata: { industrySlug: profile.industrySlug || 'custom' } });
+    res.json({ success: true, profile });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') return next(err);
+    res.status(400).json({ error: err?.message || 'Failed to save workspace personalization profile.' });
+  }
+});
+
+apiRouter.post('/phase4/opportunities/score', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const scores = opportunityDiscoveryEngine.scoreOpportunitiesWeighted(wsId, req.body?.weights);
+  res.json({ success: true, scores });
+});
+
+apiRouter.post('/phase4/graph/corrections', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const userId = (req as any).userId;
+  const { targetType, primaryNodeId, secondaryNodeId, alias, overrideSummary, overrideAttributes, notes } = req.body || {};
+  if (!targetType || !primaryNodeId) {
+    return res.status(400).json({ error: 'targetType and primaryNodeId are required.' });
+  }
+  try {
+    const result = intelligenceGraphService.applyWorkspaceEntityCorrection(wsId, {
+      targetType,
+      primaryNodeId,
+      secondaryNodeId,
+      alias,
+      overrideSummary,
+      overrideAttributes,
+      userId,
+      notes,
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Entity correction failed.' });
+  }
+});
+
+apiRouter.get('/phase4/governance/export', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const bundle = dataGovernanceService.exportWorkspaceIntelligenceBundle(wsId);
+  res.json({ success: true, exportBundle: bundle });
+});
+
+// ----------------------------------------------------
+// Phase 5: Unified Business Intelligence Operating System
+// ----------------------------------------------------
+apiRouter.get('/bi/feed', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const category = req.query.category ? String(req.query.category) : undefined;
+    const unreadOnly = req.query.unreadOnly === 'true';
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+    const offset = Math.max(0, Number(req.query.offset || 0));
+    const feed = await biOperatingSystemService.syncAndListFeed(wsId, { category, unreadOnly, limit, offset });
+    res.json({ success: true, ...feed });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') return next(err);
+    res.status(500).json({ error: err?.message || 'Failed to load BI intelligence feed.' });
+  }
+});
+
+apiRouter.post('/bi/feed/:id/read', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  try {
+    const event = biOperatingSystemService.markFeedEventRead(wsId, req.params.id);
+    res.json({ success: true, event });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || 'Feed event not found.' });
+  }
+});
+
+apiRouter.get('/bi/watchlists', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  res.json({ success: true, items: biOperatingSystemService.listWatchlists(wsId) });
+});
+
+apiRouter.post('/bi/watchlists', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const item = await biOperatingSystemService.addWatchlistItem(wsId, {
+      targetType: req.body?.targetType || 'COMPETITOR',
+      label: String(req.body?.label || ''),
+      targetUrl: req.body?.targetUrl ? String(req.body.targetUrl) : undefined,
+      cadenceMinutes: req.body?.cadenceMinutes ? Number(req.body.cadenceMinutes) : 1440,
+      alertEnabled: req.body?.alertEnabled !== false,
+    });
+    productAnalyticsService.recordEvent('watchlist_created', wsId, { metadata: { targetType: item.targetType } });
+    res.json({ success: true, item });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') return next(err);
+    res.status(400).json({ error: err?.message || 'Failed to add watchlist target.' });
+  }
+});
+
+apiRouter.post('/bi/watchlists/:id/refresh', async (req: Request, res: Response, next: any) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const result = await biOperatingSystemService.refreshWatchlistItem(wsId, req.params.id);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') return next(err);
+    res.status(404).json({ error: err?.message || 'Watchlist item not found.' });
+  }
+});
+
+apiRouter.delete('/bi/watchlists/:id', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const removed = biOperatingSystemService.deleteWatchlistItem(wsId, req.params.id);
+  if (!removed) return res.status(404).json({ error: 'Watchlist item not found.' });
+  res.json({ success: true });
+});
+
+apiRouter.post('/bi/query', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const query = String(req.body?.query || '').trim();
+  if (query.length < 3) {
+    return res.status(400).json({ error: 'Query must be at least 3 characters.' });
+  }
+  const answer = biOperatingSystemService.answerBusinessQuestion(wsId, query);
+  res.json({ success: true, answer });
+});
+
+apiRouter.get('/bi/radar', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const radar = biOperatingSystemService.getOpportunityAndRiskRadar(wsId);
+  res.json({ success: true, radar });
+});
+
+apiRouter.post('/bi/decisions', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const user = getAuthUser(req);
+  const { title, decisionType, rationale, targetOutcome, alternativesRejected, evidenceIds, createTask, ownerName, reviewDate } = req.body || {};
+  if (!title || !rationale || !targetOutcome) {
+    return res.status(400).json({ error: 'title, rationale, and targetOutcome are required.' });
+  }
+  const nowIso = new Date().toISOString();
+  let linkedTaskId: string | undefined;
+  if (createTask) {
+    const task: ExecutionTask = {
+      id: `task_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      workspaceId: wsId,
+      researchJobId: '',
+      title: String(title).slice(0, 140),
+      description: String(rationale),
+      recommendedAction: `Execute & validate expected outcome: ${String(targetOutcome)}`,
+      evidenceReference: Array.isArray(evidenceIds) && evidenceIds.length > 0 ? evidenceIds.join(', ') : 'Strategic Decision Workspace',
+      priority: 'HIGH',
+      category: 'Positioning',
+      assigneeName: ownerName ? String(ownerName) : user?.name,
+      expectedOutcome: reviewDate ? `${String(targetOutcome)} (Review by ${String(reviewDate)})` : String(targetOutcome),
+      status: 'TODO',
+      createdAt: nowIso,
+    };
+    db.saveTask(task);
+    linkedTaskId = task.id;
+  }
+
+  const altText = Array.isArray(alternativesRejected) && alternativesRejected.length > 0
+    ? ` | Rejected alternatives: ${alternativesRejected.map((a: any) => String(a)).join(', ')}`
+    : '';
+  const decision = db.saveStrategicDecision({
+    id: `dec_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+    workspaceId: wsId,
+    title: String(title).trim(),
+    decisionType: (decisionType === 'REJECT' || decisionType === 'MODIFIED' || decisionType === 'EXPERIMENT_LAUNCH') ? decisionType : 'APPROVE',
+    rationale: `${String(rationale).trim()}${altText}`,
+    targetOutcome: String(targetOutcome).trim(),
+    decidedBy: user?.id || 'usr_owner',
+    decidedByName: ownerName ? String(ownerName) : user?.name || 'Workspace Owner',
+    taskId: linkedTaskId,
+    status: 'PENDING_EVALUATION',
+    decidedAt: nowIso,
+    learningNotes: reviewDate ? `Scheduled review: ${String(reviewDate)}` : undefined,
+  });
+  intelligenceGraphService.ingestDecisionLifecycle(wsId, decision);
+  productAnalyticsService.recordEvent('decision_created', wsId);
+  if (linkedTaskId) {
+    productAnalyticsService.recordEvent('decision_to_task_converted', wsId);
+  }
+  res.json({ success: true, decision, linkedTaskId });
+});
+
+apiRouter.get('/bi/reports/:kind', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const ent = entitlementEngine.check(wsId, 'EXPORT_REPORT', 1);
+  if (!ent.allowed) {
+    return res.status(403).json({ error: ent.reason || 'Report generation requires eligible plan.' });
+  }
+  const kind = String(req.params.kind || 'EXECUTIVE_BRIEF').toUpperCase() as any;
+  const report = biOperatingSystemService.generateExecutiveReport(wsId, kind);
+  productAnalyticsService.recordEvent('report_exported', wsId, { metadata: { reportKind: kind } });
+  res.json({ success: true, report });
+});
+
+apiRouter.get('/bi/capabilities', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const inventory = biOperatingSystemService.getLiveSystemCapabilityInventory(wsId);
+  res.json({ success: true, inventory });
+});
+
+// Privacy-Conscious Closed Beta Product Analytics & Customer Feedback
+apiRouter.post('/analytics/feedback', (req: Request, res: Response) => {
+  const wsId = getWorkspaceId(req, res);
+  const { rating, valuableCapability, improvementRequest, optionalComment } = req.body || {};
+  if (!valuableCapability || typeof rating !== 'number') {
+    return res.status(400).json({ error: 'rating (1-5) and valuableCapability are required.' });
+  }
+  const saved = productAnalyticsService.submitFeedback(wsId, {
+    rating,
+    valuableCapability,
+    improvementRequest,
+    optionalComment,
+  });
+  res.json({ success: true, feedback: saved });
+});
+
+apiRouter.get('/admin/product-analytics', (req: Request, res: Response) => {
+  requirePlatformAdmin(req, false);
+  res.json({ success: true, analytics: productAnalyticsService.getSummary() });
 });
 
 // Error handling middleware

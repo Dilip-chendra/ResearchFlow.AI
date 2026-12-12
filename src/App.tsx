@@ -1,7 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
-import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
+import { WorkspaceProvider, useWorkspace, useToastList } from './context/WorkspaceContext';
 import { LandingPage } from './components/landing/LandingPage';
 import type { PublicPageRoute } from './components/landing/PublicPages';
 import type { AuthMode } from './components/auth/AuthView';
@@ -14,6 +14,9 @@ const AuthView = lazy(() => import('./components/auth/AuthView').then((m) => ({ 
 const PublicSubPage = lazy(() => import('./components/landing/PublicPages').then((m) => ({ default: m.PublicSubPage })));
 const PricingModal = lazy(() => import('./components/pricing/PricingModal').then((m) => ({ default: m.PricingModal })));
 const AuthenticatedShell = lazy(() => import('./components/layout/AuthenticatedShell').then((m) => ({ default: m.AuthenticatedShell })));
+const SharedResearchPreviewModal = lazy(() =>
+  import('./components/research/SharedResearchPreviewModal').then((m) => ({ default: m.SharedResearchPreviewModal }))
+);
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-screen bg-[#F6F4EF] flex items-center justify-center p-8 text-[#57564F]" aria-label="Loading module">
@@ -27,7 +30,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const ToastContainer: React.FC = () => {
-  const { toasts, removeToast } = useWorkspace();
+  const { toasts, removeToast } = useToastList();
 
   return (
     <div className="fixed bottom-16 sm:bottom-4 right-3 left-3 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 max-w-sm sm:w-full pointer-events-none">
@@ -73,6 +76,11 @@ const MainApp: React.FC = () => {
   const { activeView, selectedJobId, isAuthenticated, isLoading, isPricingModalOpen, setIsPricingModalOpen } = useWorkspace();
   const [publicView, setPublicView] = useState<PublicPageRoute>('landing');
   const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [shareToken, setShareToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const match = window.location.pathname.match(/^\/share\/research\/([^/?#]+)/i);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
 
   const navigatePublic = (route: PublicPageRoute) => {
     setPublicView(route);
@@ -158,6 +166,26 @@ const MainApp: React.FC = () => {
     window.addEventListener('hashchange', checkRoute);
     return () => window.removeEventListener('hashchange', checkRoute);
   }, []);
+
+  if (shareToken) {
+    return (
+      <>
+        <Suspense fallback={<RouteFallback />}>
+          <SharedResearchPreviewModal
+            token={shareToken}
+            isStandalonePage={true}
+            onClose={() => {
+              setShareToken(null);
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', '/');
+              }
+            }}
+          />
+        </Suspense>
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -256,14 +284,12 @@ const MainApp: React.FC = () => {
 
   // Authenticated workspace dashboard (lazy shell keeps landing JS free of workspace chrome)
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <AuthenticatedShell
-        ToastContainer={ToastContainer}
-        PricingModal={PricingModal}
-        isPricingModalOpen={isPricingModalOpen}
-        setIsPricingModalOpen={setIsPricingModalOpen}
-      />
-    </Suspense>
+    <>
+      <Suspense fallback={<RouteFallback />}>
+        <AuthenticatedShell />
+      </Suspense>
+      <ToastContainer />
+    </>
   );
 };
 

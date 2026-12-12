@@ -5,6 +5,7 @@ import {
 } from '../../../src/types/index';
 import { freeModelRegistry } from './registry';
 import { openRouterProvider } from '../providers/openrouterProvider';
+import { aiGateway } from '../gateway';
 import { db } from '../../db/store';
 import { logger } from '../../utils/logger';
 
@@ -85,7 +86,7 @@ export class VectorRagService {
     let lastErr = 'No embedding models available or enabled.';
     for (let i = 0; i < chain.length; i++) {
       const modelId = chain[i];
-      const res = await openRouterProvider.generateEmbeddings(modelId, texts, {
+      const res = await aiGateway.executeEmbeddings(modelId, texts, {
         workspaceId: wsId,
         userId: opts.userId,
       });
@@ -391,7 +392,7 @@ export class VectorRagService {
     const rerankAllowed = Boolean(rerankProfile && freeModelRegistry.isModelCompatible(rerankProfile, { endpointType: 'RERANK' }));
 
     if (rerankAllowed && openRouterProvider.isConfigured(workspaceId)) {
-      const rerankRes = await openRouterProvider.rerankDocuments(
+      const rerankRes = await aiGateway.executeRerank(
         RERANK_DEFAULT_MODEL,
         query,
         docsForRerank,
@@ -493,16 +494,17 @@ Return strict JSON: {"themes": ["Theme 1", ...]}`;
 
     let themes: string[] = [];
     for (const m of labelCandidates.slice(0, 2)) {
-      const res = await openRouterProvider.generateStructured<{ themes: string[] }>(m, {
+      const res = await aiGateway.execute<{ themes: string[] }>({
         taskType: 'CUSTOMER_CLUSTERING',
         prompt: labelPrompt,
+        preferredModel: m,
+        customFallbackModels: [m],
         workspaceId,
         userId: opts.userId,
-        timeoutMs: 14000,
       });
-      if (res.success && Array.isArray(res.structuredData?.themes)) {
-        themes = res.structuredData.themes;
-        labelModelUsed = m;
+      if (res.success && Array.isArray(res.data?.themes)) {
+        themes = res.data.themes;
+        labelModelUsed = res.usedModel || m;
         break;
       }
     }

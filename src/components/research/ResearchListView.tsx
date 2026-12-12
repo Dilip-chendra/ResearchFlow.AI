@@ -1,10 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { api } from '../../lib/api';
 import { ResearchJob, JobStatus, ExecutionTask } from '../../types';
 import { StatusBadge } from '../common/Badge';
-import { JobDetailView } from './JobDetailView';
 import { exportResearchJobsListToCSV } from '../../lib/exportUtils';
+
+const JobDetailView = lazy(() =>
+  import('./JobDetailView').then((m) => ({ default: m.JobDetailView }))
+);
+const AutonomousIntelligencePanel = lazy(() =>
+  import('./AutonomousIntelligencePanel').then((m) => ({ default: m.AutonomousIntelligencePanel }))
+);
 import { ShareResearchModal } from './ShareResearchModal';
 import { SharedResearchPreviewModal } from './SharedResearchPreviewModal';
 import { ResearchTimelineScrubber } from './ResearchTimelineScrubber';
@@ -44,6 +50,7 @@ export const ResearchListView: React.FC = () => {
   const [jobs, setJobs] = useState<ResearchJob[]>([]);
   const [tasks, setTasks] = useState<ExecutionTask[]>([]);
   const [loading, setLoading] = useState(true);
+  const [researchTab, setResearchTab] = useState<'autonomous' | 'sprints'>('autonomous');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [showTimeline, setShowTimeline] = useState(true);
@@ -126,7 +133,9 @@ export const ResearchListView: React.FC = () => {
             <span>← Back to All Research Jobs</span>
           </button>
         </div>
-        <JobDetailView jobId={selectedJobId} />
+        <Suspense fallback={<div className="p-10 text-xs text-zinc-500">Loading research dossier...</div>}>
+          <JobDetailView jobId={selectedJobId} />
+        </Suspense>
       </div>
     );
   }
@@ -158,6 +167,42 @@ export const ResearchListView: React.FC = () => {
 
   return (
     <div className="space-y-6 md:space-y-8">
+      {/* Phase 3 Autonomous vs Sprint Sub-Tab Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1.5 bg-zinc-100 p-1 rounded-xl border border-zinc-200">
+          <button
+            type="button"
+            onClick={() => setResearchTab('autonomous')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              researchTab === 'autonomous' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            Autonomous Intelligence
+          </button>
+          <button
+            type="button"
+            onClick={() => setResearchTab('sprints')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              researchTab === 'sprints' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            Research Sprints ({jobs.length})
+          </button>
+        </div>
+      </div>
+
+      {researchTab === 'autonomous' ? (
+        <Suspense
+          fallback={
+            <div className="p-10 text-center text-xs text-zinc-500 bg-white border border-zinc-200 rounded-2xl">
+              Loading Autonomous Intelligence Hub...
+            </div>
+          }
+        >
+          <AutonomousIntelligencePanel />
+        </Suspense>
+      ) : (
+        <>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -497,6 +542,8 @@ export const ResearchListView: React.FC = () => {
           token={previewToken}
           onClose={() => setPreviewToken(null)}
         />
+      )}
+        </>
       )}
     </div>
   );

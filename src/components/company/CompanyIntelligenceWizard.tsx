@@ -57,7 +57,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
   onFinish,
   onViewDashboard,
 }) => {
-  const { addToast } = useWorkspace();
+  const { addToast, activeWorkspace } = useWorkspace();
   const [currentStep, setCurrentStep] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -106,7 +106,7 @@ export const CompanyIntelligenceWizard: React.FC<WizardProps> = ({
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   // Save Company Profile updates
   const handleSaveProfile = async (updates: Partial<CompanyProfile>) => {

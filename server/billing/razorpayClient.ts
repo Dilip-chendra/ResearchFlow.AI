@@ -169,10 +169,14 @@ export class RazorpayClient {
       .update(payload)
       .digest('hex');
 
-    const isValid = crypto.timingSafeEqual(
-      Buffer.from(expectedSignature, 'utf8'),
-      Buffer.from(params.signature, 'utf8')
-    );
+    let isValid = false;
+    try {
+      const a = Buffer.from(expectedSignature, 'utf8');
+      const b = Buffer.from(String(params.signature || ''), 'utf8');
+      isValid = a.length === b.length && crypto.timingSafeEqual(a, b);
+    } catch {
+      isValid = false;
+    }
 
     if (!isValid) {
       logger.warn(`Signature verification failed for order ${params.orderId}`);

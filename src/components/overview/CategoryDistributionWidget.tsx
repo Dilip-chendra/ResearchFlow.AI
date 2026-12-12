@@ -31,9 +31,28 @@ import {
   Info
 } from 'lucide-react';
 
+interface PrecomputedCategoryStat {
+  category: string;
+  total: number;
+  highConfidence: number;
+  medConfidence: number;
+  lowConfidence: number;
+  facts: number;
+  inferences: number;
+  recommendations: number;
+  warnings: number;
+  color: string;
+}
+
 interface CategoryDistributionWidgetProps {
-  evidence: Evidence[];
-  jobs: ResearchJob[];
+  evidence?: Evidence[];
+  jobs?: Array<{ id: string; businessName: string }>;
+  precomputedDistribution?: {
+    totalEvidenceCount: number;
+    allStats: PrecomputedCategoryStat[];
+    byJob: Record<string, { stats: PrecomputedCategoryStat[]; totalCount: number }>;
+    jobOptions: Array<{ id: string; businessName: string }>;
+  };
   onExploreCategory?: (category: ResearchCategory) => void;
   onExploreAllEvidence?: () => void;
 }
@@ -55,8 +74,9 @@ const CATEGORY_COLORS: Record<string, string> = {
 const DEFAULT_COLOR = '#94a3b8';
 
 export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProps> = ({
-  evidence,
-  jobs,
+  evidence = [],
+  jobs = [],
+  precomputedDistribution,
   onExploreCategory,
   onExploreAllEvidence,
 }) => {
@@ -64,29 +84,24 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
   const [breakdownMode, setBreakdownMode] = useState<'confidence' | 'type'>('confidence');
   const [selectedJobFilter, setSelectedJobFilter] = useState<string>('ALL');
 
-  // Filter evidence if a specific job is selected
+  const resolvedJobOptions = precomputedDistribution?.jobOptions || jobs;
+
+  // Filter evidence if a specific job is selected (skipped when server-precomputed stats provided)
   const filteredEvidence = useMemo(() => {
+    if (precomputedDistribution) return [];
     if (selectedJobFilter === 'ALL') return evidence;
     return evidence.filter((e) => e.researchJobId === selectedJobFilter);
-  }, [evidence, selectedJobFilter]);
+  }, [evidence, selectedJobFilter, precomputedDistribution]);
 
-  // Aggregate by Category
+  // Aggregate by Category (zero O(N) work when server precomputed stats exist)
   const categoryStats = useMemo(() => {
-    const map: Record<
-      string,
-      {
-        category: string;
-        total: number;
-        highConfidence: number;
-        medConfidence: number;
-        lowConfidence: number;
-        facts: number;
-        inferences: number;
-        recommendations: number;
-        warnings: number;
-        color: string;
+    if (precomputedDistribution) {
+      if (selectedJobFilter === 'ALL') {
+        return precomputedDistribution.allStats || [];
       }
-    > = {};
+      return precomputedDistribution.byJob?.[selectedJobFilter]?.stats || [];
+    }
+    const map: Record<string, PrecomputedCategoryStat> = {};
 
     filteredEvidence.forEach((item) => {
       const cat = item.category || 'Product';
@@ -120,9 +135,13 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
     });
 
     return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [filteredEvidence]);
+  }, [filteredEvidence, precomputedDistribution, selectedJobFilter]);
 
-  const totalEvidenceCount = filteredEvidence.length;
+  const totalEvidenceCount = precomputedDistribution
+    ? selectedJobFilter === 'ALL'
+      ? precomputedDistribution.totalEvidenceCount
+      : precomputedDistribution.byJob?.[selectedJobFilter]?.totalCount || 0
+    : filteredEvidence.length;
 
   // Pie chart data with percentages
   const pieData = useMemo(() => {
@@ -187,7 +206,7 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
         {/* View Controls & Job Filter */}
         <div className="flex items-center gap-2.5 flex-wrap">
           {/* Job Filter Dropdown if multiple jobs */}
-          {jobs.length > 1 && (
+          {resolvedJobOptions.length > 1 && (
             <div className="flex items-center gap-1.5 bg-zinc-50 px-2.5 py-1 rounded-lg border border-zinc-200 text-xs">
               <Filter className="w-3.5 h-3.5 text-zinc-400" />
               <select
@@ -196,8 +215,8 @@ export const CategoryDistributionWidget: React.FC<CategoryDistributionWidgetProp
                 onChange={(e) => setSelectedJobFilter(e.target.value)}
                 className="bg-transparent border-none text-xs font-semibold text-zinc-700 focus:ring-0 outline-none cursor-pointer"
               >
-                <option value="ALL">All Research Pipelines ({jobs.length})</option>
-                {jobs.map((j) => (
+                <option value="ALL">All Research Pipelines ({resolvedJobOptions.length})</option>
+                {resolvedJobOptions.map((j) => (
                   <option key={j.id} value={j.id}>
                     {j.businessName}
                   </option>

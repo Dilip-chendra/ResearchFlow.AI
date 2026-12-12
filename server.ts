@@ -6,10 +6,18 @@ import zlib from 'zlib';
 import { createServer as createViteServer } from 'vite';
 import { apiRouter } from './server/api/routes';
 import { demoService } from './server/services/demoService';
+import { assertProductionStartupPolicy } from './server/policy/productionGuard';
+import { createStrictCorsMiddleware } from './server/policy/corsPolicy';
+import { db } from './server/db/store';
+import { researchService } from './server/services/researchService';
 import { logger } from './server/utils/logger';
+
+assertProductionStartupPolicy();
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.use(createStrictCorsMiddleware());
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   // JSON Body Parser with rawBody preservation for Razorpay webhook HMAC verification
@@ -29,6 +37,31 @@ async function startServer() {
     logger.warn('Could not seed default demo job on boot:', err);
   }
 
+  // Lightweight gzip response compression for JSON API payloads (>1KB) when client supports gzip
+  app.use('/api', (req, res, next) => {
+    const accept = String(req.headers['accept-encoding'] || '');
+    if (!accept.includes('gzip') || req.path.includes('/stream')) {
+      return next();
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: any) => {
+      try {
+        const serialized = JSON.stringify(body);
+        if (Buffer.byteLength(serialized, 'utf8') > 1024 && !res.headersSent) {
+          const gz = zlib.gzipSync(serialized, { level: 4 });
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          return res.send(gz);
+        }
+      } catch {
+        // Fallback cleanly to uncompressed JSON
+      }
+      return origJson(body);
+    }) as any;
+    next();
+  });
+
   // Mount API router
   app.use('/api', apiRouter);
 
@@ -42,8 +75,8 @@ async function startServer() {
     });
   });
 
-  // Vite development middleware or static production serving
-  if (process.env.NODE_ENV !== 'production') {
+  // Vite development middleware or static production serving (RF_SERVE_STATIC=true allows profiling dist/ locally)
+  if (process.env.NODE_ENV !== 'production' && process.env.RF_SERVE_STATIC !== 'true') {
     const vite = await createViteServer({
       configFile: path.resolve(process.cwd(), 'vite.config.ts'),
       server: {
@@ -94,9 +127,37 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  // Trigger interrupted research job recovery once Neon hydration finishes cleanly
+  db.ensureHydrated()
+    .then(() => {
+      const recovered = researchService.sweepStalledAndTimedOutJobs();
+      if (recovered.recoveredCount > 0 || recovered.timedOutCount > 0) {
+        logger.info(
+          `[BOOT_RECOVERY] Recovered ${recovered.recoveredCount} stalled job(s), timed out ${recovered.timedOutCount} expired job(s).`
+        );
+      }
+    })
+    .catch(() => {});
+
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     logger.info(`ResearchFlow AI server running at http://0.0.0.0:${PORT}`);
   });
+
+  const gracefulShutdown = (signal: string) => {
+    logger.info(`[SHUTDOWN] Received ${signal}; closing HTTP server gracefully...`);
+    const forceTimer = setTimeout(() => {
+      logger.warn('[SHUTDOWN] Graceful drain timeout exceeded; exiting.');
+      process.exit(0);
+    }, 8000);
+    forceTimer.unref();
+    httpServer.close(() => {
+      clearTimeout(forceTimer);
+      logger.info('[SHUTDOWN] HTTP connections drained cleanly.');
+      process.exit(0);
+    });
+  };
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

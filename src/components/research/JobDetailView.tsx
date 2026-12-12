@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { api } from '../../lib/api';
 import { UserAvatar } from '../common/UserAvatar';
@@ -19,10 +19,13 @@ import {
 import { StatusBadge, ConfidenceBadge, EvidenceTypeBadge, SeverityBadge, CategoryBadge } from '../common/Badge';
 import { EvidenceCard } from '../common/EvidenceCard';
 import { ConflictBanner } from '../common/ConflictBanner';
-import { ExportReportModal } from './ExportReportModal';
 import { ActionableTasksExtractor } from './ActionableTasksExtractor';
 import { ShareResearchModal } from './ShareResearchModal';
 import { SharedResearchPreviewModal } from './SharedResearchPreviewModal';
+
+const ExportReportModal = lazy(() =>
+  import('./ExportReportModal').then((m) => ({ default: m.ExportReportModal }))
+);
 import { titleManager } from '../../lib/titleManager';
 import {
   Play,
@@ -1721,20 +1724,24 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
         </div>
       )}
 
-      {/* Export Report Modal */}
-      <ExportReportModal
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        jobData={{
-          job,
-          sources,
-          evidence,
-          conflicts,
-          campaignBrief,
-          assets,
-          tasks,
-        }}
-      />
+      {/* Export Report Modal (Lazy-loaded on open) */}
+      {isExportModalOpen && (
+        <Suspense fallback={null}>
+          <ExportReportModal
+            isOpen={isExportModalOpen}
+            onClose={() => setIsExportModalOpen(false)}
+            jobData={{
+              job,
+              sources,
+              evidence,
+              conflicts,
+              campaignBrief,
+              assets,
+              tasks,
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Share & Team Review Modal */}
       <ShareResearchModal

@@ -1,7 +1,7 @@
 import { CollaborationWorkflowResult, Evidence } from '../../../src/types/index';
 import { modelRouter } from './modelRouter';
 import { vectorRagService } from './vectorRagService';
-import { aiOrchestrator } from '../orchestrator';
+import { aiGateway } from '../gateway';
 import { db } from '../../db/store';
 import { logger } from '../../utils/logger';
 
@@ -60,7 +60,7 @@ export class MultiModelCollaborationEngine {
 
     if (planRoute.candidateChain.length > 0) {
       try {
-        const planRes = await aiOrchestrator.orchestrateStructured<{
+        const planRes = await aiGateway.execute<{
           subQuestions: string[];
           targetDimensions: string[];
         }>(
@@ -115,7 +115,7 @@ Return strict JSON: {"subQuestions": ["..."], "targetDimensions": ["Pricing", "P
 
     if (sourceSnippets.length > 0) {
       try {
-        const extRes = await aiOrchestrator.orchestrateStructured<{
+        const extRes = await aiGateway.execute<{
           facts: Array<{ claim: string; category: string; sourceUrl: string; confidence: string }>;
         }>(
           {
@@ -178,7 +178,7 @@ Return strict JSON: {"facts":[{"claim":"...","category":"Pricing","sourceUrl":"h
         },
         scoreCriteria: ['Strong competitive signal present'],
       }),
-      aiOrchestrator.orchestrateStructured<{
+      aiGateway.execute<{
         contradictions: Array<{ topic: string; description: string; severity: 'HIGH' | 'MEDIUM' | 'LOW' }>;
       }>(
         {
@@ -245,7 +245,7 @@ Return strict JSON: {"contradictions":[{"topic":"...","description":"...","sever
       citedSourceUrls: Array.from(new Set(extractedFacts.map(f => f.sourceUrl).filter(Boolean))),
     };
 
-    const synthRes = await aiOrchestrator.orchestrateStructured<{
+    const synthRes = await aiGateway.execute<{
       executiveSummary: string;
       strategicRecommendations: string[];
       productGaps: string[];
