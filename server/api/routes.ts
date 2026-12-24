@@ -368,6 +368,20 @@ export function getAuthUser(req: Request): User | null {
 }
 
 // Fail-closed middleware helper to extract and strictly authorize workspace context
+export function ensureDemoSandboxPopulated(workspaceId: string): string {
+  if (!workspaceId) return DEMO_WORKSPACE_ID;
+  if (workspaceId.startsWith('ws_demo_sess_') || workspaceId === DEMO_WORKSPACE_ID) {
+    if (workspaceId.startsWith('ws_demo_sess_')) {
+      db.ensureEphemeralDemoWorkspaceBase(workspaceId);
+    } else {
+      db.seedWarRoomForWorkspace(workspaceId);
+      db.seedCompanyIntelligenceForWorkspace(workspaceId);
+    }
+    demoService.seedDemoJob(workspaceId);
+  }
+  return workspaceId;
+}
+
 export function getWorkspaceId(req: Request, res?: Response): string {
   const user = getAuthUser(req);
   const tokenFromHeader = getRequestToken(req);
@@ -376,7 +390,7 @@ export function getWorkspaceId(req: Request, res?: Response): string {
 
   if (!user) {
     if (isDemoHeader && !req.headers['authorization']) {
-      return DEMO_WORKSPACE_ID;
+      return ensureDemoSandboxPopulated(DEMO_WORKSPACE_ID);
     }
     throw Object.assign(new Error('UNAUTHENTICATED'), { statusCode: 401 });
   }
@@ -400,9 +414,9 @@ export function getWorkspaceId(req: Request, res?: Response): string {
       throw Object.assign(new Error('UNAUTHORIZED_WORKSPACE'), { statusCode: 403 });
     }
     if (requestedWsId === DEMO_WORKSPACE_ID) {
-      return DEMO_WORKSPACE_ID;
+      return ensureDemoSandboxPopulated(DEMO_WORKSPACE_ID);
     }
-    return allowedDemoWs;
+    return ensureDemoSandboxPopulated(allowedDemoWs);
   }
 
   const userWorkspaces = db.getWorkspacesForUser(user.id);
@@ -442,6 +456,9 @@ const handleGetProfile = async (req: Request, res: Response) => {
   const token = getRequestToken(req);
   const ephemWsId = db.getDemoSessionWorkspaceId(token);
   const isDemo = req.headers['x-demo-mode'] === 'true' || user.id === 'usr_demo_founder' || user.id === 'usr_default_founder';
+  if (isDemo) {
+    ensureDemoSandboxPopulated(ephemWsId || DEMO_WORKSPACE_ID);
+  }
   const workspaces = isDemo
     ? [db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID)].filter(Boolean)
     : db.getWorkspacesForUser(user.id);
@@ -843,6 +860,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
 // Ephemeral Per-Session Demo Sandbox endpoint (strictly isolated per anonymous visitor session!)
 apiRouter.post('/auth/demo', (_req: Request, res: Response) => {
   const demoSession = db.createEphemeralDemoSession();
+  ensureDemoSandboxPopulated(demoSession.workspace.id);
   res.json({
     user: demoSession.user,
     token: demoSession.token,
@@ -5559,9 +5577,12 @@ function requireAuthorizedWorkspace(req: Request): { user: User; workspaceId: st
   const user = getAuthUser(req);
   if (!user) throw new Error('UNAUTHENTICATED');
 
+  if (user.id === 'usr_demo_founder') {
+    return { user, workspaceId: getWorkspaceId(req) };
+  }
+
   const isDemo =
     req.headers['x-demo-mode'] === 'true' ||
-    user.id === 'usr_demo_founder' ||
     user.id === 'usr_default_founder';
   const requestedWsId = (req.headers['x-workspace-id'] as string) || '';
 

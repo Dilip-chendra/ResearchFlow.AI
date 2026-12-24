@@ -46,7 +46,14 @@ try {
 }
 
 // Health check and root API diagnostic endpoints (fail-closed 503 if production Neon DB unavailable)
-app.get(['/api/health', '/health', '/api/index', '/api'], (_req: Request, res: Response) => {
+app.get(['/api/health', '/health', '/api/index', '/api'], async (_req: Request, res: Response) => {
+  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+    try {
+      await db.ensureHydrated();
+    } catch (err: any) {
+      logger.warn('[VERCEL] Health check hydration caught error:', err?.message || err);
+    }
+  }
   const dbHealth = db.getDatabaseHealth();
   const unavailable = db.isProductionDatabaseUnavailable();
   res.status(unavailable ? 503 : 200).json({

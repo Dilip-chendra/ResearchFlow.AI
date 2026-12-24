@@ -2628,12 +2628,15 @@ var init_store = __esm({
         ]);
         if (timer) clearTimeout(timer);
       }
+      isEphemeralDemoWorkspaceId(workspaceId) {
+        return Boolean(workspaceId && workspaceId.startsWith("ws_demo_sess_"));
+      }
       persistEntity(collection, id, workspaceId, data) {
-        if (!neonAdapter.isAvailable() || !id) return;
+        if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
         this.trackNeonWrite(neonAdapter.upsertEntity(collection, id, workspaceId, data), `upsertEntity:${collection}`);
       }
       removeEntity(collection, id, workspaceId) {
-        if (!neonAdapter.isAvailable() || !id) return;
+        if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
         this.trackNeonWrite(neonAdapter.deleteEntity(collection, id, workspaceId), `deleteEntity:${collection}`);
       }
       applyEntityRecord(rec) {
@@ -3072,7 +3075,15 @@ var init_store = __esm({
           return;
         }
         if (!this.hydrationPromise) {
-          this.hydrationPromise = this.hydrateFromNeon().catch((err) => {
+          this.hydrationPromise = (async () => {
+            try {
+              await this.hydrateFromNeon();
+            } catch (firstErr) {
+              logger.warn("[store] ensureHydrated transient error, retrying once after 400ms:", firstErr?.message || firstErr);
+              await new Promise((r) => setTimeout(r, 400));
+              await this.hydrateFromNeon();
+            }
+          })().catch((err) => {
             logger.warn("[store] ensureHydrated error:", err?.message || err);
             this.hydrationPromise = null;
             if (this.isStrictProduction) {
@@ -4036,14 +4047,11 @@ var init_store = __esm({
           }
         }
       }
-      createEphemeralDemoSession() {
-        this.evictExpiredDemoWorkspaces();
-        const demoUser = this.getUser(DEMO_USER_ID) || DEFAULT_USER;
-        const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
-        const suffix = crypto2.randomBytes(6).toString("hex");
-        const sessWsId = `ws_demo_sess_${suffix}`;
+      ensureEphemeralDemoWorkspaceBase(sessWsId) {
+        const existing = this.workspaces.get(sessWsId);
+        const baseWs = DEFAULT_WORKSPACE;
         const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
-        const sessWorkspace = {
+        const sessWorkspace = existing || {
           ...baseWs,
           id: sessWsId,
           name: `${baseWs.name} (Session Sandbox)`,
@@ -4051,19 +4059,20 @@ var init_store = __esm({
           createdAt: nowIso2,
           updatedAt: nowIso2
         };
-        this.workspaces.set(sessWsId, sessWorkspace);
-        for (const j of this.researchJobs.values()) {
-          if (j.workspaceId === DEMO_WORKSPACE_ID) {
-            const cloneId = `${j.id}_${suffix}`;
-            this.researchJobs.set(cloneId, { ...j, id: cloneId, workspaceId: sessWsId });
-          }
+        if (!existing) {
+          this.workspaces.set(sessWsId, sessWorkspace);
         }
-        for (const t of this.tasks.values()) {
-          if (t.workspaceId === DEMO_WORKSPACE_ID) {
-            const cloneId = `${t.id}_${suffix}`;
-            this.tasks.set(cloneId, { ...t, id: cloneId, workspaceId: sessWsId });
-          }
-        }
+        this.seedWarRoomForWorkspace(sessWsId);
+        this.seedCompanyIntelligenceForWorkspace(sessWsId);
+        return sessWorkspace;
+      }
+      createEphemeralDemoSession() {
+        this.evictExpiredDemoWorkspaces();
+        const demoUser = this.getUser(DEMO_USER_ID) || DEFAULT_USER;
+        const suffix = crypto2.randomBytes(6).toString("hex");
+        const sessWsId = `ws_demo_sess_${suffix}`;
+        const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
+        const sessWorkspace = this.ensureEphemeralDemoWorkspaceBase(sessWsId);
         const secret = getSessionJwtSecret();
         const expiresAtMs = Date.now() + 2 * 60 * 60 * 1e3;
         const payloadBase64 = Buffer.from(JSON.stringify({
@@ -4206,13 +4215,8 @@ var init_store = __esm({
             if (user.email?.toLowerCase() === FOUNDER_EMAIL && user.emailVerified && this.userAccounts.has(FOUNDER_EMAIL)) {
               user = this.bindFounderRoleIfVerified(user, true);
             }
-            if (payload.isDemoSession && payload.demoWsId && !this.workspaces.has(payload.demoWsId)) {
-              const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
-              this.workspaces.set(payload.demoWsId, {
-                ...baseWs,
-                id: payload.demoWsId,
-                name: `${baseWs.name} (Session Sandbox)`
-              });
+            if (payload.isDemoSession && payload.demoWsId) {
+              this.ensureEphemeralDemoWorkspaceBase(payload.demoWsId);
               this.ephemeralDemoSessions.set(token, { workspaceId: payload.demoWsId, expiresAt: payload.exp });
             }
             this.sessions.set(token, {
@@ -4577,7 +4581,7 @@ var init_store = __esm({
       saveResearchJob(job) {
         this.researchJobs.set(job.id, job);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveResearchJob(job), "saveResearchJob");
           this.persistEntity("research_jobs", job.id, job.workspaceId, job);
         }
@@ -4591,7 +4595,7 @@ var init_store = __esm({
           if (progressPercent !== void 0) job.progressPercent = progressPercent;
           this.researchJobs.set(jobId, job);
           this.scheduleSave();
-          if (neonAdapter.isAvailable()) {
+          if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
             this.trackNeonWrite(neonAdapter.saveResearchJob(job), "saveResearchJob");
             this.persistEntity("research_jobs", job.id, job.workspaceId, job);
           }
@@ -4650,7 +4654,7 @@ var init_store = __esm({
       saveSource(source) {
         this.sources.set(source.id, source);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(source.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveSource(source), "saveSource");
           this.persistEntity("sources", source.id, source.workspaceId || null, source);
         }
@@ -4666,7 +4670,7 @@ var init_store = __esm({
       saveEvidence(evidence) {
         this.evidence.set(evidence.id, evidence);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(evidence.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveEvidence(evidence), "saveEvidence");
           this.persistEntity("evidence", evidence.id, evidence.workspaceId || null, evidence);
         }
@@ -4717,7 +4721,7 @@ var init_store = __esm({
       saveCampaignBrief(brief) {
         this.campaignBriefs.set(brief.id, brief);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), "saveCampaignBrief");
           this.persistEntity("campaign_briefs", brief.id, brief.workspaceId || null, brief);
         }
@@ -4744,7 +4748,7 @@ var init_store = __esm({
       updateCampaignBrief(brief) {
         this.campaignBriefs.set(brief.id, brief);
         this.saveToDiskSync();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), "saveCampaignBrief");
           this.persistEntity("campaign_briefs", brief.id, brief.workspaceId || null, brief);
         }
@@ -4756,7 +4760,7 @@ var init_store = __esm({
         const res = this.campaignBriefs.delete(id);
         if (res) {
           this.saveToDiskSync();
-          if (neonAdapter.isAvailable()) {
+          if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(existing.workspaceId)) {
             this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id, existing.workspaceId), "deleteCampaignBrief");
           }
         }
@@ -4766,7 +4770,7 @@ var init_store = __esm({
       saveCampaignAsset(asset) {
         this.campaignAssets.set(asset.id, asset);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(asset.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveCampaignAsset(asset), "saveCampaignAsset");
           this.persistEntity("campaign_assets", asset.id, asset.workspaceId || null, asset);
         }
@@ -4782,7 +4786,7 @@ var init_store = __esm({
       saveTask(task) {
         this.tasks.set(task.id, task);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(task.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveExecutionTask(task), "saveExecutionTask");
           this.persistEntity("tasks", task.id, task.workspaceId || null, task);
         }
@@ -4797,7 +4801,7 @@ var init_store = __esm({
       updateTask(task) {
         this.tasks.set(task.id, task);
         this.scheduleSave();
-        if (neonAdapter.isAvailable()) {
+        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(task.workspaceId)) {
           this.trackNeonWrite(neonAdapter.saveExecutionTask(task), "saveExecutionTask");
           this.persistEntity("tasks", task.id, task.workspaceId || null, task);
         }
@@ -5414,12 +5418,19 @@ var init_store = __esm({
         if (this.marketModels.has(`mm_${DEMO_WORKSPACE_ID}`) && this.warRoomCompetitors.size > 0) {
           return;
         }
+        for (const wsId of [DEMO_WORKSPACE_ID, "ws_default_prod"]) {
+          this.seedWarRoomForWorkspace(wsId);
+        }
+      }
+      seedWarRoomForWorkspace(wsId) {
+        if (this.marketModels.has(`mm_${wsId}`)) {
+          return;
+        }
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const twoDaysAgo = new Date(Date.now() - 864e5 * 2).toISOString();
         const fiveDaysAgo = new Date(Date.now() - 864e5 * 5).toISOString();
         const nineDaysAgo = new Date(Date.now() - 864e5 * 9).toISOString();
-        const targetWorkspaces = [DEMO_WORKSPACE_ID, "ws_default_prod"];
-        for (const wsId of targetWorkspaces) {
+        {
           const modelId = `mm_${wsId}`;
           const demoModel = {
             id: modelId,
@@ -6027,9 +6038,14 @@ var init_store = __esm({
       // DEEP COMPANY INTELLIGENCE & DIGITAL FOOTPRINT
       // ==========================================
       seedCompanyIntelligenceIfEmpty() {
-        const workspacesToSeed = [DEMO_WORKSPACE_ID, "ws_default_prod"];
+        for (const wsId of [DEMO_WORKSPACE_ID, "ws_default_prod"]) {
+          this.seedCompanyIntelligenceForWorkspace(wsId);
+        }
+      }
+      seedCompanyIntelligenceForWorkspace(wsId) {
+        if (this.companyProfiles.has(wsId)) return;
         const now = (/* @__PURE__ */ new Date()).toISOString();
-        for (const wsId of workspacesToSeed) {
+        {
           if (!this.companyProfiles.has(wsId)) {
             const cp = {
               id: `cp_${wsId}`,
@@ -31478,6 +31494,64 @@ var demoService = {
       reviewStatus: "PENDING"
     };
     db.saveCampaignAsset(seoAsset);
+    const demoTasks = [
+      {
+        id: `task_${jobId}_1`,
+        researchJobId: jobId,
+        workspaceId,
+        parentCampaignId: brief.id,
+        channel: "LANDING_PAGE",
+        title: "Publish transparent monthly pricing switcher page vs quarterly lock-in tools",
+        description: "Contrast our cancel-anytime monthly tier directly against competitors requiring $89.85 quarterly upfront checkout.",
+        priority: "URGENT",
+        category: "POSITIONING",
+        status: "TODO",
+        evidenceReference: `ev_${jobId}_1`,
+        sourceEvidenceIds: [`ev_${jobId}_1`, `ev_${jobId}_2`],
+        evidenceCount: 2,
+        relatedCompetitorOrOpportunity: "Jobscan Quarterly Lock-in",
+        estimatedHours: 4,
+        createdAt: (/* @__PURE__ */ new Date("2026-08-26T14:02:00Z")).toISOString()
+      },
+      {
+        id: `task_${jobId}_2`,
+        researchJobId: jobId,
+        workspaceId,
+        parentCampaignId: brief.id,
+        channel: "LINKEDIN",
+        title: "Verify Workday & Greenhouse parser compatibility test cases for CS resumes",
+        description: "Confirm 4 engineering portfolio layout diagnostics against current ATS parsing rubrics before launch.",
+        priority: "HIGH",
+        category: "VERIFICATION",
+        status: "IN_PROGRESS",
+        evidenceReference: `ev_${jobId}_3`,
+        sourceEvidenceIds: [`ev_${jobId}_3`],
+        evidenceCount: 1,
+        estimatedHours: 3,
+        createdAt: (/* @__PURE__ */ new Date("2026-08-26T14:03:00Z")).toISOString()
+      },
+      {
+        id: `task_${jobId}_3`,
+        researchJobId: jobId,
+        workspaceId,
+        parentCampaignId: brief.id,
+        channel: "SEO",
+        title: "Ship benchmark guide for evidence-backed CS senior resumes",
+        description: "Published core comparison article grounded in verified technical hiring feedback.",
+        priority: "MEDIUM",
+        category: "CONTENT",
+        status: "COMPLETED",
+        evidenceReference: `ev_${jobId}_3`,
+        sourceEvidenceIds: [`ev_${jobId}_3`],
+        evidenceCount: 1,
+        estimatedHours: 5,
+        createdAt: (/* @__PURE__ */ new Date("2026-08-26T14:04:00Z")).toISOString(),
+        completedAt: (/* @__PURE__ */ new Date("2026-08-27T11:30:00Z")).toISOString()
+      }
+    ];
+    for (const t of demoTasks) {
+      db.saveTask(t);
+    }
     return job;
   }
 };
@@ -36860,6 +36934,19 @@ function getAuthUser(req) {
   }
   return null;
 }
+function ensureDemoSandboxPopulated(workspaceId) {
+  if (!workspaceId) return DEMO_WORKSPACE_ID;
+  if (workspaceId.startsWith("ws_demo_sess_") || workspaceId === DEMO_WORKSPACE_ID) {
+    if (workspaceId.startsWith("ws_demo_sess_")) {
+      db.ensureEphemeralDemoWorkspaceBase(workspaceId);
+    } else {
+      db.seedWarRoomForWorkspace(workspaceId);
+      db.seedCompanyIntelligenceForWorkspace(workspaceId);
+    }
+    demoService.seedDemoJob(workspaceId);
+  }
+  return workspaceId;
+}
 function getWorkspaceId(req, res) {
   const user = getAuthUser(req);
   const tokenFromHeader = getRequestToken(req);
@@ -36867,7 +36954,7 @@ function getWorkspaceId(req, res) {
   const isDemoHeader = req.headers["x-demo-mode"] === "true";
   if (!user) {
     if (isDemoHeader && !req.headers["authorization"]) {
-      return DEMO_WORKSPACE_ID;
+      return ensureDemoSandboxPopulated(DEMO_WORKSPACE_ID);
     }
     throw Object.assign(new Error("UNAUTHENTICATED"), { statusCode: 401 });
   }
@@ -36888,9 +36975,9 @@ function getWorkspaceId(req, res) {
       throw Object.assign(new Error("UNAUTHORIZED_WORKSPACE"), { statusCode: 403 });
     }
     if (requestedWsId === DEMO_WORKSPACE_ID) {
-      return DEMO_WORKSPACE_ID;
+      return ensureDemoSandboxPopulated(DEMO_WORKSPACE_ID);
     }
-    return allowedDemoWs;
+    return ensureDemoSandboxPopulated(allowedDemoWs);
   }
   const userWorkspaces = db.getWorkspacesForUser(user.id);
   if (requestedWsId) {
@@ -36922,6 +37009,9 @@ var handleGetProfile = async (req, res) => {
   const token = getRequestToken(req);
   const ephemWsId = db.getDemoSessionWorkspaceId(token);
   const isDemo = req.headers["x-demo-mode"] === "true" || user.id === "usr_demo_founder" || user.id === "usr_default_founder";
+  if (isDemo) {
+    ensureDemoSandboxPopulated(ephemWsId || DEMO_WORKSPACE_ID);
+  }
   const workspaces = isDemo ? [db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID)].filter(Boolean) : db.getWorkspacesForUser(user.id);
   const activeWsId = isDemo ? ephemWsId || DEMO_WORKSPACE_ID : workspaces[0]?.id || "";
   res.json({
@@ -37262,6 +37352,7 @@ apiRouter.post("/auth/login", async (req, res) => {
 });
 apiRouter.post("/auth/demo", (_req, res) => {
   const demoSession = db.createEphemeralDemoSession();
+  ensureDemoSandboxPopulated(demoSession.workspace.id);
   res.json({
     user: demoSession.user,
     token: demoSession.token,
@@ -41339,7 +41430,10 @@ apiRouter.put("/byok/config", (req, res) => {
 function requireAuthorizedWorkspace(req) {
   const user = getAuthUser(req);
   if (!user) throw new Error("UNAUTHENTICATED");
-  const isDemo = req.headers["x-demo-mode"] === "true" || user.id === "usr_demo_founder" || user.id === "usr_default_founder";
+  if (user.id === "usr_demo_founder") {
+    return { user, workspaceId: getWorkspaceId(req) };
+  }
+  const isDemo = req.headers["x-demo-mode"] === "true" || user.id === "usr_default_founder";
   const requestedWsId = req.headers["x-workspace-id"] || "";
   if (requestedWsId) {
     if (isDemo && requestedWsId === "ws_demo_sandbox") {
@@ -42604,8 +42698,10 @@ function evaluateProductionStartupPolicy(env = process.env) {
     errors.push("JWT_SECRET must be set to at least 32 characters in production.");
   }
   const cronSecret = (env.CRON_SECRET || "").trim();
-  if (cronSecret.length < 32) {
-    errors.push("CRON_SECRET must be set to at least 32 characters in production.");
+  if (cronSecret && cronSecret.length < 32) {
+    errors.push("CRON_SECRET must be set to at least 32 characters in production when configured.");
+  } else if (!cronSecret) {
+    warnings.push("CRON_SECRET is not set; internal cron worker routes (/api/internal/worker/*) remain disabled fail-closed.");
   }
   const encKey = (env.AI_ENCRYPTION_KEY || "").trim();
   if (!/^[0-9a-fA-F]{64}$/.test(encKey)) {
@@ -42724,7 +42820,14 @@ try {
 } catch (err) {
   logger.warn("Seed demo sandbox on serverless boot:", err);
 }
-app.get(["/api/health", "/health", "/api/index", "/api"], (_req, res) => {
+app.get(["/api/health", "/health", "/api/index", "/api"], async (_req, res) => {
+  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+    try {
+      await db.ensureHydrated();
+    } catch (err) {
+      logger.warn("[VERCEL] Health check hydration caught error:", err?.message || err);
+    }
+  }
   const dbHealth = db.getDatabaseHealth();
   const unavailable = db.isProductionDatabaseUnavailable();
   res.status(unavailable ? 503 : 200).json({

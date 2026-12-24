@@ -38,8 +38,10 @@ export function evaluateProductionStartupPolicy(env: NodeJS.ProcessEnv = process
   }
 
   const cronSecret = (env.CRON_SECRET || '').trim();
-  if (cronSecret.length < 32) {
-    errors.push('CRON_SECRET must be set to at least 32 characters in production.');
+  if (cronSecret && cronSecret.length < 32) {
+    errors.push('CRON_SECRET must be set to at least 32 characters in production when configured.');
+  } else if (!cronSecret) {
+    warnings.push('CRON_SECRET is not set; internal cron worker routes (/api/internal/worker/*) remain disabled fail-closed.');
   }
 
   const encKey = (env.AI_ENCRYPTION_KEY || '').trim();

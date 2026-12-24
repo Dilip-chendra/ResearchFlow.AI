@@ -368,13 +368,17 @@ export class PersistentDatabaseStore {
     if (timer) clearTimeout(timer);
   }
 
+  public isEphemeralDemoWorkspaceId(workspaceId?: string | null): boolean {
+    return Boolean(workspaceId && workspaceId.startsWith('ws_demo_sess_'));
+  }
+
   private persistEntity(collection: string, id: string, workspaceId: string | null, data: any): void {
-    if (!neonAdapter.isAvailable() || !id) return;
+    if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
     this.trackNeonWrite(neonAdapter.upsertEntity(collection, id, workspaceId, data), `upsertEntity:${collection}`);
   }
 
   private removeEntity(collection: string, id: string, workspaceId?: string | null): void {
-    if (!neonAdapter.isAvailable() || !id) return;
+    if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
     this.trackNeonWrite(neonAdapter.deleteEntity(collection, id, workspaceId), `deleteEntity:${collection}`);
   }
 
@@ -827,18 +831,25 @@ export class PersistentDatabaseStore {
       return;
     }
     if (!this.hydrationPromise) {
-      this.hydrationPromise = this.hydrateFromNeon()
-        .catch(err => {
-          logger.warn('[store] ensureHydrated error:', err?.message || err);
-          this.hydrationPromise = null;
-          if (this.isStrictProduction) {
-            this.neonHydrationHealthy = false;
-            this.lastDbError = err?.message || 'Production Neon hydration failed.';
-            this.isHydrated = false;
-          } else {
-            this.isHydrated = true;
-          }
-        });
+      this.hydrationPromise = (async () => {
+        try {
+          await this.hydrateFromNeon();
+        } catch (firstErr: any) {
+          logger.warn('[store] ensureHydrated transient error, retrying once after 400ms:', firstErr?.message || firstErr);
+          await new Promise((r) => setTimeout(r, 400));
+          await this.hydrateFromNeon();
+        }
+      })().catch(err => {
+        logger.warn('[store] ensureHydrated error:', err?.message || err);
+        this.hydrationPromise = null;
+        if (this.isStrictProduction) {
+          this.neonHydrationHealthy = false;
+          this.lastDbError = err?.message || 'Production Neon hydration failed.';
+          this.isHydrated = false;
+        } else {
+          this.isHydrated = true;
+        }
+      });
     }
     await this.hydrationPromise;
   }
@@ -2002,15 +2013,11 @@ export class PersistentDatabaseStore {
     }
   }
 
-  public createEphemeralDemoSession(): { user: User; token: string; workspace: Workspace } {
-    this.evictExpiredDemoWorkspaces();
-    const demoUser = this.getUser(DEMO_USER_ID) || DEFAULT_USER;
-    const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
-    const suffix = crypto.randomBytes(6).toString('hex');
-    const sessWsId = `ws_demo_sess_${suffix}`;
+  public ensureEphemeralDemoWorkspaceBase(sessWsId: string): Workspace {
+    const existing = this.workspaces.get(sessWsId);
+    const baseWs = DEFAULT_WORKSPACE;
     const nowIso = new Date().toISOString();
-
-    const sessWorkspace: Workspace = {
+    const sessWorkspace: Workspace = existing || {
       ...baseWs,
       id: sessWsId,
       name: `${baseWs.name} (Session Sandbox)`,
@@ -2018,21 +2025,22 @@ export class PersistentDatabaseStore {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    this.workspaces.set(sessWsId, sessWorkspace);
+    if (!existing) {
+      this.workspaces.set(sessWsId, sessWorkspace);
+    }
+    this.seedWarRoomForWorkspace(sessWsId);
+    this.seedCompanyIntelligenceForWorkspace(sessWsId);
+    return sessWorkspace;
+  }
 
-    // Clone immutable showcase records into this isolated visitor sandbox
-    for (const j of this.researchJobs.values()) {
-      if (j.workspaceId === DEMO_WORKSPACE_ID) {
-        const cloneId = `${j.id}_${suffix}`;
-        this.researchJobs.set(cloneId, { ...j, id: cloneId, workspaceId: sessWsId });
-      }
-    }
-    for (const t of this.tasks.values()) {
-      if (t.workspaceId === DEMO_WORKSPACE_ID) {
-        const cloneId = `${t.id}_${suffix}`;
-        this.tasks.set(cloneId, { ...t, id: cloneId, workspaceId: sessWsId });
-      }
-    }
+  public createEphemeralDemoSession(): { user: User; token: string; workspace: Workspace } {
+    this.evictExpiredDemoWorkspaces();
+    const demoUser = this.getUser(DEMO_USER_ID) || DEFAULT_USER;
+    const suffix = crypto.randomBytes(6).toString('hex');
+    const sessWsId = `ws_demo_sess_${suffix}`;
+    const nowIso = new Date().toISOString();
+
+    const sessWorkspace = this.ensureEphemeralDemoWorkspaceBase(sessWsId);
 
     const secret = getSessionJwtSecret();
     const expiresAtMs = Date.now() + 2 * 60 * 60 * 1000; // 2 hours ephemeral demo TTL
@@ -2193,13 +2201,8 @@ export class PersistentDatabaseStore {
         }
 
         // Recreate ephemeral demo workspace smoothly across stateless serverless cold starts
-        if (payload.isDemoSession && payload.demoWsId && !this.workspaces.has(payload.demoWsId)) {
-          const baseWs = this.getWorkspace(DEMO_WORKSPACE_ID) || DEFAULT_WORKSPACE;
-          this.workspaces.set(payload.demoWsId, {
-            ...baseWs,
-            id: payload.demoWsId,
-            name: `${baseWs.name} (Session Sandbox)`,
-          });
+        if (payload.isDemoSession && payload.demoWsId) {
+          this.ensureEphemeralDemoWorkspaceBase(payload.demoWsId);
           this.ephemeralDemoSessions.set(token, { workspaceId: payload.demoWsId, expiresAt: payload.exp });
         }
 
@@ -2621,7 +2624,7 @@ export class PersistentDatabaseStore {
   saveResearchJob(job: ResearchJob): ResearchJob {
     this.researchJobs.set(job.id, job);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveResearchJob(job), 'saveResearchJob');
       this.persistEntity('research_jobs', job.id, job.workspaceId, job);
     }
@@ -2636,7 +2639,7 @@ export class PersistentDatabaseStore {
       if (progressPercent !== undefined) job.progressPercent = progressPercent;
       this.researchJobs.set(jobId, job);
       this.scheduleSave();
-      if (neonAdapter.isAvailable()) {
+      if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
         this.trackNeonWrite(neonAdapter.saveResearchJob(job), 'saveResearchJob');
         this.persistEntity('research_jobs', job.id, job.workspaceId, job);
       }
@@ -2698,7 +2701,7 @@ export class PersistentDatabaseStore {
   saveSource(source: ResearchSource): ResearchSource {
     this.sources.set(source.id, source);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(source.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveSource(source), 'saveSource');
       this.persistEntity('sources', source.id, source.workspaceId || null, source);
     }
@@ -2717,7 +2720,7 @@ export class PersistentDatabaseStore {
   saveEvidence(evidence: Evidence): Evidence {
     this.evidence.set(evidence.id, evidence);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(evidence.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveEvidence(evidence), 'saveEvidence');
       this.persistEntity('evidence', evidence.id, evidence.workspaceId || null, evidence);
     }
@@ -2779,7 +2782,7 @@ export class PersistentDatabaseStore {
   saveCampaignBrief(brief: CampaignBrief): CampaignBrief {
     this.campaignBriefs.set(brief.id, brief);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), 'saveCampaignBrief');
       this.persistEntity('campaign_briefs', brief.id, brief.workspaceId || null, brief);
     }
@@ -2812,7 +2815,7 @@ export class PersistentDatabaseStore {
   updateCampaignBrief(brief: CampaignBrief): CampaignBrief {
     this.campaignBriefs.set(brief.id, brief);
     this.saveToDiskSync();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), 'saveCampaignBrief');
       this.persistEntity('campaign_briefs', brief.id, brief.workspaceId || null, brief);
     }
@@ -2825,7 +2828,7 @@ export class PersistentDatabaseStore {
     const res = this.campaignBriefs.delete(id);
     if (res) {
       this.saveToDiskSync();
-      if (neonAdapter.isAvailable()) {
+      if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(existing.workspaceId)) {
         this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id, existing.workspaceId), 'deleteCampaignBrief');
       }
     }
@@ -2836,7 +2839,7 @@ export class PersistentDatabaseStore {
   saveCampaignAsset(asset: CampaignAsset): CampaignAsset {
     this.campaignAssets.set(asset.id, asset);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(asset.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveCampaignAsset(asset), 'saveCampaignAsset');
       this.persistEntity('campaign_assets', asset.id, asset.workspaceId || null, asset);
     }
@@ -2855,7 +2858,7 @@ export class PersistentDatabaseStore {
   saveTask(task: ExecutionTask): ExecutionTask {
     this.tasks.set(task.id, task);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(task.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveExecutionTask(task), 'saveExecutionTask');
       this.persistEntity('tasks', task.id, task.workspaceId || null, task);
     }
@@ -2874,7 +2877,7 @@ export class PersistentDatabaseStore {
   updateTask(task: ExecutionTask): ExecutionTask {
     this.tasks.set(task.id, task);
     this.scheduleSave();
-    if (neonAdapter.isAvailable()) {
+    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(task.workspaceId)) {
       this.trackNeonWrite(neonAdapter.saveExecutionTask(task), 'saveExecutionTask');
       this.persistEntity('tasks', task.id, task.workspaceId || null, task);
     }
@@ -3597,14 +3600,22 @@ export class PersistentDatabaseStore {
       return;
     }
 
+    for (const wsId of [DEMO_WORKSPACE_ID, 'ws_default_prod']) {
+      this.seedWarRoomForWorkspace(wsId);
+    }
+  }
+
+  public seedWarRoomForWorkspace(wsId: string): void {
+    if (this.marketModels.has(`mm_${wsId}`)) {
+      return;
+    }
+
     const now = new Date().toISOString();
     const twoDaysAgo = new Date(Date.now() - 86400000 * 2).toISOString();
     const fiveDaysAgo = new Date(Date.now() - 86400000 * 5).toISOString();
     const nineDaysAgo = new Date(Date.now() - 86400000 * 9).toISOString();
 
-    const targetWorkspaces = [DEMO_WORKSPACE_ID, 'ws_default_prod'];
-
-    for (const wsId of targetWorkspaces) {
+    {
       const modelId = `mm_${wsId}`;
       const demoModel: MarketModel = {
         id: modelId,
@@ -4307,10 +4318,15 @@ export class PersistentDatabaseStore {
   // ==========================================
 
   private seedCompanyIntelligenceIfEmpty(): void {
-    const workspacesToSeed = [DEMO_WORKSPACE_ID, 'ws_default_prod'];
-    const now = new Date().toISOString();
+    for (const wsId of [DEMO_WORKSPACE_ID, 'ws_default_prod']) {
+      this.seedCompanyIntelligenceForWorkspace(wsId);
+    }
+  }
 
-    for (const wsId of workspacesToSeed) {
+  public seedCompanyIntelligenceForWorkspace(wsId: string): void {
+    if (this.companyProfiles.has(wsId)) return;
+    const now = new Date().toISOString();
+    {
       if (!this.companyProfiles.has(wsId)) {
         const cp: CompanyProfile = {
           id: `cp_${wsId}`,

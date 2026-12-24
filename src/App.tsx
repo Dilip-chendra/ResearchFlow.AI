@@ -85,7 +85,8 @@ const MainApp: React.FC = () => {
   const navigatePublic = (route: PublicPageRoute) => {
     setPublicView(route);
     if (typeof window !== 'undefined') {
-      window.location.hash = route === 'landing' ? '' : `#${route}`;
+      const targetPath = route === 'landing' ? '/' : `/${route}`;
+      window.history.pushState({}, '', targetPath);
       window.scrollTo({ top: 0, behavior: 'instant' as any });
     }
   };
@@ -103,45 +104,67 @@ const MainApp: React.FC = () => {
     }
   }, [isAuthenticated, publicView, activeView, selectedJobId]);
 
-  // Handle URL hash or query routing on load
+  // Handle URL path, hash, or query routing on load and browser history navigation
   useEffect(() => {
     const checkRoute = () => {
       const hash = window.location.hash.toLowerCase();
       const search = window.location.search;
-      if (hash.startsWith('#verify-email') || search.includes('mode=verify-email')) {
+      const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+      if (hash.startsWith('#verify-email') || search.includes('mode=verify-email') || pathname === '/verify-email') {
         setAuthMode('verify-email');
         setPublicView('auth');
-      } else if (hash === '#login' || search.includes('mode=login')) {
+      } else if (hash === '#login' || hash === '#signin' || search.includes('mode=login') || pathname === '/signin' || pathname === '/login' || pathname === '/auth') {
         setAuthMode('login');
         setPublicView('auth');
-      } else if (hash === '#signup' || search.includes('mode=signup')) {
+      } else if (hash === '#signup' || search.includes('mode=signup') || pathname === '/signup' || pathname === '/register' || pathname === '/create-account') {
         setAuthMode('signup');
         setPublicView('auth');
-      } else if (hash === '#forgot' || hash === '#reset-password' || search.includes('mode=forgot') || search.includes('token=')) {
+      } else if (hash === '#forgot' || hash === '#reset-password' || search.includes('mode=forgot') || search.includes('token=') || pathname === '/forgot' || pathname === '/reset-password') {
         setAuthMode('forgot');
         setPublicView('auth');
-      } else if (hash === '#pricing') {
+      } else if (hash === '#pricing' || pathname === '/pricing') {
         setPublicView('pricing');
-      } else if (hash === '#features') {
+      } else if (hash === '#features' || pathname === '/features') {
         setPublicView('features');
-      } else if (hash === '#about') {
+      } else if (hash === '#about' || pathname === '/about') {
         setPublicView('about');
-      } else if (hash === '#contact') {
+      } else if (hash === '#contact' || pathname === '/contact') {
         setPublicView('contact');
-      } else if (hash === '#docs') {
+      } else if (hash === '#docs' || pathname === '/docs' || pathname === '/documentation') {
         setPublicView('docs');
-      } else if (hash === '#help') {
+      } else if (hash === '#help' || pathname === '/help') {
         setPublicView('help');
-      } else if (hash === '#privacy') {
+      } else if (hash === '#privacy' || pathname === '/privacy') {
         setPublicView('privacy');
-      } else if (hash === '#terms') {
+      } else if (hash === '#terms' || pathname === '/terms') {
         setPublicView('terms');
-      } else if (hash === '#security') {
+      } else if (hash === '#security' || pathname === '/security') {
         setPublicView('security');
-      } else if (hash === '#checkout-success' || search.includes('checkout=success')) {
+      } else if (hash === '#checkout-success' || search.includes('checkout=success') || pathname === '/checkout-success') {
         setPublicView('checkout-success');
-      } else if (hash === '#checkout-failed' || search.includes('checkout=failed')) {
+      } else if (hash === '#checkout-failed' || search.includes('checkout=failed') || pathname === '/checkout-failed') {
         setPublicView('checkout-failed');
+      } else if (
+        pathname !== '/' &&
+        ![
+          '/overview',
+          '/research',
+          '/company',
+          '/war-room',
+          '/advantage',
+          '/bi-os',
+          '/evidence',
+          '/intelligence',
+          '/campaigns',
+          '/tasks',
+          '/eval',
+          '/audit',
+          '/settings',
+          '/architecture',
+          '/admin',
+        ].includes(pathname)
+      ) {
+        setPublicView('not-found');
       } else if (
         hash &&
         hash !== '#' &&
@@ -164,7 +187,11 @@ const MainApp: React.FC = () => {
     };
     checkRoute();
     window.addEventListener('hashchange', checkRoute);
-    return () => window.removeEventListener('hashchange', checkRoute);
+    window.addEventListener('popstate', checkRoute);
+    return () => {
+      window.removeEventListener('hashchange', checkRoute);
+      window.removeEventListener('popstate', checkRoute);
+    };
   }, []);
 
   if (shareToken) {
