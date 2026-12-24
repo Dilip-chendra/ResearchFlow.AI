@@ -57,7 +57,7 @@ export class NeonDatabaseAdapter {
 
   public isAvailable(): boolean {
     if (!this.sql) return false;
-    if (!this.isInitialized && this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15000) {
+    if (!this.isInitialized && this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 1000) {
       return false;
     }
     return true;
@@ -82,7 +82,7 @@ export class NeonDatabaseAdapter {
       this.isInitialized = true;
       return;
     }
-    if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15000) return;
+    if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 1000) return;
     if (this.schemaPromise) return this.schemaPromise;
 
     this.schemaPromise = (async () => {
@@ -90,10 +90,26 @@ export class NeonDatabaseAdapter {
       const schemaProbe = (await this.sql`
         SELECT
           to_regclass('public.app_entities') IS NOT NULL AS core_ready,
+          to_regclass('public.app_research_jobs') IS NOT NULL AS jobs_ready,
+          to_regclass('public.distributed_rate_limits') IS NOT NULL AS rate_ready,
+          to_regclass('public.provider_response_cache') IS NOT NULL AS cache_ready,
+          to_regclass('public.monitoring_snapshots') IS NOT NULL AS mon_ready,
           has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_ddl
       `) as any[];
-      if (schemaProbe[0]?.core_ready && !schemaProbe[0]?.can_create_ddl) {
+      const probe = schemaProbe[0];
+      const allRuntimeTablesPresent = Boolean(
+        probe?.core_ready && probe?.jobs_ready && probe?.rate_ready && probe?.cache_ready && probe?.mon_ready
+      );
+      if (allRuntimeTablesPresent && process.env.RF_FORCE_AUTO_DDL !== 'true') {
         this.isInitialized = true;
+        this.lastErrorMessage = null;
+        this.lastHealthyAt = Date.now();
+        return;
+      }
+      if (probe?.core_ready && !probe?.can_create_ddl) {
+        this.isInitialized = true;
+        this.lastErrorMessage = null;
+        this.lastHealthyAt = Date.now();
         return;
       }
       await this.sql`
