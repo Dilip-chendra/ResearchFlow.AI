@@ -388,7 +388,7 @@ var init_neonAdapter = __esm({
       }
       isAvailable() {
         if (!this.sql) return false;
-        if (!this.isInitialized && this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15e3) {
+        if (!this.isInitialized && this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 1e3) {
           return false;
         }
         return true;
@@ -411,17 +411,33 @@ var init_neonAdapter = __esm({
           this.isInitialized = true;
           return;
         }
-        if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15e3) return;
+        if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 1e3) return;
         if (this.schemaPromise) return this.schemaPromise;
         this.schemaPromise = (async () => {
           try {
             const schemaProbe = await this.sql`
         SELECT
           to_regclass('public.app_entities') IS NOT NULL AS core_ready,
+          to_regclass('public.app_research_jobs') IS NOT NULL AS jobs_ready,
+          to_regclass('public.distributed_rate_limits') IS NOT NULL AS rate_ready,
+          to_regclass('public.provider_response_cache') IS NOT NULL AS cache_ready,
+          to_regclass('public.monitoring_snapshots') IS NOT NULL AS mon_ready,
           has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_ddl
       `;
-            if (schemaProbe[0]?.core_ready && !schemaProbe[0]?.can_create_ddl) {
+            const probe = schemaProbe[0];
+            const allRuntimeTablesPresent = Boolean(
+              probe?.core_ready && probe?.jobs_ready && probe?.rate_ready && probe?.cache_ready && probe?.mon_ready
+            );
+            if (allRuntimeTablesPresent && process.env.RF_FORCE_AUTO_DDL !== "true") {
               this.isInitialized = true;
+              this.lastErrorMessage = null;
+              this.lastHealthyAt = Date.now();
+              return;
+            }
+            if (probe?.core_ready && !probe?.can_create_ddl) {
+              this.isInitialized = true;
+              this.lastErrorMessage = null;
+              this.lastHealthyAt = Date.now();
               return;
             }
             await this.sql`
@@ -3076,12 +3092,22 @@ var init_store = __esm({
         }
         if (!this.hydrationPromise) {
           this.hydrationPromise = (async () => {
-            try {
-              await this.hydrateFromNeon();
-            } catch (firstErr) {
-              logger.warn("[store] ensureHydrated transient error, retrying once after 400ms:", firstErr?.message || firstErr);
-              await new Promise((r) => setTimeout(r, 400));
-              await this.hydrateFromNeon();
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                await this.hydrateFromNeon(true);
+                if (this.neonHydrationHealthy) return;
+              } catch (err) {
+                lastErr = err;
+                logger.warn(`[store] ensureHydrated attempt ${attempt + 1} failed:`, err?.message || err);
+              }
+              if (attempt < 2) {
+                await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+              }
+            }
+            if (lastErr) throw lastErr;
+            if (this.isStrictProduction && !this.neonHydrationHealthy) {
+              throw new Error(this.lastDbError || "Production Neon hydration failed after retries.");
             }
           })().catch((err) => {
             logger.warn("[store] ensureHydrated error:", err?.message || err);
@@ -3097,9 +3123,10 @@ var init_store = __esm({
         }
         await this.hydrationPromise;
       }
-      async hydrateFromNeon() {
+      async hydrateFromNeon(rethrowOnError = false) {
         if (!neonAdapter.isAvailable()) return;
         try {
+          await neonAdapter.ensureSchema();
           const [records, domain, extraEntities] = await Promise.all([
             neonAdapter.loadInitialRecords(),
             neonAdapter.loadInitialDomainRecords(true),
@@ -3186,6 +3213,9 @@ var init_store = __esm({
           logger.warn("[store] Error hydrating from Neon:", err?.message || err);
           if (!this.isStrictProduction) {
             this.isHydrated = true;
+          }
+          if (rethrowOnError) {
+            throw err;
           }
         }
       }

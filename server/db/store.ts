@@ -832,12 +832,22 @@ export class PersistentDatabaseStore {
     }
     if (!this.hydrationPromise) {
       this.hydrationPromise = (async () => {
-        try {
-          await this.hydrateFromNeon();
-        } catch (firstErr: any) {
-          logger.warn('[store] ensureHydrated transient error, retrying once after 400ms:', firstErr?.message || firstErr);
-          await new Promise((r) => setTimeout(r, 400));
-          await this.hydrateFromNeon();
+        let lastErr: any = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await this.hydrateFromNeon(true);
+            if (this.neonHydrationHealthy) return;
+          } catch (err: any) {
+            lastErr = err;
+            logger.warn(`[store] ensureHydrated attempt ${attempt + 1} failed:`, err?.message || err);
+          }
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+          }
+        }
+        if (lastErr) throw lastErr;
+        if (this.isStrictProduction && !this.neonHydrationHealthy) {
+          throw new Error(this.lastDbError || 'Production Neon hydration failed after retries.');
         }
       })().catch(err => {
         logger.warn('[store] ensureHydrated error:', err?.message || err);
@@ -928,9 +938,10 @@ export class PersistentDatabaseStore {
     }
   }
 
-  public async hydrateFromNeon(): Promise<void> {
+  public async hydrateFromNeon(rethrowOnError = false): Promise<void> {
     if (!neonAdapter.isAvailable()) return;
     try {
+      await neonAdapter.ensureSchema();
       const [records, domain, extraEntities] = await Promise.all([
         neonAdapter.loadInitialRecords(),
         neonAdapter.loadInitialDomainRecords(true),
@@ -1024,6 +1035,9 @@ export class PersistentDatabaseStore {
       logger.warn('[store] Error hydrating from Neon:', err?.message || err);
       if (!this.isStrictProduction) {
         this.isHydrated = true;
+      }
+      if (rethrowOnError) {
+        throw err;
       }
     }
   }
