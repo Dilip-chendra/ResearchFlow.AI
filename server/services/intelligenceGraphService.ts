@@ -907,4 +907,222 @@ export const intelligenceGraphService = {
       timeline: [...filtered].reverse(),
     };
   },
+
+  /**
+   * Phase 2E: Canonical external spine resolution (LEI, CIK, Wikidata QID, UK Company No.).
+   * Merges or links canonical external identifiers into a workspace-scoped RIG entity node without
+   * cross-tenant mixing.
+   */
+  linkExternalIdentitySpine(
+    workspaceId: string,
+    label: string,
+    spine: {
+      gleifLei?: string;
+      secCik?: string;
+      wikidataQid?: string;
+      ukCompanyNumber?: string;
+      sourceUrl?: string;
+      entityType?: RIGEntityType;
+    }
+  ): { node: IntelligenceEntityNode; matchedBySpine: boolean } {
+    const nodes = db.listRigNodes(workspaceId);
+    const targetCanonicalKey = normalizeCanonicalKey(spine.entityType || 'COMPETITOR', label);
+    const labelLower = label.trim().toLowerCase();
+    let existing = nodes.find((n) => {
+      const attrs = n.attributes || {};
+      return Boolean(
+        (spine.gleifLei && attrs.gleifLei === spine.gleifLei) ||
+          (spine.secCik && attrs.secCik === spine.secCik) ||
+          (spine.wikidataQid && attrs.wikidataQid === spine.wikidataQid) ||
+          (spine.ukCompanyNumber && attrs.ukCompanyNumber === spine.ukCompanyNumber) ||
+          (n.entityType === (spine.entityType || 'COMPETITOR') &&
+            (n.canonicalKey === targetCanonicalKey || n.label.toLowerCase() === labelLower))
+      );
+    });
+
+    const aliases = [
+      label,
+      spine.gleifLei ? `LEI:${spine.gleifLei}` : '',
+      spine.secCik ? `CIK:${spine.secCik}` : '',
+      spine.wikidataQid ? `QID:${spine.wikidataQid}` : '',
+      spine.ukCompanyNumber ? `UKCO:${spine.ukCompanyNumber}` : '',
+    ].filter(Boolean);
+
+    if (existing) {
+      const exAttrs = existing.attributes || {};
+      // Conservative anti-collision check: NEVER auto-merge if canonical external IDs contradict or domains clash
+      const conflictingId =
+        (spine.gleifLei && exAttrs.gleifLei && exAttrs.gleifLei !== spine.gleifLei) ||
+        (spine.secCik && exAttrs.secCik && exAttrs.secCik !== spine.secCik) ||
+        (spine.wikidataQid && exAttrs.wikidataQid && exAttrs.wikidataQid !== spine.wikidataQid) ||
+        (spine.ukCompanyNumber && exAttrs.ukCompanyNumber && exAttrs.ukCompanyNumber !== spine.ukCompanyNumber);
+      const exDomain = typeof exAttrs.website === 'string' ? extractDomain(exAttrs.website) : '';
+      const inDomain = spine.sourceUrl ? extractDomain(spine.sourceUrl) : '';
+      const domainClash = Boolean(
+        exDomain &&
+          inDomain &&
+          exDomain !== inDomain &&
+          !exDomain.endsWith(`.${inDomain}`) &&
+          !inDomain.endsWith(`.${exDomain}`) &&
+          exDomain !== 'gleif.org' &&
+          inDomain !== 'gleif.org' &&
+          exDomain !== 'wikidata.org' &&
+          inDomain !== 'wikidata.org'
+      );
+
+      if (conflictingId || domainClash) {
+        // Keep distinct entity to avoid false merge collision; require explicit user confirmation
+        const disambiguatedLabel = inDomain ? `${label} (${inDomain})` : `${label} (${spine.gleifLei || spine.secCik || spine.wikidataQid})`;
+        const { node } = this.upsertNode({
+          workspaceId,
+          entityType: spine.entityType || 'COMPETITOR',
+          label: disambiguatedLabel,
+          attributes: {
+            ...(spine.gleifLei ? { gleifLei: spine.gleifLei } : {}),
+            ...(spine.secCik ? { secCik: spine.secCik } : {}),
+            ...(spine.wikidataQid ? { wikidataQid: spine.wikidataQid } : {}),
+            ...(spine.ukCompanyNumber ? { ukCompanyNumber: spine.ukCompanyNumber } : {}),
+            website: spine.sourceUrl,
+            collisionDisambiguated: true,
+          },
+          aliases: [label],
+          epistemicStatus: 'VERIFIED_EVIDENCE',
+          confidenceScore: 84,
+          sourceUrl: spine.sourceUrl,
+          sourceTitle: 'Conservative Entity Disambiguation',
+        });
+        return { node, matchedBySpine: false };
+      }
+
+      const mergedAttrs = {
+        ...exAttrs,
+        ...(spine.gleifLei ? { gleifLei: spine.gleifLei } : {}),
+        ...(spine.secCik ? { secCik: spine.secCik } : {}),
+        ...(spine.wikidataQid ? { wikidataQid: spine.wikidataQid } : {}),
+        ...(spine.ukCompanyNumber ? { ukCompanyNumber: spine.ukCompanyNumber } : {}),
+      };
+      const { node } = this.upsertNode({
+        workspaceId,
+        entityType: existing.entityType,
+        label: existing.label,
+        attributes: mergedAttrs,
+        aliases,
+        epistemicStatus: 'VERIFIED_EVIDENCE',
+        confidenceScore: Math.max(existing.confidenceScore, 88),
+        sourceUrl: spine.sourceUrl,
+        sourceTitle: 'External Entity Spine Resolution',
+        trackFieldsForHistory: ['gleifLei', 'secCik', 'wikidataQid', 'ukCompanyNumber'],
+      });
+      return { node, matchedBySpine: true };
+    }
+
+    const { node } = this.upsertNode({
+      workspaceId,
+      entityType: spine.entityType || 'COMPETITOR',
+      label,
+      attributes: {
+        ...(spine.gleifLei ? { gleifLei: spine.gleifLei } : {}),
+        ...(spine.secCik ? { secCik: spine.secCik } : {}),
+        ...(spine.wikidataQid ? { wikidataQid: spine.wikidataQid } : {}),
+        ...(spine.ukCompanyNumber ? { ukCompanyNumber: spine.ukCompanyNumber } : {}),
+      },
+      aliases,
+      epistemicStatus: 'VERIFIED_EVIDENCE',
+      confidenceScore: 86,
+      sourceUrl: spine.sourceUrl,
+      sourceTitle: 'External Entity Spine Resolution',
+      trackFieldsForHistory: ['gleifLei', 'secCik', 'wikidataQid', 'ukCompanyNumber'],
+    });
+    return { node, matchedBySpine: false };
+  },
+
+  /**
+   * User-confirmed human-in-the-loop correction for entity resolution (merge, split, alias, or fact override),
+   * strictly workspace-isolated and recorded as an immutable correction audit entry.
+   */
+  applyWorkspaceEntityCorrection(
+    workspaceId: string,
+    input: {
+      targetType: 'ENTITY_MERGE' | 'ENTITY_SPLIT' | 'ALIAS_ADD' | 'FACT_OVERRIDE';
+      primaryNodeId: string;
+      secondaryNodeId?: string;
+      alias?: string;
+      overrideSummary?: string;
+      overrideAttributes?: Record<string, any>;
+      userId?: string;
+      notes?: string;
+    }
+  ): { updatedNode: IntelligenceEntityNode; correctionId: string } {
+    const primary = db.listRigNodes(workspaceId).find((n) => n.id === input.primaryNodeId);
+    if (!primary) {
+      throw new Error('Target entity node not found in workspace.');
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedNode: IntelligenceEntityNode = { ...primary };
+
+    if (input.targetType === 'ALIAS_ADD' && input.alias?.trim()) {
+      updatedNode.aliases = Array.from(new Set([...updatedNode.aliases, input.alias.trim()]));
+      updatedNode.updatedAt = nowIso;
+      db.saveRigNode(updatedNode);
+    } else if (input.targetType === 'ENTITY_MERGE' && input.secondaryNodeId) {
+      const secondary = db.listRigNodes(workspaceId).find((n) => n.id === input.secondaryNodeId);
+      if (!secondary) throw new Error('Secondary node to merge not found in workspace.');
+      updatedNode.aliases = Array.from(new Set([...updatedNode.aliases, secondary.label, ...secondary.aliases]));
+      updatedNode.sourceIds = Array.from(new Set([...updatedNode.sourceIds, ...secondary.sourceIds]));
+      updatedNode.evidenceIds = Array.from(new Set([...updatedNode.evidenceIds, ...secondary.evidenceIds]));
+      updatedNode.attributes = { ...secondary.attributes, ...updatedNode.attributes };
+      updatedNode.updatedAt = nowIso;
+      db.saveRigNode(updatedNode);
+      this.linkEntities({
+        workspaceId,
+        sourceNodeId: secondary.id,
+        targetNodeId: updatedNode.id,
+        relationType: 'DUPLICATE_OF',
+        epistemicStatus: 'FACT',
+        confidenceScore: 100,
+      });
+    } else if (input.targetType === 'FACT_OVERRIDE') {
+      if (input.overrideSummary) updatedNode.summary = input.overrideSummary.trim();
+      if (input.overrideAttributes) updatedNode.attributes = { ...updatedNode.attributes, ...input.overrideAttributes };
+      updatedNode.epistemicStatus = 'FACT';
+      updatedNode.updatedAt = nowIso;
+      db.saveRigNode(updatedNode);
+    }
+
+    const corrId = `corr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    db.saveWorkspaceCorrection({
+      id: corrId,
+      workspaceId,
+      targetType: input.targetType,
+      targetKey: `${input.primaryNodeId}:${input.targetType}`,
+      payload: {
+        primaryNodeId: input.primaryNodeId,
+        secondaryNodeId: input.secondaryNodeId || null,
+        alias: input.alias || null,
+        overrideSummary: input.overrideSummary || null,
+        overrideAttributes: input.overrideAttributes || null,
+      },
+      createdByUserId: input.userId,
+      notes: input.notes || 'User-confirmed RIG entity correction',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    this.recordObservation({
+      workspaceId,
+      entityNodeId: updatedNode.id,
+      entityLabel: updatedNode.label,
+      entityType: updatedNode.entityType,
+      fieldChanged: 'user_correction',
+      previousState: primary.summary,
+      newState: updatedNode.summary,
+      changeSummary: `User applied ${input.targetType} correction on "${updatedNode.label}".`,
+      observedAt: nowIso,
+      confidenceScore: 100,
+      epistemicStatus: 'FACT',
+    });
+
+    return { updatedNode, correctionId: corrId };
+  },
 };

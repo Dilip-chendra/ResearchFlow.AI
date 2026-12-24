@@ -10,12 +10,13 @@ export class GeminiProvider implements AIProvider {
   private readonly defaultModel = 'gemini-3-flash-preview';
 
   private getClient(customKey?: string): GoogleGenAI | null {
-    const key = customKey || process.env.GEMINI_API_KEY;
+    const hasCustom = customKey !== undefined;
+    const key = hasCustom ? customKey : process.env.GEMINI_API_KEY;
     if (!key || key.trim().length === 0) {
       return null;
     }
-    if (customKey) {
-      return new GoogleGenAI({ apiKey: customKey.trim() });
+    if (hasCustom) {
+      return new GoogleGenAI({ apiKey: key.trim() });
     }
     if (!this.aiClient) {
       this.aiClient = new GoogleGenAI({ apiKey: key.trim() });

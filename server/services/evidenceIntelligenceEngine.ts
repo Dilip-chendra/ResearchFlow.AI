@@ -8,8 +8,10 @@ import {
   ResearchCategory,
   SourceAuthorityType,
   SourceQualityProfile,
+  SourceReliabilityLedgerEntry,
 } from '../types';
 import { db } from '../db/store';
+import { neonAdapter } from '../db/neonAdapter';
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'are', 'was', 'were',
@@ -22,6 +24,7 @@ export function normalizeClaimText(text: string): string {
     .toLowerCase()
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/[^a-z0-9$%.\s]/g, ' ')
+    .replace(/\.(?=\s|$)/g, ' ') // Strip sentence-ending periods while keeping decimals (e.g., 4.5, $49.99)
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -59,7 +62,7 @@ export function extractDomain(url?: string): string {
   }
 }
 
-export function classifySourceAuthority(url?: string, claimType?: string): {
+export function classifySourceAuthority(url?: string, claimType?: string, confidenceBasis?: string): {
   sourceType: SourceAuthorityType;
   baseTrustScore: number;
 } {
@@ -69,6 +72,19 @@ export function classifySourceAuthority(url?: string, claimType?: string): {
   const lower = (url || '').toLowerCase();
   if (!lower || lower === 'internal-inference') {
     return { sourceType: 'UNKNOWN', baseTrustScore: 45 };
+  }
+  if (
+    confidenceBasis === 'REGULATORY_FILING' ||
+    confidenceBasis === 'OFFICIAL_STATISTICS' ||
+    /(^|\.|\/)(sec\.gov|data\.worldbank\.org|worldbank\.org|fred\.stlouisfed\.org|gleif\.org|frankfurter\.dev|openalex\.org|arxiv\.org)/.test(lower)
+  ) {
+    return {
+      sourceType: 'PRICING_OR_DOCS',
+      baseTrustScore: confidenceBasis === 'REGULATORY_FILING' || lower.includes('sec.gov') || lower.includes('gleif.org') ? 98 : 96,
+    };
+  }
+  if (/(wikidata\.org|github\.com)/.test(lower)) {
+    return { sourceType: 'FIRST_PARTY_VENDOR', baseTrustScore: 84 };
   }
   if (lower.includes('/pricing') || lower.includes('/plans') || lower.includes('docs.') || lower.includes('/docs')) {
     return { sourceType: 'PRICING_OR_DOCS', baseTrustScore: 88 };
@@ -180,9 +196,15 @@ export function classifyConflictVsTemporalShift(input: ConflictAnalysisInput): C
   };
 }
 
+export function isSyndicatedWireDomain(url?: string): boolean {
+  const d = extractDomain(url);
+  return /(prnewswire\.com|businesswire\.com|globenewswire\.com|accesswire\.com|einpresswire\.com|finance\.yahoo\.com|marketwatch\.com)/.test(d);
+}
+
 export interface DeduplicationOutcome {
   uniqueEvidence: Evidence[];
   duplicatesCollapsed: { duplicateId: string; canonicalId: string; reason: string }[];
+  syndicatedClonesSuppressed: number;
 }
 
 export const evidenceIntelligenceEngine = {
@@ -192,69 +214,104 @@ export const evidenceIntelligenceEngine = {
    */
   enrichAndDeduplicateEvidence(evidenceList: Evidence[], nowMs = Date.now()): DeduplicationOutcome {
     const canonicalByHash = new Map<string, Evidence>();
+    const uniqueByCategory = new Map<string, Array<{ ev: Evidence; tokens: Set<string>; nums: string }>>();
     const uniqueEvidence: Evidence[] = [];
     const duplicatesCollapsed: { duplicateId: string; canonicalId: string; reason: string }[] = [];
+    let syndicatedClonesSuppressed = 0;
 
     const ordered = [...evidenceList].sort((a, b) => {
-      const trustA = classifySourceAuthority(a.sourceUrl, a.claimType).baseTrustScore + (a.isVerified ? 10 : 0);
-      const trustB = classifySourceAuthority(b.sourceUrl, b.claimType).baseTrustScore + (b.isVerified ? 10 : 0);
+      const trustA = Math.max(a.sourceTrustScore || 0, classifySourceAuthority(a.sourceUrl, a.claimType, a.confidenceBasis).baseTrustScore) + (a.isVerified ? 10 : 0);
+      const trustB = Math.max(b.sourceTrustScore || 0, classifySourceAuthority(b.sourceUrl, b.claimType, b.confidenceBasis).baseTrustScore) + (b.isVerified ? 10 : 0);
       if (trustB !== trustA) return trustB - trustA;
       return new Date(b.retrievedAt).getTime() - new Date(a.retrievedAt).getTime();
     });
 
     for (const item of ordered) {
-      const auth = classifySourceAuthority(item.sourceUrl, item.claimType);
-      const fresh = computeFreshnessScore(item.retrievedAt, item.category, nowMs);
+      const auth = classifySourceAuthority(item.sourceUrl, item.claimType, item.confidenceBasis);
+      const effectivePubDate =
+        item.sourcePublicationDate && Number.isFinite(Date.parse(item.sourcePublicationDate))
+          ? item.sourcePublicationDate
+          : item.retrievedAt;
+      const fresh = computeFreshnessScore(effectivePubDate, item.category, nowMs);
       const hash = computeCanonicalHash(item.category, item.claim);
 
       item.canonicalHash = hash;
-      item.sourceTrustScore = auth.baseTrustScore;
+      item.sourceTrustScore = Math.max(item.sourceTrustScore || 0, auth.baseTrustScore);
       item.freshnessScore = fresh.freshnessScore;
 
       const exactMatch = canonicalByHash.get(hash);
       if (exactMatch && exactMatch.id !== item.id) {
+        const domainA = extractDomain(exactMatch.sourceUrl);
+        const domainB = extractDomain(item.sourceUrl);
+        const isWireClone =
+          domainA !== domainB && (isSyndicatedWireDomain(item.sourceUrl) || isSyndicatedWireDomain(exactMatch.sourceUrl));
+        if (isWireClone) syndicatedClonesSuppressed++;
         item.duplicateOfId = exactMatch.id;
         duplicatesCollapsed.push({
           duplicateId: item.id,
           canonicalId: exactMatch.id,
-          reason: `Exact normalized claim token hash match (${hash})`,
+          reason: isWireClone
+            ? `Syndicated wire/press clone suppressed across domains (${domainB} mirrors ${domainA})`
+            : `Exact normalized claim token hash match (${hash})`,
         });
         continue;
       }
 
-      // Check fuzzy semantic overlap against kept canonical evidence in the same category
+      // Check fuzzy semantic overlap against kept canonical evidence in the SAME category using pre-tokenized sets
+      const itemTokens = new Set(tokenizeNormalized(item.claim));
+      const itemNums = (item.claim.match(/\$?\d+(?:[.,]\d+)?/g) || []).join(',');
+      const catBucket = uniqueByCategory.get(item.category) || [];
+
       let nearDuplicate: Evidence | undefined;
       let bestSim = 0;
-      for (const candidate of uniqueEvidence) {
-        if (candidate.category !== item.category) continue;
-        const sim = computeTokenJaccard(candidate.claim, item.claim);
+      for (const candidate of catBucket) {
+        if (candidate.nums !== itemNums) continue;
+        if (itemTokens.size === 0 && candidate.tokens.size === 0) {
+          bestSim = 1;
+          nearDuplicate = candidate.ev;
+          break;
+        }
+        if (itemTokens.size === 0 || candidate.tokens.size === 0) continue;
+        let intersection = 0;
+        const [smaller, larger] =
+          itemTokens.size <= candidate.tokens.size
+            ? [itemTokens, candidate.tokens]
+            : [candidate.tokens, itemTokens];
+        for (const t of smaller) {
+          if (larger.has(t)) intersection++;
+        }
+        const union = itemTokens.size + candidate.tokens.size - intersection;
+        const sim = union === 0 ? 0 : intersection / union;
         if (sim >= 0.78 && sim > bestSim) {
-          // Ensure numeric pricing values are not accidentally merged if numbers differ!
-          const numsA = (candidate.claim.match(/\$?\d+(?:[.,]\d+)?/g) || []).join(',');
-          const numsB = (item.claim.match(/\$?\d+(?:[.,]\d+)?/g) || []).join(',');
-          if (numsA === numsB) {
-            bestSim = sim;
-            nearDuplicate = candidate;
-          }
+          bestSim = sim;
+          nearDuplicate = candidate.ev;
         }
       }
 
       if (nearDuplicate) {
+        const domDup = extractDomain(item.sourceUrl);
+        const domOrig = extractDomain(nearDuplicate.sourceUrl);
+        const isCrossSiteMirror = domDup !== domOrig && bestSim >= 0.85;
+        if (isCrossSiteMirror || isSyndicatedWireDomain(item.sourceUrl)) syndicatedClonesSuppressed++;
         item.duplicateOfId = nearDuplicate.id;
         duplicatesCollapsed.push({
           duplicateId: item.id,
           canonicalId: nearDuplicate.id,
-          reason: `Token Jaccard overlap ${Math.round(bestSim * 100)}% in category "${item.category}"`,
+          reason: isCrossSiteMirror
+            ? `Syndicated mirror overlap ${Math.round(bestSim * 100)}% (${domDup} repeats ${domOrig})`
+            : `Token Jaccard overlap ${Math.round(bestSim * 100)}% in category "${item.category}"`,
         });
         continue;
       }
 
       item.duplicateOfId = undefined;
       canonicalByHash.set(hash, item);
+      catBucket.push({ ev: item, tokens: itemTokens, nums: itemNums });
+      uniqueByCategory.set(item.category, catBucket);
       uniqueEvidence.push(item);
     }
 
-    return { uniqueEvidence, duplicatesCollapsed };
+    return { uniqueEvidence, duplicatesCollapsed, syndicatedClonesSuppressed };
   },
 
   /**
@@ -317,9 +374,389 @@ export const evidenceIntelligenceEngine = {
       };
       db.saveSourceQualityProfile(profile);
       profiles.push(profile);
+
+      // Persist Phase 4 SourceReliabilityLedgerEntry without conflating separate metrics into one opaque score
+      const correctionsForDomain = db
+        .listWorkspaceCorrections(workspaceId, 'FACT_OVERRIDE')
+        .filter((c) => String(c.payload?.domain || c.targetKey).includes(domain)).length;
+      const syndicatedForDomain = evidenceList.filter(
+        (e) => extractDomain(e.sourceUrl) === domain && Boolean(e.duplicateOfId) && isSyndicatedWireDomain(e.sourceUrl)
+      ).length;
+      const freshnessScore = Math.max(10, Math.round(100 - Math.min(90, avgAgeDays * 0.8)));
+      const ledgerEntry: SourceReliabilityLedgerEntry = {
+        id: `rel_${workspaceId}_${domain.replace(/[^a-z0-9]/g, '_')}`,
+        workspaceId,
+        domainOrProvider: domain,
+        sourceType: bucket.sourceType,
+        reachabilityScore: 100,
+        freshnessScore,
+        contradictionCount: conflictCount,
+        correctionCount: correctionsForDomain,
+        verifiedClaimsCount: verified,
+        syndicatedCloneCount: syndicatedForDomain,
+        compositeReliabilityScore: adjustedTrust,
+        licenseTag: isSyndicatedWireDomain(domain) ? 'Syndicated Press Wire' : 'Public Source / Attribution Tracked',
+        lastCheckedAt: new Date(nowMs).toISOString(),
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      db.upsertSourceReliability(ledgerEntry);
+      const sql = (neonAdapter as any).sql;
+      if (sql && neonAdapter.isAvailable()) {
+        Promise.resolve(
+          sql.transaction([
+            sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+            sql`
+              INSERT INTO evidence_source_reliability (
+                id, workspace_id, domain_or_provider, source_type, reachability_score, freshness_score,
+                contradiction_count, correction_count, verified_claims_count, syndicated_clone_count,
+                composite_reliability_score, license_tag, last_checked_at, updated_at
+              ) VALUES (
+                ${ledgerEntry.id}, ${workspaceId}, ${domain}, ${bucket.sourceType}, 100, ${freshnessScore},
+                ${conflictCount}, ${correctionsForDomain}, ${verified}, ${syndicatedForDomain},
+                ${adjustedTrust}, ${ledgerEntry.licenseTag}, NOW(), NOW()
+              )
+              ON CONFLICT (workspace_id, domain_or_provider) DO UPDATE SET
+                freshness_score = EXCLUDED.freshness_score,
+                contradiction_count = EXCLUDED.contradiction_count,
+                correction_count = EXCLUDED.correction_count,
+                verified_claims_count = EXCLUDED.verified_claims_count,
+                syndicated_clone_count = EXCLUDED.syndicated_clone_count,
+                composite_reliability_score = EXCLUDED.composite_reliability_score,
+                updated_at = NOW()
+            `,
+          ])
+        ).catch(() => {});
+      }
     }
 
     return profiles.sort((a, b) => b.baseTrustScore - a.baseTrustScore);
+  },
+
+  /**
+   * Evaluates claim verification heuristics on a curated synthetic benchmark dataset (not real-world production recall).
+   */
+  runClaimVerificationEvaluation(): {
+    evaluatedCases: number;
+    passedCases: number;
+    exactMatchRate: number;
+    scopeDisclaimer: string;
+    cases: Array<{ caseId: string; expected: string; observed: string; passed: boolean }>;
+  } {
+    const cases: Array<{ caseId: string; expected: string; observed: string; passed: boolean }> = [];
+
+    const c1 = classifyConflictVsTemporalShift({
+      valueA: '$49/mo Pro plan',
+      valueB: '$79/mo Pro plan',
+      sourceUrlA: 'https://vendor.example/pricing',
+      sourceUrlB: 'https://vendor.example/pricing',
+      retrievedAtA: '2026-01-01T00:00:00Z',
+      retrievedAtB: '2026-02-01T00:00:00Z',
+    });
+    cases.push({
+      caseId: 'temporal_price_change_31d',
+      expected: 'TEMPORAL_STATE_CHANGE',
+      observed: c1.classification,
+      passed: c1.classification === 'TEMPORAL_STATE_CHANGE',
+    });
+
+    const c2 = classifyConflictVsTemporalShift({
+      valueA: 'SSO costs $79/seat',
+      valueB: 'SSO costs $39/seat',
+      sourceUrlA: 'https://vendor.example/pricing',
+      sourceUrlB: 'https://help.vendor.example/sso',
+      retrievedAtA: '2026-02-01T00:00:00Z',
+      retrievedAtB: '2026-02-01T01:00:00Z',
+    });
+    cases.push({
+      caseId: 'concurrent_contradiction_same_day',
+      expected: 'CONCURRENT_CONTRADICTION',
+      observed: c2.classification,
+      passed: c2.classification === 'CONCURRENT_CONTRADICTION',
+    });
+
+    const c3 = classifyConflictVsTemporalShift({
+      valueA: 'Free trial starter $15',
+      valueB: 'Custom annual enterprise seat $120',
+      sourceUrlA: 'https://vendor.example/pricing',
+      sourceUrlB: 'https://g2.com/products/vendor',
+      retrievedAtA: '2026-02-01T00:00:00Z',
+      retrievedAtB: '2026-02-01T01:00:00Z',
+    });
+    cases.push({
+      caseId: 'mixed_tier_ambiguous_scope',
+      expected: 'AMBIGUOUS_SCOPE',
+      observed: c3.classification,
+      passed: c3.classification === 'AMBIGUOUS_SCOPE',
+    });
+
+    const secAuth = classifySourceAuthority('https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json', 'OBSERVED_CLAIM', 'REGULATORY_FILING');
+    cases.push({
+      caseId: 'sec_edgar_authority_rank',
+      expected: '>=95',
+      observed: String(secAuth.baseTrustScore),
+      passed: secAuth.baseTrustScore >= 95,
+    });
+
+    const aiAuth = classifySourceAuthority('https://vendor.example', 'INFERRED_SYNTHESIS');
+    cases.push({
+      caseId: 'ai_inference_bounded_trust',
+      expected: '<60',
+      observed: String(aiAuth.baseTrustScore),
+      passed: aiAuth.baseTrustScore < 60,
+    });
+
+    const synOut = this.enrichAndDeduplicateEvidence([
+      {
+        id: 'ev_orig',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's1',
+        category: 'pricing',
+        claim: 'Acme Cloud raised Pro plan price from $49 to $79 per seat monthly.',
+        supportingText: 'Acme Cloud raised Pro plan price from $49 to $79 per seat monthly.',
+        sourceUrl: 'https://acme.example/blog/pricing-update',
+        sourceTitle: 'Acme Blog',
+        retrievedAt: '2026-02-10T00:00:00Z',
+        isVerified: true,
+        confidence: 'HIGH',
+        evidenceType: 'PRICING',
+      },
+      {
+        id: 'ev_wire',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's2',
+        category: 'pricing',
+        claim: 'Acme Cloud raised Pro plan price from $49 to $79 per seat monthly.',
+        supportingText: 'Acme Cloud raised Pro plan price from $49 to $79 per seat monthly.',
+        sourceUrl: 'https://www.prnewswire.com/news-releases/acme-cloud-pricing.html',
+        sourceTitle: 'PRNewswire Mirror',
+        retrievedAt: '2026-02-10T01:00:00Z',
+        isVerified: false,
+        confidence: 'MEDIUM',
+        evidenceType: 'PRICING',
+      },
+    ]);
+    cases.push({
+      caseId: 'syndicated_pr_clone_suppressed',
+      expected: '1_suppressed',
+      observed: `${synOut.syndicatedClonesSuppressed}_suppressed`,
+      passed: synOut.syndicatedClonesSuppressed === 1 && synOut.uniqueEvidence.length === 1,
+    });
+
+    // Extended 12 additional curated cases (total = 18 deterministic evaluation cases)
+    const cTempSameHost = classifyConflictVsTemporalShift({
+      valueA: 'Free plan includes 5 seats',
+      valueB: 'Free plan capped at 2 seats',
+      sourceUrlA: 'https://competitor.io/pricing',
+      sourceUrlB: 'https://competitor.io/pricing',
+      retrievedAtA: '2026-01-01T00:00:00Z',
+      retrievedAtB: '2026-01-02T00:00:00Z',
+    });
+    cases.push({
+      caseId: 'same_domain_18h_temporal_shift',
+      expected: 'TEMPORAL_STATE_CHANGE',
+      observed: cTempSameHost.classification,
+      passed: cTempSameHost.classification === 'TEMPORAL_STATE_CHANGE',
+    });
+
+    const bwOut = this.enrichAndDeduplicateEvidence([
+      {
+        id: 'ev_bw_1',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's1',
+        category: 'company',
+        claim: 'Nimbus Corp expanded European cloud regions with Frankfurt availability zone.',
+        supportingText: 'Nimbus Corp expanded European cloud regions with Frankfurt availability zone.',
+        sourceUrl: 'https://nimbus.example/press/frankfurt',
+        sourceTitle: 'Nimbus Press',
+        retrievedAt: '2026-02-12T00:00:00Z',
+        isVerified: true,
+        confidence: 'HIGH',
+        evidenceType: 'GENERAL',
+      },
+      {
+        id: 'ev_bw_2',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's2',
+        category: 'company',
+        claim: 'Nimbus Corp expanded European cloud regions with Frankfurt availability zone.',
+        supportingText: 'Nimbus Corp expanded European cloud regions with Frankfurt availability zone.',
+        sourceUrl: 'https://www.businesswire.com/news/home/nimbus-frankfurt',
+        sourceTitle: 'BusinessWire',
+        retrievedAt: '2026-02-12T02:00:00Z',
+        isVerified: false,
+        confidence: 'MEDIUM',
+        evidenceType: 'GENERAL',
+      },
+    ]);
+    cases.push({
+      caseId: 'businesswire_syndicated_clone',
+      expected: '1_suppressed',
+      observed: `${bwOut.syndicatedClonesSuppressed}_suppressed`,
+      passed: bwOut.syndicatedClonesSuppressed === 1,
+    });
+
+    const staleCheck = computeFreshnessScore('2025-01-01T00:00:00Z', 'pricing', new Date('2026-02-01T00:00:00Z').getTime());
+    cases.push({
+      caseId: 'stale_pricing_13_months',
+      expected: 'isStale=true',
+      observed: `isStale=${staleCheck.isStale}`,
+      passed: staleCheck.isStale && staleCheck.freshnessScore < 45,
+    });
+
+    const freshCheck = computeFreshnessScore('2026-01-29T00:00:00Z', 'pricing', new Date('2026-02-01T00:00:00Z').getTime());
+    cases.push({
+      caseId: 'fresh_pricing_3_days',
+      expected: 'isStale=false',
+      observed: `isStale=${freshCheck.isStale}`,
+      passed: !freshCheck.isStale && freshCheck.freshnessScore >= 90,
+    });
+
+    const wbAuth = classifySourceAuthority('https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG', 'OBSERVED_CLAIM', 'OFFICIAL_STATISTICS');
+    cases.push({
+      caseId: 'world_bank_official_stats_rank',
+      expected: '>=95',
+      observed: String(wbAuth.baseTrustScore),
+      passed: wbAuth.baseTrustScore >= 95,
+    });
+
+    const socialAuth = classifySourceAuthority('https://news.ycombinator.com/item?id=999');
+    cases.push({
+      caseId: 'social_hn_bounded_trust',
+      expected: '<65',
+      observed: String(socialAuth.baseTrustScore),
+      passed: socialAuth.baseTrustScore < 65,
+    });
+
+    const pricingDocsAuth = classifySourceAuthority('https://stripe.com/pricing');
+    cases.push({
+      caseId: 'first_party_pricing_page_trust',
+      expected: '>=85',
+      observed: String(pricingDocsAuth.baseTrustScore),
+      passed: pricingDocsAuth.baseTrustScore >= 85,
+    });
+
+    const missingAuth = classifySourceAuthority(undefined);
+    cases.push({
+      caseId: 'missing_source_url_low_trust',
+      expected: '<=50',
+      observed: String(missingAuth.baseTrustScore),
+      passed: missingAuth.baseTrustScore <= 50,
+    });
+
+    const numMismatch = this.enrichAndDeduplicateEvidence([
+      {
+        id: 'ev_num_1',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's1',
+        category: 'pricing',
+        claim: 'CloudRunner Enterprise tier starts at $199/mo billed annually',
+        supportingText: '$199/mo',
+        sourceUrl: 'https://cloudrunner.io/pricing',
+        sourceTitle: 'CloudRunner',
+        retrievedAt: '2026-02-12T00:00:00Z',
+        isVerified: true,
+        confidence: 'HIGH',
+        evidenceType: 'PRICING',
+      },
+      {
+        id: 'ev_num_2',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's2',
+        category: 'pricing',
+        claim: 'CloudRunner Enterprise tier starts at $299/mo billed annually',
+        supportingText: '$299/mo',
+        sourceUrl: 'https://g2.com/products/cloudrunner',
+        sourceTitle: 'G2',
+        retrievedAt: '2026-02-12T00:00:00Z',
+        isVerified: false,
+        confidence: 'MEDIUM',
+        evidenceType: 'PRICING',
+      },
+    ]);
+    cases.push({
+      caseId: 'distinct_numeric_prices_preserved',
+      expected: '2_unique',
+      observed: `${numMismatch.uniqueEvidence.length}_unique`,
+      passed: numMismatch.uniqueEvidence.length === 2,
+    });
+
+    const nearParaphrase = this.enrichAndDeduplicateEvidence([
+      {
+        id: 'ev_para_1',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's1',
+        category: 'features',
+        claim: 'Platform supports SAML SSO authentication and immutable workspace audit logs.',
+        supportingText: 'SAML SSO and immutable audit logs',
+        sourceUrl: 'https://vendor.io/security',
+        sourceTitle: 'Vendor Security',
+        retrievedAt: '2026-02-12T00:00:00Z',
+        isVerified: true,
+        confidence: 'HIGH',
+        evidenceType: 'FEATURE',
+      },
+      {
+        id: 'ev_para_2',
+        researchJobId: 'j1',
+        workspaceId: 'ws_eval',
+        sourceId: 's2',
+        category: 'features',
+        claim: 'Vendor platform supports SAML SSO authentication and immutable workspace audit logs',
+        supportingText: 'SAML SSO authentication & immutable workspace audit logs',
+        sourceUrl: 'https://vendor.io/docs/sso',
+        sourceTitle: 'Vendor Docs',
+        retrievedAt: '2026-02-12T01:00:00Z',
+        isVerified: true,
+        confidence: 'HIGH',
+        evidenceType: 'FEATURE',
+      },
+    ]);
+    cases.push({
+      caseId: 'near_identical_feature_collapsed',
+      expected: '1_unique',
+      observed: `${nearParaphrase.uniqueEvidence.length}_unique`,
+      passed: nearParaphrase.uniqueEvidence.length === 1,
+    });
+
+    const reviewAuth = classifySourceAuthority('https://www.g2.com/products/linear/reviews');
+    cases.push({
+      caseId: 'user_review_platform_trust_band',
+      expected: '60..75',
+      observed: String(reviewAuth.baseTrustScore),
+      passed: reviewAuth.baseTrustScore >= 60 && reviewAuth.baseTrustScore <= 75,
+    });
+
+    const cAnnualVsMonthly = classifyConflictVsTemporalShift({
+      valueA: 'Starter annual billing at $19/seat',
+      valueB: 'Enterprise custom seat contract at $149/seat',
+      sourceUrlA: 'https://acme.io/pricing',
+      sourceUrlB: 'https://capterra.com/p/acme',
+      retrievedAtA: '2026-02-12T00:00:00Z',
+      retrievedAtB: '2026-02-12T01:00:00Z',
+    });
+    cases.push({
+      caseId: 'starter_vs_enterprise_ambiguous_scope',
+      expected: 'AMBIGUOUS_SCOPE',
+      observed: cAnnualVsMonthly.classification,
+      passed: cAnnualVsMonthly.classification === 'AMBIGUOUS_SCOPE',
+    });
+
+    const passedCases = cases.filter((c) => c.passed).length;
+    return {
+      evaluatedCases: cases.length,
+      passedCases,
+      exactMatchRate: Number((passedCases / cases.length).toFixed(2)),
+      scopeDisclaimer:
+        `Deterministic internal verification test set (${cases.length} curated synthetic cases covering temporal shifts, contradictions, ambiguous scopes, syndicated mirrors, staleness, and source authority). Real-world accuracy depends on live source coverage and human verification.`,
+      cases,
+    };
   },
 
   /**

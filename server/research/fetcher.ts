@@ -4,6 +4,7 @@ import { ResearchSource, SourceFailureReason } from '../types';
 import { logger } from '../utils/logger';
 import { generateContentWithRetryAndFallback } from '../ai/gemini';
 import { safeFetchWithRedirectGuard, validateSafeUrl } from '../crawler/ssrfGuard';
+import { evaluateExecutionPolicy, isGoogleSearchGroundingAllowed } from '../policy/zeroPaidPolicy';
 
 export interface ExtractedSourceData {
   title: string;
@@ -177,9 +178,13 @@ export class HttpResearchTool implements IResearchTool {
       if (validUrl.hostname.endsWith('wikipedia.org') && validUrl.pathname.startsWith('/wiki/')) {
         try {
           const slug = validUrl.pathname.replace(/^\/wiki\//, '');
-          const wikiApiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(decodeURIComponent(slug))}`, {
-            headers: { 'User-Agent': 'ResearchFlowAI/1.0 (+https://researchflow.ai)', Accept: 'application/json' },
-          });
+          const wikiApiRes = await safeFetchWithRedirectGuard(
+            `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(decodeURIComponent(slug))}`,
+            {
+              allowedDomains: ['en.wikipedia.org'],
+              headers: { 'User-Agent': 'ResearchFlowAI/1.0 (+https://researchflow.ai)', Accept: 'application/json' },
+            }
+          );
           if (wikiApiRes.ok) {
             const wikiJson: any = await wikiApiRes.json();
             const extractText = [wikiJson.description, wikiJson.extract].filter(Boolean).join('\n\n');
@@ -197,8 +202,8 @@ export class HttpResearchTool implements IResearchTool {
         } catch {}
       }
 
-      // If direct scrape was blocked (403, 401, JS-SPA empty content), try live Google Search Grounding
-      const searchFallback = await this.fetchViaGoogleSearch(validUrl.toString(), businessContext);
+      // If direct scrape was blocked (403, 401, JS-SPA empty content), only try live Search Grounding when explicitly allowed outside zero-paid mode
+      const searchFallback = await this.fetchViaGoogleSearch(validUrl.toString(), businessContext, workspaceId);
       if (searchFallback.success) {
         return searchFallback;
       }
@@ -227,8 +232,8 @@ export class HttpResearchTool implements IResearchTool {
     } catch (err: any) {
       clearTimeout(timer);
 
-      // Attempt Google Search Grounding fallback before failing
-      const searchFallback = await this.fetchViaGoogleSearch(validUrl.toString(), businessContext);
+      // Attempt Search Grounding fallback only if authorized outside zero-paid policy
+      const searchFallback = await this.fetchViaGoogleSearch(validUrl.toString(), businessContext, workspaceId);
       if (searchFallback.success) {
         return searchFallback;
       }
@@ -259,9 +264,30 @@ export class HttpResearchTool implements IResearchTool {
   }
 
   /**
-   * Live Google Search Grounding for JS-heavy, protected, or blocked web sources
+   * Live Google Search Grounding — disabled by default under Zero-Paid policy to prevent paid billing spikes.
    */
-  private async fetchViaGoogleSearch(url: string, businessContext?: string): Promise<ExtractedSourceData> {
+  private async fetchViaGoogleSearch(
+    url: string,
+    businessContext?: string,
+    workspaceId?: string
+  ): Promise<ExtractedSourceData> {
+    const allowed = isGoogleSearchGroundingAllowed();
+    const policy = evaluateExecutionPolicy({
+      providerId: 'google_search_grounding',
+      classification: allowed ? 'VERIFIED_FREE_AUTHENTICATED' : 'PAID',
+      workspaceId,
+    });
+    if (!policy.allowed) {
+      return {
+        title: '',
+        rawTextSnippet: '',
+        wordCount: 0,
+        httpStatus: 0,
+        success: false,
+        errorMessage: policy.reason,
+      };
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return {

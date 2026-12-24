@@ -48,6 +48,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({ isOpen, onClose }) =
   const [interval, setInterval] = useState<BillingInterval>('MONTHLY');
   const [selectedAIMode, setSelectedAIMode] = useState<AIMode>('MANAGED');
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
+  const [checkoutLive, setCheckoutLive] = useState<boolean>(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,9 +57,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({ isOpen, onClose }) =
     setLoadingPlans(true);
     api
       .getSubscriptionPlans()
-      .then((res) => {
+      .then((res: any) => {
         if (mounted && res.success) {
           setPlans(res.plans);
+          setCheckoutLive(Boolean(res.paymentCheckoutLive));
         }
       })
       .catch((err) => {
@@ -67,8 +69,6 @@ export const PricingModal: React.FC<PricingModalProps> = ({ isOpen, onClose }) =
       .finally(() => {
         if (mounted) setLoadingPlans(false);
       });
-
-    loadRazorpayScript();
 
     return () => {
       mounted = false;
@@ -85,6 +85,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({ isOpen, onClose }) =
   });
 
   const handleCheckout = async (plan: SubscriptionPlan) => {
+    if (plan.monthlyPriceINR > 0 && !checkoutLive) {
+      addToast('Paid upgrades are disabled during Closed Beta ($0 Free Community tier is active).', 'info');
+      return;
+    }
     setProcessingPlanId(plan.id);
 
     try {

@@ -14,6 +14,9 @@ import { opportunityDiscoveryEngine } from './opportunityDiscoveryEngine';
 import { decisionLearningService } from './decisionLearningService';
 import { signalMonitoringService } from './signalMonitoringService';
 import { conflictService } from './conflictService';
+import { temporalAnalyticsService } from './temporalAnalyticsService';
+import { industryIntelligenceService } from './industryIntelligenceService';
+import { dataGovernanceService } from './dataGovernanceService';
 
 export const intelligenceAdvantageService = {
   /**
@@ -415,6 +418,71 @@ export const intelligenceAdvantageService = {
       title: lastRes.title,
       summary: lastRes.summary,
       overview,
+    };
+  },
+
+  /**
+   * Returns aggregated Phase 4 Compounding Intelligence state strictly scoped to the active workspace:
+   * temporal observations, competitor evolution, longitudinal pain trends, market time-series analytics,
+   * 10-factor opportunity scores, predictive early warnings, reliability ledger, and governance storage telemetry.
+   */
+  getPhase4CompoundingBundle(workspaceId: string) {
+    const personalization = industryIntelligenceService.getPersonalizationProfile(workspaceId);
+    const activeFramework = industryIntelligenceService.getFramework(personalization.industrySlug);
+    const frameworks = industryIntelligenceService.listFrameworks();
+    const competitorEvolution = temporalAnalyticsService.getCompetitorEvolutionSummary(workspaceId);
+    const customerPainEvolution = temporalAnalyticsService.getCustomerPainEvolution(workspaceId);
+    const predictiveSignals = temporalAnalyticsService.generatePredictiveEarlyWarnings(workspaceId);
+    const weightedOpportunities = opportunityDiscoveryEngine.scoreOpportunitiesWeighted(workspaceId);
+    const outcomeAnalytics = decisionLearningService.getCompoundingOutcomeAnalytics(workspaceId);
+    const governance = dataGovernanceService.getWorkspaceGovernanceSummary(workspaceId);
+    const reliabilityLedger = db.listSourceReliabilityLedger(workspaceId);
+    const claimBenchmark = evidenceIntelligenceEngine.runClaimVerificationEvaluation();
+    const recentTemporalObservations = db.listTemporalObservations(workspaceId, { limit: 60 });
+
+    // Derive deterministic market evolution series when workspace holds market sizing or macro observations
+    const macroObs = db.listTemporalObservations(workspaceId, {
+      observationType: 'macro_benchmark',
+      limit: 24,
+    });
+    const macroSeries = macroObs
+      .map((m) => ({
+        period: String(m.normalizedValue?.period || m.observedAt.slice(0, 7)),
+        value: Number(m.normalizedValue?.value),
+        providerId: m.sourceProviderId,
+        sourceUrl: m.sourceUrl,
+      }))
+      .filter((p) => Number.isFinite(p.value));
+
+    const marketEvolution =
+      macroSeries.length > 0
+        ? temporalAnalyticsService.computeMarketEvolutionAnalysis(
+            String(macroObs[0]?.normalizedValue?.indicatorTitle || 'Workspace Macro Series'),
+            macroSeries,
+            false
+          )
+        : temporalAnalyticsService.computeMarketEvolutionAnalysis(
+            'No macro time-series recorded yet',
+            [],
+            true
+          );
+
+    return {
+      workspaceId,
+      measuredAt: new Date().toISOString(),
+      personalization,
+      activeFramework,
+      frameworks,
+      competitorEvolution,
+      customerPainEvolution,
+      marketEvolution,
+      predictiveSignals,
+      weightedOpportunities,
+      outcomeAnalytics,
+      reliabilityLedger,
+      claimBenchmark,
+      recentTemporalObservations,
+      governance,
     };
   },
 };

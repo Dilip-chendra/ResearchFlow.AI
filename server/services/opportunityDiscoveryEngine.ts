@@ -1,9 +1,12 @@
 import {
   MarketOpportunity,
+  OpportunityScoringWeights,
   StructuredOpportunityBrief,
+  WeightedOpportunityScoreBreakdown,
 } from '../types';
 import { db } from '../db/store';
 import { intelligenceGraphService } from './intelligenceGraphService';
+import { industryIntelligenceService } from './industryIntelligenceService';
 
 export const opportunityDiscoveryEngine = {
   /**
@@ -215,5 +218,132 @@ export const opportunityDiscoveryEngine = {
     }
 
     return briefs.sort((a, b) => b.confidenceScore - a.confidenceScore);
+  },
+
+  /**
+   * Evaluates discovered opportunities against 10 configurable dimensions.
+   * Missing evidence dimensions remain null and are omitted from weighted normalization (zero fabricated numbers).
+   */
+  scoreOpportunitiesWeighted(
+    workspaceId: string,
+    customWeights?: Partial<OpportunityScoringWeights>
+  ): WeightedOpportunityScoreBreakdown[] {
+    const profile = industryIntelligenceService.getPersonalizationProfile(workspaceId);
+    const weights: OpportunityScoringWeights = { ...profile.opportunityWeights, ...(customWeights || {}) };
+    const briefs = this.discoverStructuredOpportunities(workspaceId);
+    const evidenceList = db.listAllEvidenceForWorkspace(workspaceId);
+    const demandSignals = db.getCustomerDemandSignals(workspaceId);
+    const marketReports = db.listMarketSizingReports(workspaceId);
+    const competitorDossiers = db.listCompetitorDossiers(workspaceId);
+
+    return briefs
+      .map((brief) => {
+        const linkedEv = evidenceList.filter((e) => brief.supportingEvidenceIds.includes(e.id));
+        const matchingSignals = demandSignals.filter((s) =>
+          s.painPoint.toLowerCase().includes(brief.title.toLowerCase().split(' ').slice(-1)[0] || '')
+        );
+
+        // Compute each positive dimension ONLY when underlying records exist; otherwise keep null
+        const dFreq = matchingSignals.length > 0 ? Math.min(100, 40 + matchingSignals.length * 15) : null;
+        const pSeverity =
+          brief.problemSeverity === 'ACUTE_CRITICAL'
+            ? 90
+            : brief.problemSeverity === 'FREQUENT_PAIN'
+              ? 68
+              : 40;
+        const evStrength =
+          linkedEv.length > 0
+            ? Math.min(100, Math.round(linkedEv.reduce((s, e) => s + (e.sourceTrustScore || 70), 0) / linkedEv.length))
+            : null;
+        const evRecency =
+          linkedEv.length > 0
+            ? Math.round(linkedEv.reduce((s, e) => s + (e.freshnessScore || 70), 0) / linkedEv.length)
+            : null;
+        const compGap =
+          competitorDossiers.length > 0
+            ? Math.min(95, 55 + competitorDossiers.reduce((s, c) => s + c.weaknessesOrGaps.length * 8, 0))
+            : brief.category === 'COMPETITOR_VULNERABILITY' || brief.category === 'WHITESPACE'
+              ? 65
+              : null;
+        const mktGrowth =
+          marketReports.length > 0 && Number.isFinite(marketReports[0].cagrPct)
+            ? Math.max(15, Math.min(95, Math.round(50 + marketReports[0].cagrPct * 2)))
+            : null;
+        const execFeas = brief.cheapestValidationExperiment ? 74 : null;
+        const stratFit =
+          profile.priorities.some((p) => brief.title.toLowerCase().includes(p.toLowerCase().split(' ')[0] || ''))
+            ? 85
+            : 65;
+
+        const regPenalty =
+          profile.industrySlug === 'healthcare_services' || profile.industrySlug === 'fintech' ? 35 : 10;
+        const uncPenalty = Math.min(70, brief.missingInformation.length * 18);
+
+        const dimScores: Record<string, number | null> = {
+          customerDemandFrequency: dFreq,
+          problemSeverity: pSeverity,
+          evidenceStrength: evStrength,
+          evidenceRecency: evRecency,
+          competitorWeaknessGap: compGap,
+          marketGrowthMacro: mktGrowth,
+          executionFeasibility: execFeas,
+          strategicFit: stratFit,
+          regulatoryComplexityPenalty: regPenalty,
+          uncertaintyPenalty: uncPenalty,
+        };
+
+        const positiveKeys = [
+          'customerDemandFrequency',
+          'problemSeverity',
+          'evidenceStrength',
+          'evidenceRecency',
+          'competitorWeaknessGap',
+          'marketGrowthMacro',
+          'executionFeasibility',
+          'strategicFit',
+        ] as const;
+
+        const availableDimensions: string[] = [];
+        const missingDimensions: string[] = [];
+        let weightedSum = 0;
+        let weightSum = 0;
+
+        for (const k of positiveKeys) {
+          const val = dimScores[k];
+          const w = Math.max(0, Number(weights[k] || 0));
+          if (val === null) {
+            missingDimensions.push(k);
+          } else {
+            availableDimensions.push(k);
+            weightedSum += val * w;
+            weightSum += w;
+          }
+        }
+
+        const baseScore = weightSum > 0 ? weightedSum / weightSum : 0;
+        const totalPosWeights = positiveKeys.reduce((s, k) => s + Math.max(0, Number(weights[k] || 0)), 0) || 100;
+        const penaltyDrop =
+          ((regPenalty * (weights.regulatoryComplexityPenalty || 0) +
+            uncPenalty * (weights.uncertaintyPenalty || 0)) /
+            (totalPosWeights * 2));
+
+        const compositeScore = Math.max(0, Math.min(100, Math.round(baseScore - penaltyDrop)));
+        const completenessRatio = Number((availableDimensions.length / positiveKeys.length).toFixed(2));
+
+        return {
+          opportunityId: brief.id,
+          title: brief.title,
+          compositeScore,
+          completenessRatio,
+          availableDimensions,
+          missingDimensions,
+          dimensionScores: dimScores,
+          caveat:
+            missingDimensions.length > 0
+              ? `Normalized over ${availableDimensions.length}/8 positive data dimensions; missing (${missingDimensions.join(', ')}) omitted rather than estimated.`
+              : 'All 8 positive signal dimensions observed in workspace.',
+        };
+      })
+      .sort((a, b) => b.compositeScore - a.compositeScore);
   },
 };

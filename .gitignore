@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 data/researchflow_db.json
+.backup/
+*.dump

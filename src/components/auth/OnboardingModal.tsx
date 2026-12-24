@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { api } from '../../lib/api';
+import { IndustrySlug } from '../../types';
 import { Building, Target, Compass, X, Sparkles, CheckCircle2, ArrowRight, ArrowLeft, Globe, Shield } from 'lucide-react';
 
 const DRAFT_KEY = 'rf_onboarding_draft_v2';
@@ -12,6 +14,7 @@ export const OnboardingModal: React.FC = () => {
   const [businessName, setBusinessName] = useState('');
   const [description, setDescription] = useState('');
   const [industry, setIndustry] = useState('B2B SaaS / Productivity');
+  const [industrySlug, setIndustrySlug] = useState<IndustrySlug>('b2b_saas');
   const [targetAudience, setTargetAudience] = useState('');
   const [primaryGoal, setPrimaryGoal] = useState('Feature White-Space & Product Gaps');
   const [initialCompetitors, setInitialCompetitors] = useState('');
@@ -90,6 +93,15 @@ export const OnboardingModal: React.FC = () => {
         industry: industry.trim() || 'Software & Technology',
         targetAudience: targetAudience.trim() || 'Founders, leaders, and prospective customers',
       });
+
+      await api
+        .savePhase4Personalization({
+          industrySlug,
+          companyName: businessName.trim(),
+          primaryBuyerSegment: targetAudience.trim() || 'Founders & Operators',
+          positioningStatement: description.trim() || `${primaryGoal} for ${businessName.trim()}`,
+        })
+        .catch(() => {});
 
       // Clear draft on successful creation
       try {
@@ -182,15 +194,28 @@ export const OnboardingModal: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-                  Industry Vertical / Category
+                  Industry Blueprint (Personalizes Sources &amp; Scoring)
                 </label>
-                <input
-                  type="text"
-                  value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
-                  placeholder="e.g. B2B Developer Tools / FinTech / Healthcare AI"
+                <select
+                  value={industrySlug}
+                  onChange={(e) => {
+                    const slug = e.target.value as IndustrySlug;
+                    setIndustrySlug(slug);
+                    setIndustry(e.target.options[e.target.selectedIndex].text);
+                  }}
                   className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
-                />
+                >
+                  <option value="b2b_saas">B2B SaaS</option>
+                  <option value="marketing_agencies">Marketing &amp; Growth Agencies</option>
+                  <option value="developer_tools">Developer Tools &amp; Infrastructure</option>
+                  <option value="ai_automation_services">AI Workflow &amp; Automation Services</option>
+                  <option value="fintech">Fintech &amp; Financial Infrastructure</option>
+                  <option value="d2c_ecommerce">D2C Ecommerce Brands</option>
+                  <option value="healthcare_services">Healthcare Services &amp; Digital Health</option>
+                  <option value="edtech">EdTech &amp; Workforce Upskilling</option>
+                  <option value="local_b2b_services">Regional &amp; Local B2B Services</option>
+                  <option value="digital_marketplaces">Two-Sided Digital Marketplaces</option>
+                </select>
               </div>
             </div>
           )}

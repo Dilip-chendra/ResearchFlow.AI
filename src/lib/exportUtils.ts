@@ -1,4 +1,3 @@
-import { jsPDF } from 'jspdf';
 import { ResearchJob, ResearchSource, Evidence, ConflictItem, CampaignBrief, CampaignAsset, ExecutionTask } from '../types';
 
 /**
@@ -173,7 +172,7 @@ export function exportFullJobToCSV(data: {
 /**
  * Generate Presentation-Grade PDF Report using jsPDF
  */
-export function generateResearchJobPDF(data: {
+export async function generateResearchJobPDF(data: {
   job: ResearchJob;
   sources: ResearchSource[];
   evidence: Evidence[];
@@ -182,6 +181,7 @@ export function generateResearchJobPDF(data: {
   assets?: CampaignAsset[];
   tasks?: ExecutionTask[];
 }) {
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

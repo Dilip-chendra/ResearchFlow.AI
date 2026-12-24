@@ -45,7 +45,17 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [resetSent, setResetSent] = useState(false);
 
   const [verifyToken, setVerifyToken] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [betaInviteOnly, setBetaInviteOnly] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  React.useEffect(() => {
+    api.getBetaStatus()
+      .then((res) => {
+        if (res?.inviteOnly) setBetaInviteOnly(true);
+      })
+      .catch(() => {});
+  }, []);
 
   React.useEffect(() => {
     if (initialMode) {
@@ -123,6 +133,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         email: email.trim(),
         password: password.trim(),
         name: name.trim(),
+        inviteCode: inviteCode.trim() || undefined,
         workspaceName: workspaceName.trim() || undefined,
         businessName: businessName.trim() || undefined,
         industry: industry.trim() || undefined,
@@ -448,6 +459,29 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   />
                 </div>
               </div>
+
+              {betaInviteOnly && (
+                <div className="p-3 bg-[#F6F4EF] border border-[#DDD9CE] rounded-lg space-y-1.5">
+                  <label htmlFor="auth-signup-invite" className="block text-xs font-semibold text-[#111210]">
+                    Closed Beta Invite Code <span className="text-[#0B5D4B]">*</span>
+                  </label>
+                  <input
+                    id="auth-signup-invite"
+                    type="text"
+                    required
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    placeholder="Enter founder invite code"
+                    className="w-full h-9 px-3 bg-white border border-[#CBD5E1] rounded-lg text-xs font-mono text-[#0F172A]"
+                  />
+                  <p className="text-[11px] text-[#57564F]">
+                    Invitation-only beta (5–10 seats). Need access? Email{' '}
+                    <a href="mailto:dilip.madagari@gmail.com" className="text-[#0B5D4B] underline font-medium">
+                      dilip.madagari@gmail.com
+                    </a>.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-2 border-t border-[#E2E8F0] space-y-3">
                 <div className="text-xs font-medium text-[#475569]">

@@ -426,6 +426,65 @@ export const demoService = {
     };
     db.saveCampaignAsset(seoAsset);
 
+    const demoTasks: ExecutionTask[] = [
+      {
+        id: `task_${jobId}_1`,
+        researchJobId: jobId,
+        workspaceId,
+        parentCampaignId: brief.id,
+        channel: 'LANDING_PAGE',
+        title: 'Publish transparent monthly pricing switcher page vs quarterly lock-in tools',
+        description: 'Contrast our cancel-anytime monthly tier directly against competitors requiring $89.85 quarterly upfront checkout.',
+        priority: 'URGENT',
+        category: 'POSITIONING',
+        status: 'TODO',
+        evidenceReference: `ev_${jobId}_1`,
+        sourceEvidenceIds: [`ev_${jobId}_1`, `ev_${jobId}_2`],
+        evidenceCount: 2,
+        relatedCompetitorOrOpportunity: 'Jobscan Quarterly Lock-in',
+        estimatedHours: 4,
+        createdAt: new Date('2026-08-26T14:02:00Z').toISOString(),
+      },
+      {
+        id: `task_${jobId}_2`,
+        researchJobId: jobId,
+        workspaceId,
+        parentCampaignId: brief.id,
+        channel: 'LINKEDIN',
+        title: 'Verify Workday & Greenhouse parser compatibility test cases for CS resumes',
+        description: 'Confirm 4 engineering portfolio layout diagnostics against current ATS parsing rubrics before launch.',
+        priority: 'HIGH',
+        category: 'VERIFICATION',
+        status: 'IN_PROGRESS',
+        evidenceReference: `ev_${jobId}_3`,
+        sourceEvidenceIds: [`ev_${jobId}_3`],
+        evidenceCount: 1,
+        estimatedHours: 3,
+        createdAt: new Date('2026-08-26T14:03:00Z').toISOString(),
+      },
+      {
+        id: `task_${jobId}_3`,
+        researchJobId: jobId,
+        workspaceId,
+        parentCampaignId: brief.id,
+        channel: 'SEO',
+        title: 'Ship benchmark guide for evidence-backed CS senior resumes',
+        description: 'Published core comparison article grounded in verified technical hiring feedback.',
+        priority: 'MEDIUM',
+        category: 'CONTENT',
+        status: 'COMPLETED',
+        evidenceReference: `ev_${jobId}_3`,
+        sourceEvidenceIds: [`ev_${jobId}_3`],
+        evidenceCount: 1,
+        estimatedHours: 5,
+        createdAt: new Date('2026-08-26T14:04:00Z').toISOString(),
+        completedAt: new Date('2026-08-27T11:30:00Z').toISOString(),
+      },
+    ];
+    for (const t of demoTasks) {
+      db.saveTask(t);
+    }
+
     return job;
   },
 };

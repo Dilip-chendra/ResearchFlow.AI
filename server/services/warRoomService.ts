@@ -22,6 +22,7 @@ import {
   CompetitiveChangeItem,
 } from '../types';
 import { db } from '../db/store';
+import { aiGateway } from '../ai/gateway';
 import { entitlementEngine } from '../billing/entitlementEngine';
 import { intelligenceGraphService } from './intelligenceGraphService';
 import { decisionLearningService } from './decisionLearningService';
@@ -1405,7 +1406,7 @@ Return strict JSON:
       })),
     };
 
-    const res = await aiOrchestrator.orchestrateStructured<typeof fallback>(
+    const res = await aiGateway.execute<typeof fallback>(
       {
         taskType: 'PRODUCT_GAP_ANALYSIS',
         prompt,

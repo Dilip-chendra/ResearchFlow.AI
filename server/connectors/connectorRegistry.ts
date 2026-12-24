@@ -1,4 +1,7 @@
 import { DigitalPropertyCategory, DigitalConnectionStatus } from '../types';
+import { validateSafeUrl } from '../crawler/ssrfGuard';
+import { freeProviderRegistry } from './gateway/providerRegistry';
+import './providers';
 
 export interface ConnectorReport {
   sourceType: DigitalPropertyCategory;
@@ -12,6 +15,8 @@ export interface ConnectorReport {
   lastSuccessfulRetrieval?: string;
   lastError?: string;
   recommendedAlternative?: string;
+  providerId?: string;
+  zeroCostClassification?: string;
 }
 
 export interface ISourceConnector {
@@ -20,28 +25,49 @@ export interface ISourceConnector {
 }
 
 /**
- * Standardized connector for Company Official Website & Web Pages
+ * Standardized connector for Company Official Website, Sitemaps & Official RSS/Atom Feeds.
  */
 export class WebsiteConnector implements ISourceConnector {
   category: DigitalPropertyCategory = 'OFFICIAL_WEBSITE';
 
   async inspectUrl(url: string): Promise<ConnectorReport> {
+    const check = await validateSafeUrl(url);
+    const rssStatus = freeProviderRegistry.getStatus('rss_atom_feeds');
+    if (!check.isValid) {
+      return {
+        sourceType: this.category,
+        name: 'Website & Official Feed Inspection',
+        connectionStatus: 'FAILED',
+        authStatus: 'UNAUTHORIZED',
+        availableAccessScope: 'Blocked by fail-closed SSRF protection policy.',
+        supportedDataTypes: ['Headings', 'Text Content', 'RSS/Atom Feeds', 'Sitemap Directives'],
+        refreshBehavior: 'MANUAL_ONLY',
+        dataFreshness: 'Not retrieved',
+        lastError: check.reason,
+        providerId: 'rss_atom_feeds',
+      };
+    }
+
     return {
       sourceType: this.category,
-      name: 'Website & Web Properties',
-      connectionStatus: 'CONNECTED',
+      name: 'Website, Sitemap & Official RSS/Atom Connector',
+      connectionStatus: rssStatus?.state === 'OPERATIONAL' ? 'CONNECTED' : 'PUBLIC_ACCESSIBLE',
       authStatus: 'NONE',
-      availableAccessScope: 'Public Web HTML, Sitemap & Robots.txt Directives',
-      supportedDataTypes: ['Headings', 'Text Content', 'JSON-LD Structured Data', 'Meta Tags'],
+      availableAccessScope: 'SSRF-verified public HTML, Sitemap.xml, and official RSS/Atom feeds via Universal Provider Gateway.',
+      supportedDataTypes: ['Headings', 'Main Text', 'RSS/Atom Announcements', 'Schema.org JSON-LD'],
       refreshBehavior: 'ON_DEMAND',
-      dataFreshness: 'Live Web (On-Demand Fetch)',
+      dataFreshness: rssStatus?.lastSuccessfulRequestAt
+        ? `Gateway verified ${rssStatus.lastSuccessfulRequestAt}`
+        : 'Ready (Not yet fetched live)',
+      lastSuccessfulRetrieval: rssStatus?.lastSuccessfulRequestAt,
+      providerId: 'rss_atom_feeds',
+      zeroCostClassification: rssStatus?.manifest.zeroCostClassification,
     };
   }
 }
 
 /**
- * Standardized connector for LinkedIn Company & Profiles
- * Strictly adheres to LinkedIn Developer Policy: Public page metadata only without scraping login-walled user data.
+ * LinkedIn Company & Executive Profiles — strictly disallowed from unauthorized scraping under $0 Policy.
  */
 export class LinkedInConnector implements ISourceConnector {
   category: DigitalPropertyCategory = 'LINKEDIN_COMPANY';
@@ -50,86 +76,99 @@ export class LinkedInConnector implements ISourceConnector {
     const isCompany = url.includes('/company/');
     return {
       sourceType: isCompany ? 'LINKEDIN_COMPANY' : 'FOUNDER_PROFILE',
-      name: isCompany ? 'LinkedIn Company Page' : 'LinkedIn Executive Profile',
-      connectionStatus: 'PUBLIC_ACCESSIBLE',
-      authStatus: 'NONE',
-      availableAccessScope: 'Public OpenGraph metadata & brand description. Private employee data and member connections require OAuth 2.0 Community Management API approval.',
-      supportedDataTypes: ['Brand Headline', 'Industry Category', 'Public About Snippet'],
+      name: isCompany ? 'LinkedIn Company Page (Restricted Scraping Blocked)' : 'LinkedIn Executive Profile (Blocked)',
+      connectionStatus: 'ACCESS_RESTRICTED',
+      authStatus: 'UNAUTHORIZED',
+      availableAccessScope:
+        'UNAVAILABLE_AT_ZERO_COST: Automated LinkedIn & Paid Pom Labs scraping is blocked under strict $0 commercial & platform compliance rules.',
+      supportedDataTypes: ['Unavailable without official Marketing Developer OAuth'],
       refreshBehavior: 'MANUAL_ONLY',
-      dataFreshness: 'Public Snapshot',
-      recommendedAlternative: 'Connect LinkedIn OAuth Organization account for verified follower analytics and direct post publishing.',
+      dataFreshness: 'Unavailable at $0',
+      lastError: 'Unauthorized LinkedIn scraping is prohibited. Use SEC EDGAR, GLEIF LEI, and Wikidata instead.',
+      recommendedAlternative: 'Verify legal entity via GLEIF / SEC EDGAR / Wikidata or upload user-owned CRM/analytics CSV exports.',
     };
   }
 }
 
 /**
- * Standardized connector for GitHub Organizations & Repositories
+ * Real GitHub Public REST API v3 Connector backed by FreeProviderRegistry.
  */
 export class GitHubConnector implements ISourceConnector {
   category: DigitalPropertyCategory = 'GITHUB';
 
-  async inspectUrl(url: string): Promise<ConnectorReport> {
+  async inspectUrl(_url: string): Promise<ConnectorReport> {
+    const status = freeProviderRegistry.getStatus('github_rest_api');
     return {
       sourceType: 'GITHUB',
-      name: 'GitHub Organization / Repository',
-      connectionStatus: 'CONNECTED',
-      authStatus: 'NONE',
-      availableAccessScope: 'Public Repository README, Releases, Issue counts & Topics via Public REST API v3.',
-      supportedDataTypes: ['Documentation', 'Release Notes', 'Tech Stack / Languages', 'Open Source Community Signals'],
+      name: 'GitHub Public REST API v3',
+      connectionStatus:
+        status?.state === 'OPERATIONAL'
+          ? 'CONNECTED'
+          : status?.state === 'RATE_LIMITED' || status?.state === 'QUOTA_EXHAUSTED'
+            ? 'FAILED'
+            : 'PUBLIC_ACCESSIBLE',
+      authStatus: status?.configured && Boolean(process.env.GITHUB_PUBLIC_TOKEN) ? 'AUTHORIZED' : 'NONE',
+      availableAccessScope: `Public Repository Metadata, Releases & Community Issues (${status?.quota.dailyRemaining ?? 0}/${status?.quota.dailyLimit ?? 0} daily calls left).`,
+      supportedDataTypes: ['Repository Metadata', 'Release Changelog', 'Topics & Languages'],
       refreshBehavior: 'ON_DEMAND',
-      dataFreshness: 'Real-Time Public API',
+      dataFreshness: status?.lastSuccessfulRequestAt ? `Verified ${status.lastSuccessfulRequestAt}` : 'Configured (awaiting live verification)',
+      lastSuccessfulRetrieval: status?.lastSuccessfulRequestAt,
+      lastError: status?.lastError,
+      providerId: 'github_rest_api',
+      zeroCostClassification: status?.manifest.zeroCostClassification,
     };
   }
 }
 
 /**
- * Standardized connector for Review Portals (G2, Capterra, Trustpilot, Product Hunt)
+ * Third-party walled review portals & blocked paid scraping channels.
  */
 export class ReviewsConnector implements ISourceConnector {
   category: DigitalPropertyCategory = 'PUBLIC_REVIEWS';
 
   async inspectUrl(url: string): Promise<ConnectorReport> {
+    const isBlockedCommercial = url.includes('producthunt.com') || url.includes('g2.com');
     return {
       sourceType: 'PUBLIC_REVIEWS',
-      name: 'Public Review Profile',
+      name: isBlockedCommercial ? 'Walled Review Platform (Commercially Restricted)' : 'Public Customer Signal Portal',
       connectionStatus: 'PUBLIC_ACCESSIBLE',
       authStatus: 'NONE',
-      availableAccessScope: 'Public verified user quotes, review summaries, rating aggregations.',
-      supportedDataTypes: ['Customer Testimonials', 'Reported Pros & Cons', 'Rating Metrics'],
-      refreshBehavior: 'ON_DEMAND',
-      dataFreshness: 'Public Web Retrieval',
-      recommendedAlternative: 'Upload raw customer satisfaction export (CSV) or Zendesk/Intercom support tags in Customer Intelligence tab for 100% verified internal data.',
+      availableAccessScope: isBlockedCommercial
+        ? 'Commercial API access is restricted or requires paid contracts. Automated bypass is disabled under $0 Policy.'
+        : 'Public excerpts only with robots/SSRF compliance.',
+      supportedDataTypes: ['User-Uploaded CSV Feedback', 'Open Hacker News Developer Discussions'],
+      refreshBehavior: 'MANUAL_ONLY',
+      dataFreshness: 'Substituted via Hacker News Algolia API or User CSV',
+      recommendedAlternative: 'Query Hacker News public discussions via Free Gateway or import your own verified customer CSV.',
     };
   }
 }
 
 /**
- * Standardized connector for Social Channels (X/Twitter, YouTube, Instagram)
+ * Social & Video channels — honors commercial restrictions strictly.
  */
 export class SocialChannelConnector implements ISourceConnector {
   category: DigitalPropertyCategory = 'TWITTER_X';
 
   async inspectUrl(url: string): Promise<ConnectorReport> {
-    let channelName = 'Social Channel';
-    if (url.includes('twitter.com') || url.includes('x.com')) channelName = 'X (formerly Twitter)';
-    else if (url.includes('youtube.com')) channelName = 'YouTube Channel';
-    else if (url.includes('instagram.com')) channelName = 'Instagram Profile';
-
+    const isBlocked = url.includes('instagram.com') || url.includes('tiktok.com') || url.includes('facebook.com');
     return {
       sourceType: 'TWITTER_X',
-      name: channelName,
-      connectionStatus: 'PUBLIC_ACCESSIBLE',
+      name: url.includes('youtube.com') ? 'YouTube Data Channel' : 'Social Channel',
+      connectionStatus: isBlocked ? ('ACCESS_RESTRICTED' as DigitalConnectionStatus) : 'PUBLIC_ACCESSIBLE',
       authStatus: 'NONE',
-      availableAccessScope: 'Public bio, channel description, and public video titles/transcripts. Direct message data and follower demographics require official OAuth application authorization.',
-      supportedDataTypes: ['Channel Bio', 'Published Video Transcripts', 'Public Content Themes'],
+      availableAccessScope: isBlocked
+        ? 'UNAVAILABLE_AT_ZERO_COST: Paid/restricted social scraping (Pom Labs / Apify / Meta) is blocked.'
+        : 'Use verified free public community APIs (Hacker News, Bluesky AppView) or user CSV exports.',
+      supportedDataTypes: ['Public Video Metadata', 'Open Community Threads'],
       refreshBehavior: 'MANUAL_ONLY',
-      dataFreshness: 'Public Web Snapshot',
+      dataFreshness: isBlocked ? 'Blocked ($0 Policy)' : 'On-Demand',
     };
   }
 }
 
 /**
- * Unified Connector Registry
+ * Unified Connector Registry (Replaces static stub responses with live FreeProviderRegistry telemetry)
  */
 export class ConnectorRegistry {
   private connectors: Map<string, ISourceConnector> = new Map();
@@ -160,12 +199,16 @@ export class ConnectorRegistry {
     if (url.includes('g2.com') || url.includes('capterra.com') || url.includes('producthunt.com') || url.includes('trustpilot.com')) {
       return new ReviewsConnector().inspectUrl(url);
     }
-    if (url.includes('twitter.com') || url.includes('x.com') || url.includes('youtube.com') || url.includes('instagram.com')) {
+    if (url.includes('twitter.com') || url.includes('x.com') || url.includes('youtube.com') || url.includes('instagram.com') || url.includes('tiktok.com')) {
       return new SocialChannelConnector().inspectUrl(url);
     }
 
     const matched = this.connectors.get(category) || new WebsiteConnector();
     return matched.inspectUrl(url);
+  }
+
+  getAllProviderStatuses() {
+    return freeProviderRegistry.listStatuses();
   }
 }
 

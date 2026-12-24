@@ -34,11 +34,13 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 interface SharedResearchPreviewModalProps {
   token: string | null;
   onClose: () => void;
+  isStandalonePage?: boolean;
 }
 
 export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProps> = ({
   token,
   onClose,
+  isStandalonePage = false,
 }) => {
   const { addToast } = useWorkspace();
 
@@ -155,7 +157,13 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-zinc-900/70 backdrop-blur-xs overflow-y-auto animate-in fade-in">
+    <div
+      className={
+        isStandalonePage
+          ? 'min-h-screen bg-[#F6F4EF] flex items-start justify-center p-4 sm:p-8 overflow-y-auto'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-zinc-900/70 backdrop-blur-xs overflow-y-auto animate-in fade-in'
+      }
+    >
       <div
         className="bg-white w-full max-w-4xl rounded-2xl border border-zinc-200 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
@@ -295,17 +303,17 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
                   </h3>
                   <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-3 shadow-2xs">
                     <div>
-                      <span className="font-bold text-zinc-800">Executive Synthesis:</span>
+                      <span className="font-bold text-zinc-800">Competitive Landscape:</span>
                       <p className="text-zinc-600 mt-1 leading-relaxed">
-                        {data.intelligence.executiveSummary}
+                        {data.intelligence.competitiveLandscape || 'No landscape summary recorded.'}
                       </p>
                     </div>
 
-                    {data.intelligence.marketGaps && data.intelligence.marketGaps.length > 0 && (
+                    {data.intelligence.positioningGaps && data.intelligence.positioningGaps.length > 0 && (
                       <div className="pt-2 border-t border-zinc-100">
-                        <span className="font-bold text-zinc-800">High-Impact Market Gaps:</span>
+                        <span className="font-bold text-zinc-800">Positioning &amp; Market Gaps:</span>
                         <ul className="list-disc pl-5 mt-1 space-y-1 text-zinc-600">
-                          {data.intelligence.marketGaps.map((gap, i) => (
+                          {data.intelligence.positioningGaps.map((gap, i) => (
                             <li key={i}>{gap}</li>
                           ))}
                         </ul>
@@ -335,10 +343,10 @@ export const SharedResearchPreviewModal: React.FC<SharedResearchPreviewModalProp
                         </span>
                       </div>
                       <p className="text-[11px] text-zinc-600 italic bg-zinc-50 p-2 rounded-lg border border-zinc-100 font-mono">
-                        "{ev.extractedQuote}"
+                        "{ev.supportingText || ev.claim}"
                       </p>
                       <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                        <span>Confidence: {ev.confidenceScore}%</span>
+                        <span>Confidence: {ev.confidence || 'HIGH'}</span>
                         <span className="truncate max-w-xs">{ev.sourceUrl}</span>
                       </div>
                     </div>

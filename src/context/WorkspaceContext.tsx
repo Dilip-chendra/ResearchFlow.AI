@@ -1,13 +1,20 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { Workspace, User, UserSubscription, SubscriptionPlan, QuotaUsageRecord } from '../types';
 import { api, setActiveWorkspaceHeader, setAuthToken, setDemoModeHeader } from '../lib/api';
-import { clearWorkspaceQueryCache } from '../lib/queryClient';
+import { clearWorkspaceQueryCache, queryClient } from '../lib/queryClient';
 
 export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';
   text: string;
 }
+
+const ToastListContext = createContext<{ toasts: ToastMessage[]; removeToast: (id: string) => void }>({
+  toasts: [],
+  removeToast: () => {},
+});
+
+export const useToastList = () => useContext(ToastListContext);
 
 interface WorkspaceContextType {
   user: User | null;
@@ -245,12 +252,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
-  const setActiveWorkspace = (ws: Workspace) => {
+  const setActiveWorkspace = useCallback((ws: Workspace) => {
     clearWorkspaceQueryCache();
+    setSelectedJobIdState(null);
     setActiveWorkspaceState(ws);
     setActiveWorkspaceHeader(ws.id);
     addToast(`Active workspace: ${ws.name}`, 'info');
-  };
+  }, [addToast]);
 
   const refreshWorkspaces = useCallback(async () => {
     try {
@@ -347,6 +355,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       localStorage.removeItem('rf_user');
       localStorage.removeItem('rf_workspace_id');
       localStorage.removeItem('rf_demo_mode');
+      localStorage.removeItem('rf_onboarding_draft_v2');
     } catch {}
   }, []);
 
@@ -434,6 +443,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     email: string;
     password?: string;
     name: string;
+    inviteCode?: string;
     workspaceName?: string;
     businessName?: string;
     industry?: string;
@@ -501,8 +511,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const enterDemoMode = async () => {
     setIsLoading(true);
     try {
-      clearScopedClientSession();
       const res = await api.enterDemoSession();
+      clearScopedClientSession();
       applyAuthenticatedSession(res.user, res.token, res.workspaces, res.activeWorkspaceId, true);
       addToast('Demo Mode active: exploring isolated sample sandbox.', 'info');
     } catch (err: any) {
@@ -659,6 +669,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       typeof localStorage !== 'undefined' &&
       (Boolean(localStorage.getItem('rf_auth_token')) || localStorage.getItem('rf_demo_mode') === 'true');
     if (hasSession) {
+      // Preload shell & Overview chunk + cached workspace overview in parallel with auth/me verification
+      import('../components/layout/AuthenticatedShell').catch(() => {});
+      import('../components/overview/OverviewDashboard').catch(() => {});
+      const savedWsId = (() => {
+        try {
+          return localStorage.getItem('rf_workspace_id');
+        } catch {
+          return null;
+        }
+      })();
+      if (savedWsId) {
+        queryClient
+          .prefetchQuery({
+            queryKey: ['overview-summary', savedWsId],
+            queryFn: () => api.getOverviewSummary(),
+            staleTime: 25_000,
+          })
+          .catch(() => {});
+      }
       refreshWorkspaces();
       refreshSubscription();
     } else {
@@ -666,51 +695,81 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [refreshSubscription]);
 
+  const toastCtxValue = useMemo(() => ({ toasts, removeToast }), [toasts, removeToast]);
+
+  const workspaceCtxValue = useMemo(
+    () => ({
+      user,
+      workspaces,
+      activeWorkspace,
+      setActiveWorkspace,
+      createWorkspace,
+      isLoading,
+      isAuthenticated,
+      isDemoMode,
+      login,
+      signup,
+      googleLogin,
+      loginWithSession,
+      logout,
+      enterDemoMode,
+      exitDemoMode,
+      refreshWorkspaces,
+      updateUserProfile,
+      uploadUserAvatar,
+      removeUserAvatar,
+      toasts: [] as ToastMessage[],
+      addToast,
+      removeToast,
+      activeView,
+      setActiveView,
+      selectedJobId,
+      setSelectedJobId,
+      isNewResearchModalOpen,
+      setIsNewResearchModalOpen,
+      isOnboardingOpen,
+      setIsOnboardingOpen,
+      isMobileNavOpen,
+      setIsMobileNavOpen,
+      subscription,
+      subscriptionPlan,
+      quotaUsage,
+      refreshSubscription,
+      isPricingModalOpen,
+      setIsPricingModalOpen,
+    }),
+    [
+      user,
+      workspaces,
+      activeWorkspace,
+      setActiveWorkspace,
+      isLoading,
+      isAuthenticated,
+      isDemoMode,
+      refreshWorkspaces,
+      addToast,
+      removeToast,
+      activeView,
+      setActiveView,
+      selectedJobId,
+      setSelectedJobId,
+      isNewResearchModalOpen,
+      isOnboardingOpen,
+      isMobileNavOpen,
+      subscription,
+      subscriptionPlan,
+      quotaUsage,
+      refreshSubscription,
+      isPricingModalOpen,
+    ]
+  );
+
   return (
-    <WorkspaceContext.Provider
-      value={{
-        user,
-        workspaces,
-        activeWorkspace,
-        setActiveWorkspace,
-        createWorkspace,
-        isLoading,
-        isAuthenticated,
-        isDemoMode,
-        login,
-        signup,
-        googleLogin,
-        loginWithSession,
-        logout,
-        enterDemoMode,
-        exitDemoMode,
-        refreshWorkspaces,
-        updateUserProfile,
-        uploadUserAvatar,
-        removeUserAvatar,
-        toasts,
-        addToast,
-        removeToast,
-        activeView,
-        setActiveView,
-        selectedJobId,
-        setSelectedJobId,
-        isNewResearchModalOpen,
-        setIsNewResearchModalOpen,
-        isOnboardingOpen,
-        setIsOnboardingOpen,
-        isMobileNavOpen,
-        setIsMobileNavOpen,
-        subscription,
-        subscriptionPlan,
-        quotaUsage,
-        refreshSubscription,
-        isPricingModalOpen,
-        setIsPricingModalOpen,
-      }}
-    >
-      {children}
-    </WorkspaceContext.Provider>
+    <ToastListContext.Provider value={toastCtxValue}>
+      <WorkspaceContext.Provider value={workspaceCtxValue}>
+        {children}
+      </WorkspaceContext.Provider>
+    </ToastListContext.Provider>
   );
 };
 

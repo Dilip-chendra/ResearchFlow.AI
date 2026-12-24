@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { api } from '../../lib/api';
 import { ExecutiveSummaryResult } from '../../types';
@@ -27,23 +28,26 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
   onViewCampaigns,
 }) => {
   const { activeWorkspace, addToast, setActiveView } = useWorkspace();
-  const [summary, setSummary] = useState<ExecutiveSummaryResult | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const queryClient = useQueryClient();
   const [regenerating, setRegenerating] = useState<boolean>(false);
 
+  const { data: summary = null, isLoading: loading } = useQuery<ExecutiveSummaryResult>({
+    queryKey: ['executive-summary', activeWorkspace?.id],
+    queryFn: () => api.getExecutiveSummary('fast'),
+    enabled: Boolean(activeWorkspace?.id),
+    staleTime: 120_000,
+  });
+
   const fetchSummary = async (isRefresh = false) => {
+    if (!activeWorkspace?.id) return;
     try {
       if (isRefresh) {
         setRegenerating(true);
-      } else {
-        setLoading(true);
-      }
-      const data = isRefresh
-        ? await api.regenerateExecutiveSummary()
-        : await api.getExecutiveSummary();
-      setSummary(data);
-      if (isRefresh) {
+        const data = await api.regenerateExecutiveSummary();
+        queryClient.setQueryData(['executive-summary', activeWorkspace.id], data);
         addToast('Executive summary re-synthesized', 'success');
+      } else {
+        await queryClient.invalidateQueries({ queryKey: ['executive-summary', activeWorkspace.id] });
       }
     } catch (err: any) {
       console.error('Failed to load executive summary', err);
@@ -51,14 +55,9 @@ export const ResearchInsightsWidget: React.FC<ResearchInsightsWidgetProps> = ({
         addToast('Could not refresh research insights', 'error');
       }
     } finally {
-      setLoading(false);
       setRegenerating(false);
     }
   };
-
-  useEffect(() => {
-    fetchSummary(false);
-  }, [activeWorkspace?.id]);
 
   if (loading && !summary) {
     return (

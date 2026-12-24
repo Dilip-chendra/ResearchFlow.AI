@@ -1,4 +1,5 @@
 import { AIProvider, AIProviderRequestOptions, AIProviderResponse } from '../types';
+import { redactSecrets } from '../security/cryptoVault';
 import { extractAndParseJson } from '../../utils/jsonParser';
 import { logger } from '../../utils/logger';
 
@@ -88,8 +89,9 @@ export class OpenAIProvider implements AIProvider {
     isJsonMode: boolean,
     customApiKey?: string
   ): Promise<AIProviderResponse<string>> {
-    const key = customApiKey || process.env.OPENAI_API_KEY;
-    if (!key) {
+    const hasCustom = customApiKey !== undefined;
+    const key = hasCustom ? customApiKey : process.env.OPENAI_API_KEY;
+    if (!key || key.trim().length === 0) {
       return {
         success: false,
         content: '',
@@ -97,7 +99,7 @@ export class OpenAIProvider implements AIProvider {
         provider: 'openai',
         latencyMs: 0,
         failureCategory: 'PROVIDER_UNAVAILABLE',
-        errorMessage: 'OpenAI API key not provided for call.',
+        errorMessage: hasCustom ? 'Empty custom OpenAI API key provided.' : 'OpenAI API key not provided for call.',
       };
     }
 
@@ -133,7 +135,7 @@ export class OpenAIProvider implements AIProvider {
       const latencyMs = Date.now() - startTime;
 
       if (!response.ok) {
-        const errorBody = await response.text();
+        const errorBody = redactSecrets(await response.text());
         logger.error(`OpenAI error HTTP ${response.status}:`, errorBody);
 
         let failureCategory: any = 'PROVIDER_UNAVAILABLE';

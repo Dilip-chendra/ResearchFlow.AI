@@ -68,12 +68,20 @@ export const conflictService = {
   detectConflicts(jobId: string, workspaceId: string, evidenceList: Evidence[]): ConflictItem[] {
     const detected: ConflictItem[] = [];
 
-    const pricingItems = evidenceList.filter(item => (item.category || '').toLowerCase() === 'pricing');
+    const isProductPricingClaim = (item: Evidence) => {
+      if ((item.category || '').toLowerCase() !== 'pricing') return false;
+      const macroProviders = new Set(['world_bank_api', 'fred_api', 'frankfurter_api', 'sec_edgar_api']);
+      if (item.providerId && macroProviders.has(item.providerId)) return false;
+      if (typeof item.numericalValue === 'number' && Math.abs(item.numericalValue) > 50000) return false;
+      return true;
+    };
+
+    const pricingItems = evidenceList.filter(isProductPricingClaim);
     const historicalPricing = db
       .listAllEvidenceForWorkspace(workspaceId)
       .filter(
         item =>
-          (item.category || '').toLowerCase() === 'pricing' &&
+          isProductPricingClaim(item) &&
           item.researchJobId !== jobId &&
           !evidenceList.some(e => e.id === item.id)
       );
@@ -152,9 +160,11 @@ export const conflictService = {
     workspaceId?: string
   ): ConflictItem | null {
     const all = Array.from((db as any).conflicts.values()) as ConflictItem[];
-    const target = all.find(c => c.id === conflictId);
+    const target = all.find((c) => c.id === conflictId);
     if (!target) return null;
-    if (workspaceId && target.workspaceId !== workspaceId) return null;
+    if (workspaceId && target.workspaceId !== workspaceId) {
+      return null;
+    }
 
     target.status = status;
     target.resolutionNotes = resolutionNotes;

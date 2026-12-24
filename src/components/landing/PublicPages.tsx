@@ -430,23 +430,43 @@ export const PublicSubPage: React.FC<PublicSubPageProps> = ({
           <div className="space-y-5 prose-measure">
             <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Privacy Policy</h1>
             <p className="text-sm text-[#57564F] leading-relaxed">
-              Workspace records, source captures, extracted evidence, strategic decisions, and optional BYOK credentials remain isolated per tenant workspace and are not shared across customer accounts or used to train external foundation models.
+              Workspace records, source captures, extracted evidence, strategic decisions, watchlists, and optional BYOK credentials remain isolated per tenant workspace and are not shared across customer accounts or used to train external foundation models.
             </p>
             <p className="text-sm text-[#57564F] leading-relaxed">
-              Account passwords are salted and hashed server-side, sessions expire cleanly upon revocation or logout, and administrative views mask customer email addresses while restricting access to private workspace content.
+              Account passwords are salted and hashed server-side, sessions expire cleanly upon revocation or logout, and administrative views mask customer email addresses while restricting access to private workspace content. Only minimal, non-PII product reliability counters (research completion, export counts, feedback ratings) are collected to improve the beta.
+            </p>
+            <p className="text-sm text-[#57564F] leading-relaxed">
+              <strong>Data Retention &amp; Self-Service Deletion:</strong> Workspace owners may permanently delete their personal account, revoke active sessions, and purge owned personal workspaces at any time inside <em>Settings &amp; Billing → Profile &amp; Avatar → Delete Account</em>, or contact{' '}
+              <a href="mailto:dilip.madagari@gmail.com" className="text-[#0B5D4B] underline font-semibold">
+                dilip.madagari@gmail.com
+              </a>
+              .
             </p>
           </div>
         )}
 
         {route === 'terms' && (
           <div className="space-y-5 prose-measure">
-            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Terms of Service</h1>
+            <h1 className="ed-display text-3xl sm:text-5xl font-normal text-[#111210]">Terms of Service &amp; Closed Beta Notice</h1>
             <p className="text-sm text-[#57564F] leading-relaxed">
               Users are responsible for reviewing external research sources, respecting target website access policies and applicable laws, and confirming factual accuracy prior to publishing external claims or commercial commitments.
             </p>
             <p className="text-sm text-[#57564F] leading-relaxed">
-              ResearchFlow AI supplies automated retrieval, evidence traceability, and workflow organization tooling without guaranteeing continuous third-party model availability.
+              ResearchFlow AI supplies automated retrieval, evidence traceability, and workflow organization tooling without guaranteeing continuous third-party API or foundation model availability. AI-generated summaries are analytical interpretations anchored to collected sources and should be independently reviewed.
             </p>
+            <div className="bg-white border border-[#DDD9CE] rounded-lg p-5 space-y-2 text-xs text-[#57564F]">
+              <div className="font-bold text-[#111210] uppercase tracking-wider font-mono text-[11px]">
+                Closed Beta Free-Tier Infrastructure Notice
+              </div>
+              <ul className="list-disc pl-5 space-y-1.5 leading-relaxed">
+                <li><strong>Cold Starts:</strong> Hosted on zero-cost beta infrastructure; inactive API instances may pause after ~15 minutes and require up to ~50 seconds to wake on the first request.</li>
+                <li><strong>Monitoring Cadence:</strong> Watchlist and competitor change checks run on demand and via bounded free schedules rather than continuous enterprise streaming.</li>
+                <li><strong>Source Coverage &amp; Quotas:</strong> Free Community workspaces operate with monthly run, crawl, and storage bounds ($0.00 paid API policy); optional government/patent datasets require operator credentials.</li>
+                <li><strong>Commercial Billing:</strong> Live checkout is disabled during Closed Beta ($0.00 tier active). Support is available via{' '}
+                  <a href="mailto:dilip.madagari@gmail.com" className="text-[#0B5D4B] underline">dilip.madagari@gmail.com</a>.
+                </li>
+              </ul>
+            </div>
           </div>
         )}
 

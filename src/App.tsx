@@ -1,7 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
-import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
+import { WorkspaceProvider, useWorkspace, useToastList } from './context/WorkspaceContext';
 import { LandingPage } from './components/landing/LandingPage';
 import type { PublicPageRoute } from './components/landing/PublicPages';
 import type { AuthMode } from './components/auth/AuthView';
@@ -14,6 +14,9 @@ const AuthView = lazy(() => import('./components/auth/AuthView').then((m) => ({ 
 const PublicSubPage = lazy(() => import('./components/landing/PublicPages').then((m) => ({ default: m.PublicSubPage })));
 const PricingModal = lazy(() => import('./components/pricing/PricingModal').then((m) => ({ default: m.PricingModal })));
 const AuthenticatedShell = lazy(() => import('./components/layout/AuthenticatedShell').then((m) => ({ default: m.AuthenticatedShell })));
+const SharedResearchPreviewModal = lazy(() =>
+  import('./components/research/SharedResearchPreviewModal').then((m) => ({ default: m.SharedResearchPreviewModal }))
+);
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-screen bg-[#F6F4EF] flex items-center justify-center p-8 text-[#57564F]" aria-label="Loading module">
@@ -27,7 +30,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const ToastContainer: React.FC = () => {
-  const { toasts, removeToast } = useWorkspace();
+  const { toasts, removeToast } = useToastList();
 
   return (
     <div className="fixed bottom-16 sm:bottom-4 right-3 left-3 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 max-w-sm sm:w-full pointer-events-none">
@@ -73,11 +76,17 @@ const MainApp: React.FC = () => {
   const { activeView, selectedJobId, isAuthenticated, isLoading, isPricingModalOpen, setIsPricingModalOpen } = useWorkspace();
   const [publicView, setPublicView] = useState<PublicPageRoute>('landing');
   const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [shareToken, setShareToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const match = window.location.pathname.match(/^\/share\/research\/([^/?#]+)/i);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
 
   const navigatePublic = (route: PublicPageRoute) => {
     setPublicView(route);
     if (typeof window !== 'undefined') {
-      window.location.hash = route === 'landing' ? '' : `#${route}`;
+      const targetPath = route === 'landing' ? '/' : `/${route}`;
+      window.history.pushState({}, '', targetPath);
       window.scrollTo({ top: 0, behavior: 'instant' as any });
     }
   };
@@ -95,45 +104,67 @@ const MainApp: React.FC = () => {
     }
   }, [isAuthenticated, publicView, activeView, selectedJobId]);
 
-  // Handle URL hash or query routing on load
+  // Handle URL path, hash, or query routing on load and browser history navigation
   useEffect(() => {
     const checkRoute = () => {
       const hash = window.location.hash.toLowerCase();
       const search = window.location.search;
-      if (hash.startsWith('#verify-email') || search.includes('mode=verify-email')) {
+      const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+      if (hash.startsWith('#verify-email') || search.includes('mode=verify-email') || pathname === '/verify-email') {
         setAuthMode('verify-email');
         setPublicView('auth');
-      } else if (hash === '#login' || search.includes('mode=login')) {
+      } else if (hash === '#login' || hash === '#signin' || search.includes('mode=login') || pathname === '/signin' || pathname === '/login' || pathname === '/auth') {
         setAuthMode('login');
         setPublicView('auth');
-      } else if (hash === '#signup' || search.includes('mode=signup')) {
+      } else if (hash === '#signup' || search.includes('mode=signup') || pathname === '/signup' || pathname === '/register' || pathname === '/create-account') {
         setAuthMode('signup');
         setPublicView('auth');
-      } else if (hash === '#forgot' || hash === '#reset-password' || search.includes('mode=forgot') || search.includes('token=')) {
+      } else if (hash === '#forgot' || hash === '#reset-password' || search.includes('mode=forgot') || search.includes('token=') || pathname === '/forgot' || pathname === '/reset-password') {
         setAuthMode('forgot');
         setPublicView('auth');
-      } else if (hash === '#pricing') {
+      } else if (hash === '#pricing' || pathname === '/pricing') {
         setPublicView('pricing');
-      } else if (hash === '#features') {
+      } else if (hash === '#features' || pathname === '/features') {
         setPublicView('features');
-      } else if (hash === '#about') {
+      } else if (hash === '#about' || pathname === '/about') {
         setPublicView('about');
-      } else if (hash === '#contact') {
+      } else if (hash === '#contact' || pathname === '/contact') {
         setPublicView('contact');
-      } else if (hash === '#docs') {
+      } else if (hash === '#docs' || pathname === '/docs' || pathname === '/documentation') {
         setPublicView('docs');
-      } else if (hash === '#help') {
+      } else if (hash === '#help' || pathname === '/help') {
         setPublicView('help');
-      } else if (hash === '#privacy') {
+      } else if (hash === '#privacy' || pathname === '/privacy') {
         setPublicView('privacy');
-      } else if (hash === '#terms') {
+      } else if (hash === '#terms' || pathname === '/terms') {
         setPublicView('terms');
-      } else if (hash === '#security') {
+      } else if (hash === '#security' || pathname === '/security') {
         setPublicView('security');
-      } else if (hash === '#checkout-success' || search.includes('checkout=success')) {
+      } else if (hash === '#checkout-success' || search.includes('checkout=success') || pathname === '/checkout-success') {
         setPublicView('checkout-success');
-      } else if (hash === '#checkout-failed' || search.includes('checkout=failed')) {
+      } else if (hash === '#checkout-failed' || search.includes('checkout=failed') || pathname === '/checkout-failed') {
         setPublicView('checkout-failed');
+      } else if (
+        pathname !== '/' &&
+        ![
+          '/overview',
+          '/research',
+          '/company',
+          '/war-room',
+          '/advantage',
+          '/bi-os',
+          '/evidence',
+          '/intelligence',
+          '/campaigns',
+          '/tasks',
+          '/eval',
+          '/audit',
+          '/settings',
+          '/architecture',
+          '/admin',
+        ].includes(pathname)
+      ) {
+        setPublicView('not-found');
       } else if (
         hash &&
         hash !== '#' &&
@@ -156,8 +187,32 @@ const MainApp: React.FC = () => {
     };
     checkRoute();
     window.addEventListener('hashchange', checkRoute);
-    return () => window.removeEventListener('hashchange', checkRoute);
+    window.addEventListener('popstate', checkRoute);
+    return () => {
+      window.removeEventListener('hashchange', checkRoute);
+      window.removeEventListener('popstate', checkRoute);
+    };
   }, []);
+
+  if (shareToken) {
+    return (
+      <>
+        <Suspense fallback={<RouteFallback />}>
+          <SharedResearchPreviewModal
+            token={shareToken}
+            isStandalonePage={true}
+            onClose={() => {
+              setShareToken(null);
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', '/');
+              }
+            }}
+          />
+        </Suspense>
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -256,14 +311,12 @@ const MainApp: React.FC = () => {
 
   // Authenticated workspace dashboard (lazy shell keeps landing JS free of workspace chrome)
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <AuthenticatedShell
-        ToastContainer={ToastContainer}
-        PricingModal={PricingModal}
-        isPricingModalOpen={isPricingModalOpen}
-        setIsPricingModalOpen={setIsPricingModalOpen}
-      />
-    </Suspense>
+    <>
+      <Suspense fallback={<RouteFallback />}>
+        <AuthenticatedShell />
+      </Suspense>
+      <ToastContainer />
+    </>
   );
 };
 

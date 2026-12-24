@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { ensureNeonDnsFallbackConfigured } from './neonDnsFallback';
 import { logger } from '../utils/logger';
 import {
   User,
@@ -34,6 +35,7 @@ export class NeonDatabaseAdapter {
   private lastHealthyAt = 0;
 
   constructor() {
+    ensureNeonDnsFallbackConfigured();
     const disableNeon = process.env.RF_DISABLE_NEON === 'true';
     const dbUrl = disableNeon ? '' : (process.env.DATABASE_URL || process.env.POSTGRES_URL);
     if (dbUrl) {
@@ -76,11 +78,24 @@ export class NeonDatabaseAdapter {
    */
   public async ensureSchema(): Promise<void> {
     if (!this.sql || this.isInitialized) return;
+    if (process.env.RF_SKIP_AUTO_DDL === 'true') {
+      this.isInitialized = true;
+      return;
+    }
     if (this.lastSchemaErrorAt > 0 && Date.now() - this.lastSchemaErrorAt < 15000) return;
     if (this.schemaPromise) return this.schemaPromise;
 
     this.schemaPromise = (async () => {
       try {
+      const schemaProbe = (await this.sql`
+        SELECT
+          to_regclass('public.app_entities') IS NOT NULL AS core_ready,
+          has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_ddl
+      `) as any[];
+      if (schemaProbe[0]?.core_ready && !schemaProbe[0]?.can_create_ddl) {
+        this.isInitialized = true;
+        return;
+      }
       await this.sql`
         CREATE TABLE IF NOT EXISTS app_users (
           id TEXT PRIMARY KEY,
@@ -319,7 +334,11 @@ export class NeonDatabaseAdapter {
       await this.sql`CREATE INDEX IF NOT EXISTS idx_members_ws ON app_workspace_members(workspace_id)`;
       await this.sql`CREATE INDEX IF NOT EXISTS idx_sessions_user ON app_sessions(user_id, expires_at)`;
       await this.sql`CREATE INDEX IF NOT EXISTS idx_app_entities_ws_col ON app_entities(workspace_id, collection)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_app_entities_ws_active_updated ON app_entities(workspace_id, updated_at DESC) WHERE deleted = FALSE`;
       await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws_status ON app_research_jobs(workspace_id, status)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_research_jobs_ws_created ON app_research_jobs(workspace_id, created_at DESC)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_evidence_ws_job ON app_evidence(workspace_id, job_id)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_tasks_ws_status_created ON app_execution_tasks(workspace_id, status, created_at DESC)`;
 
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_type TEXT`;
       await this.sql`ALTER TABLE app_workspace_members ADD COLUMN IF NOT EXISTS avatar_value TEXT`;
@@ -407,14 +426,183 @@ export class NeonDatabaseAdapter {
         'tmm_observations',
         'eie_knowledge_gaps',
         'eie_source_profiles',
+        'free_provider_usage_log',
+        'monitoring_snapshots',
+        'user_documents_index',
       ];
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS free_provider_registry (
+          provider_id TEXT PRIMARY KEY,
+          display_name TEXT NOT NULL,
+          category TEXT NOT NULL,
+          protocol TEXT NOT NULL,
+          priority TEXT NOT NULL,
+          approval_status TEXT NOT NULL,
+          commercial_license TEXT NOT NULL,
+          attribution_required BOOLEAN NOT NULL DEFAULT TRUE,
+          credit_card_required BOOLEAN NOT NULL DEFAULT FALSE,
+          base_url TEXT NOT NULL,
+          mcp_tool_schema_sha256 TEXT,
+          enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          last_health_status TEXT DEFAULT 'UNCHECKED',
+          last_checked_at TIMESTAMPTZ,
+          last_error TEXT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS free_provider_quotas (
+          provider_id TEXT NOT NULL,
+          scope_key TEXT NOT NULL DEFAULT 'GLOBAL',
+          window_type TEXT NOT NULL,
+          window_start TIMESTAMPTZ NOT NULL,
+          requests_used INTEGER NOT NULL DEFAULT 0,
+          quota_limit INTEGER NOT NULL,
+          units_used INTEGER NOT NULL DEFAULT 0,
+          units_limit INTEGER,
+          backoff_until TIMESTAMPTZ,
+          last_request_at TIMESTAMPTZ,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (provider_id, scope_key, window_type)
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_free_quotas_backoff ON free_provider_quotas(provider_id, backoff_until)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS free_provider_usage_log (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          user_id TEXT,
+          research_job_id TEXT,
+          provider_id TEXT NOT NULL,
+          cached BOOLEAN NOT NULL DEFAULT FALSE,
+          success BOOLEAN NOT NULL DEFAULT TRUE,
+          quota_units INTEGER NOT NULL DEFAULT 1,
+          estimated_cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+          latency_ms INTEGER DEFAULT 0,
+          error_code TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_free_usage_ws ON free_provider_usage_log(workspace_id, created_at DESC)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS provider_response_cache (
+          cache_key TEXT PRIMARY KEY,
+          provider_id TEXT NOT NULL,
+          workspace_scope TEXT NOT NULL DEFAULT 'PUBLIC',
+          request_url TEXT NOT NULL,
+          etag TEXT,
+          last_modified_header TEXT,
+          license_tag TEXT NOT NULL,
+          attribution_text TEXT,
+          payload_json JSONB NOT NULL,
+          payload_bytes INTEGER NOT NULL,
+          negative BOOLEAN NOT NULL DEFAULT FALSE,
+          fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          expires_at TIMESTAMPTZ NOT NULL
+        )
+      `;
+      await this.sql`ALTER TABLE IF EXISTS provider_response_cache ADD COLUMN IF NOT EXISTS negative BOOLEAN NOT NULL DEFAULT FALSE`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_provider_cache_expires ON provider_response_cache(expires_at)`;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_provider_cache_scope ON provider_response_cache(workspace_scope, provider_id)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS monitoring_snapshots (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          target_entity_id TEXT NOT NULL,
+          provider_id TEXT NOT NULL,
+          source_url TEXT NOT NULL,
+          content_sha256 TEXT NOT NULL,
+          normalized_summary TEXT NOT NULL,
+          diff_status TEXT NOT NULL,
+          diff_payload JSONB,
+          fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_mon_snap_ws_entity ON monitoring_snapshots(workspace_id, target_entity_id, fetched_at DESC)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS user_documents_index (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          byte_size INTEGER NOT NULL,
+          content_sha256 TEXT NOT NULL,
+          parser_engine TEXT NOT NULL,
+          chunk_count INTEGER NOT NULL DEFAULT 0,
+          extracted_summary TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          expires_at TIMESTAMPTZ
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_user_docs_ws ON user_documents_index(workspace_id, created_at DESC)`;
+
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS distributed_rate_limits (
+          bucket_key TEXT PRIMARY KEY,
+          request_count INTEGER NOT NULL DEFAULT 1,
+          reset_at TIMESTAMPTZ NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await this.sql`CREATE INDEX IF NOT EXISTS idx_dist_rl_reset ON distributed_rate_limits(reset_at)`;
+
+      try {
+        await this.sql.query(`ALTER TABLE app_entities ENABLE ROW LEVEL SECURITY`);
+        await this.sql.query(`ALTER TABLE app_entities FORCE ROW LEVEL SECURITY`);
+        await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation ON app_entities`);
+        await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation_app_entities ON app_entities`);
+        await this.sql.query(`
+          CREATE POLICY tenant_ws_isolation_app_entities ON app_entities
+          USING (
+            workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
+            OR current_setting('app.rls_mode', true) = 'system_sync'
+          )
+          WITH CHECK (
+            workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
+            OR current_setting('app.rls_mode', true) = 'system_sync'
+          )
+        `);
+        await this.sql.query(`ALTER TABLE provider_response_cache ENABLE ROW LEVEL SECURITY`);
+        await this.sql.query(`ALTER TABLE provider_response_cache FORCE ROW LEVEL SECURITY`);
+        await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation ON provider_response_cache`);
+        await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation_provider_cache ON provider_response_cache`);
+        await this.sql.query(`
+          CREATE POLICY tenant_ws_isolation_provider_cache ON provider_response_cache
+          USING (
+            current_setting('app.rls_mode', true) = 'system_sync'
+            OR workspace_scope = 'PUBLIC'
+            OR workspace_scope = NULLIF(current_setting('app.current_workspace_id', true), '')
+          )
+          WITH CHECK (
+            current_setting('app.rls_mode', true) = 'system_sync'
+            OR workspace_scope = NULLIF(current_setting('app.current_workspace_id', true), '')
+          )
+        `);
+      } catch (rlsErr: any) {
+        logger.warn(`[NEON] RLS policy setup warning on app_entities/cache: ${rlsErr?.message || rlsErr}`);
+      }
       for (const tbl of rlsTables) {
+        const policySuffix: Record<string, string> = {
+          free_provider_usage_log: 'tenant_ws_isolation_free_usage',
+          monitoring_snapshots: 'tenant_ws_isolation_mon_snap',
+          user_documents_index: 'tenant_ws_isolation_user_docs',
+        };
+        const policyName = policySuffix[tbl] || 'tenant_ws_isolation';
         try {
           await this.sql.query(`ALTER TABLE ${tbl} ENABLE ROW LEVEL SECURITY`);
           await this.sql.query(`ALTER TABLE ${tbl} FORCE ROW LEVEL SECURITY`);
           await this.sql.query(`DROP POLICY IF EXISTS tenant_ws_isolation ON ${tbl}`);
+          if (policySuffix[tbl]) {
+            await this.sql.query(`DROP POLICY IF EXISTS ${policyName} ON ${tbl}`);
+          }
           await this.sql.query(`
-            CREATE POLICY tenant_ws_isolation ON ${tbl}
+            CREATE POLICY ${policyName} ON ${tbl}
             USING (
               workspace_id = NULLIF(current_setting('app.current_workspace_id', true), '')
               OR current_setting('app.rls_mode', true) = 'system_sync'
@@ -549,46 +737,47 @@ export class NeonDatabaseAdapter {
 
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, email_verified, oauth_sub, created_at, updated_at)
-        VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${Boolean(user.emailVerified)}, ${user.oauthSub || null}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
-        ON CONFLICT (id) DO UPDATE SET
-          email = EXCLUDED.email,
-          name = EXCLUDED.name,
-          display_name = EXCLUDED.display_name,
-          avatar_type = EXCLUDED.avatar_type,
-          avatar_value = EXCLUDED.avatar_value,
-          avatar_url = EXCLUDED.avatar_url,
-          profile_image_url = EXCLUDED.profile_image_url,
-          role = EXCLUDED.role,
-          is_founder = EXCLUDED.is_founder,
-          status = EXCLUDED.status,
-          auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
-          email_verified = (app_users.email_verified OR EXCLUDED.email_verified),
-          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_users.oauth_sub),
-          updated_at = NOW()
-      `;
-
-      await this.sql`
-        INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, email_verified, verification_token, verification_token_expires, oauth_sub, created_at, updated_at)
-        VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || 'INITIALS'}, ${account.avatarValue || user.avatarValue || ''}, ${account.avatarUrl || user.avatarUrl || ''}, ${account.profileImageUrl || user.profileImageUrl || ''}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${Boolean(account.emailVerified ?? user.emailVerified)}, ${account.emailVerificationToken || null}, ${account.emailVerificationExpires || null}, ${account.oauthSub || user.oauthSub || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
-        ON CONFLICT (email) DO UPDATE SET
-          password_hash = EXCLUDED.password_hash,
-          salt = EXCLUDED.salt,
-          reset_token = EXCLUDED.reset_token,
-          reset_token_expires = EXCLUDED.reset_token_expires,
-          email_verified = (app_user_accounts.email_verified OR EXCLUDED.email_verified),
-          verification_token = EXCLUDED.verification_token,
-          verification_token_expires = EXCLUDED.verification_token_expires,
-          oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_user_accounts.oauth_sub),
-          name = EXCLUDED.name,
-          display_name = EXCLUDED.display_name,
-          avatar_type = EXCLUDED.avatar_type,
-          avatar_value = EXCLUDED.avatar_value,
-          avatar_url = EXCLUDED.avatar_url,
-          profile_image_url = EXCLUDED.profile_image_url,
-          updated_at = NOW()
-      `;
+      await this.sql.transaction([
+        this.sql`
+          INSERT INTO app_users (id, email, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, role, is_founder, status, auth_provider, email_verified, oauth_sub, created_at, updated_at)
+          VALUES (${user.id}, ${user.email}, ${user.name}, ${user.displayName || user.name}, ${user.avatarType || 'INITIALS'}, ${user.avatarValue || ''}, ${user.avatarUrl || ''}, ${user.profileImageUrl || ''}, ${user.role || 'USER'}, ${Boolean(user.isFounder)}, ${user.status || 'ACTIVE'}, ${user.authProvider || 'PASSWORD'}, ${Boolean(user.emailVerified)}, ${user.oauthSub || null}, ${user.createdAt}, ${user.updatedAt || user.createdAt})
+          ON CONFLICT (id) DO UPDATE SET
+            email = EXCLUDED.email,
+            name = EXCLUDED.name,
+            display_name = EXCLUDED.display_name,
+            avatar_type = EXCLUDED.avatar_type,
+            avatar_value = EXCLUDED.avatar_value,
+            avatar_url = EXCLUDED.avatar_url,
+            profile_image_url = EXCLUDED.profile_image_url,
+            role = EXCLUDED.role,
+            is_founder = EXCLUDED.is_founder,
+            status = EXCLUDED.status,
+            auth_provider = COALESCE(EXCLUDED.auth_provider, app_users.auth_provider),
+            email_verified = (app_users.email_verified OR EXCLUDED.email_verified),
+            oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_users.oauth_sub),
+            updated_at = NOW()
+        `,
+        this.sql`
+          INSERT INTO app_user_accounts (email, id, name, display_name, avatar_type, avatar_value, avatar_url, profile_image_url, password_hash, salt, reset_token, reset_token_expires, email_verified, verification_token, verification_token_expires, oauth_sub, created_at, updated_at)
+          VALUES (${account.email.toLowerCase().trim()}, ${account.id}, ${account.name}, ${account.displayName || user.displayName || account.name}, ${account.avatarType || user.avatarType || 'INITIALS'}, ${account.avatarValue || user.avatarValue || ''}, ${account.avatarUrl || user.avatarUrl || ''}, ${account.profileImageUrl || user.profileImageUrl || ''}, ${account.passwordHash}, ${account.salt}, ${account.resetToken || null}, ${account.resetTokenExpires || null}, ${Boolean(account.emailVerified ?? user.emailVerified)}, ${account.emailVerificationToken || null}, ${account.emailVerificationExpires || null}, ${account.oauthSub || user.oauthSub || null}, ${account.createdAt}, ${account.updatedAt || account.createdAt})
+          ON CONFLICT (email) DO UPDATE SET
+            password_hash = EXCLUDED.password_hash,
+            salt = EXCLUDED.salt,
+            reset_token = EXCLUDED.reset_token,
+            reset_token_expires = EXCLUDED.reset_token_expires,
+            email_verified = (app_user_accounts.email_verified OR EXCLUDED.email_verified),
+            verification_token = EXCLUDED.verification_token,
+            verification_token_expires = EXCLUDED.verification_token_expires,
+            oauth_sub = COALESCE(EXCLUDED.oauth_sub, app_user_accounts.oauth_sub),
+            name = EXCLUDED.name,
+            display_name = EXCLUDED.display_name,
+            avatar_type = EXCLUDED.avatar_type,
+            avatar_value = EXCLUDED.avatar_value,
+            avatar_url = EXCLUDED.avatar_url,
+            profile_image_url = EXCLUDED.profile_image_url,
+            updated_at = NOW()
+        `,
+      ]);
     } catch (err: any) {
       logger.warn('[NEON] Failed to save user and account to Postgres:', err.message);
     }
@@ -715,7 +904,12 @@ export class NeonDatabaseAdapter {
       await this.sql`
         INSERT INTO app_workspace_members (id, workspace_id, name, email, role, title, department, joined_at)
         VALUES (${m.id}, ${m.workspaceId}, ${m.name}, ${m.email}, ${m.role}, ${m.title || ''}, ${m.department || ''}, ${m.joinedAt})
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT (id) DO UPDATE SET
+          name = EXCLUDED.name,
+          email = EXCLUDED.email,
+          role = EXCLUDED.role,
+          title = EXCLUDED.title,
+          department = EXCLUDED.department
       `;
     } catch (err: any) {
       logger.warn('[NEON] Failed to save member to Postgres:', err.message);
@@ -730,11 +924,32 @@ export class NeonDatabaseAdapter {
     try {
       await this.ensureSchema();
       const normalizedEmail = email.toLowerCase().trim();
-      const accounts = (await this.sql`
-        SELECT * FROM app_user_accounts WHERE LOWER(TRIM(email)) = ${normalizedEmail} LIMIT 1
+      const rows = (await this.sql`
+        SELECT
+          a.*,
+          u.id AS u_id,
+          u.email AS u_email,
+          u.name AS u_name,
+          u.display_name AS u_display_name,
+          u.avatar_type AS u_avatar_type,
+          u.avatar_value AS u_avatar_value,
+          u.avatar_url AS u_avatar_url,
+          u.profile_image_url AS u_profile_image_url,
+          u.role AS u_role,
+          u.is_founder AS u_is_founder,
+          u.status AS u_status,
+          u.auth_provider AS u_auth_provider,
+          u.email_verified AS u_email_verified,
+          u.oauth_sub AS u_oauth_sub,
+          u.created_at AS u_created_at,
+          u.updated_at AS u_updated_at
+        FROM app_user_accounts a
+        LEFT JOIN app_users u ON u.id = a.id
+        WHERE a.email = ${normalizedEmail}
+        LIMIT 1
       `) as any[];
-      if (!accounts || accounts.length === 0) return null;
-      const accRow = accounts[0];
+      if (!rows || rows.length === 0) return null;
+      const accRow = rows[0];
       const account: UserAccount = {
         id: accRow.id,
         email: accRow.email,
@@ -754,29 +969,25 @@ export class NeonDatabaseAdapter {
         updatedAt: new Date(accRow.updated_at).toISOString(),
       };
 
-      const users = (await this.sql`
-        SELECT * FROM app_users WHERE id = ${account.id} LIMIT 1
-      `) as any[];
       let user: User | undefined;
-      if (users && users.length > 0) {
-        const uRow = users[0];
+      if (accRow.u_id) {
         user = {
-          id: uRow.id,
-          email: uRow.email,
-          name: uRow.name,
-          displayName: uRow.display_name || account.displayName || uRow.name,
-          avatarType: uRow.avatar_type || account.avatarType || 'INITIALS',
-          avatarValue: uRow.avatar_value || account.avatarValue || '',
-          avatarUrl: uRow.avatar_url || account.avatarUrl || '',
-          profileImageUrl: uRow.profile_image_url || account.profileImageUrl || '',
-          role: uRow.role || 'USER',
-          isFounder: Boolean(uRow.is_founder),
-          status: uRow.status || 'ACTIVE',
-          authProvider: uRow.auth_provider || 'PASSWORD',
-          emailVerified: Boolean(uRow.email_verified ?? account.emailVerified),
-          oauthSub: uRow.oauth_sub || account.oauthSub || undefined,
-          createdAt: new Date(uRow.created_at).toISOString(),
-          updatedAt: new Date(uRow.updated_at).toISOString(),
+          id: accRow.u_id,
+          email: accRow.u_email,
+          name: accRow.u_name,
+          displayName: accRow.u_display_name || account.displayName || accRow.u_name,
+          avatarType: accRow.u_avatar_type || account.avatarType || 'INITIALS',
+          avatarValue: accRow.u_avatar_value || account.avatarValue || '',
+          avatarUrl: accRow.u_avatar_url || account.avatarUrl || '',
+          profileImageUrl: accRow.u_profile_image_url || account.profileImageUrl || '',
+          role: accRow.u_role || 'USER',
+          isFounder: Boolean(accRow.u_is_founder),
+          status: accRow.u_status || 'ACTIVE',
+          authProvider: accRow.u_auth_provider || 'PASSWORD',
+          emailVerified: Boolean(accRow.u_email_verified ?? account.emailVerified),
+          oauthSub: accRow.u_oauth_sub || account.oauthSub || undefined,
+          createdAt: new Date(accRow.u_created_at).toISOString(),
+          updatedAt: new Date(accRow.u_updated_at).toISOString(),
         };
       }
       return { user, account };
@@ -948,7 +1159,17 @@ export class NeonDatabaseAdapter {
             status = EXCLUDED.status,
             query = EXCLUDED.query,
             updated_at = NOW(),
-            data = EXCLUDED.data
+            data = CASE
+              WHEN (app_research_jobs.data->>'executionLockToken') IS NOT NULL
+                AND (app_research_jobs.data->>'executionLockToken') <> ''
+                AND NULLIF(app_research_jobs.data->>'lockExpiresAt', '')::timestamptz > NOW()
+                AND NULLIF(EXCLUDED.data->>'executionLockToken', '') IS NULL
+              THEN EXCLUDED.data || jsonb_build_object(
+                'executionLockToken', app_research_jobs.data->>'executionLockToken',
+                'lockExpiresAt', app_research_jobs.data->>'lockExpiresAt'
+              )
+              ELSE EXCLUDED.data
+            END
         `,
       ]);
     } catch (err: any) {
@@ -1105,7 +1326,7 @@ export class NeonDatabaseAdapter {
       await this.sql`
         INSERT INTO app_user_subscriptions (user_id, plan, status, created_at, updated_at, data)
         VALUES (
-          ${sub.userId || sub.workspaceId || 'usr_unknown'},
+          ${sub.workspaceId || sub.userId || 'usr_unknown'},
           ${sub.planId || (sub as any).plan || sub.tier || 'free'},
           ${sub.status || 'ACTIVE'},
           ${sub.createdAt || new Date().toISOString()},
@@ -1279,7 +1500,7 @@ export class NeonDatabaseAdapter {
   /**
    * Loads all domain entities from Neon Postgres into memory.
    */
-  public async loadInitialDomainRecords(): Promise<{
+  public async loadInitialDomainRecords(throwOnError = false): Promise<{
     jobs: ResearchJob[];
     sources: ResearchSource[];
     evidence: Evidence[];
@@ -1360,6 +1581,7 @@ export class NeonDatabaseAdapter {
       };
     } catch (err: any) {
       logger.warn('[NEON] Failed to load domain records from Postgres:', err.message);
+      if (throwOnError) throw err;
       return {
         jobs: [],
         sources: [],
@@ -1377,8 +1599,19 @@ export class NeonDatabaseAdapter {
     }
   }
 
+  private static readonly GLOBAL_ENTITY_COLLECTIONS = new Set([
+    'users',
+    'evaluation_runs',
+    'webhook_events',
+    'bansos_models',
+    'openrouter_control_configs',
+    'security_events',
+    'revoked_sessions',
+  ]);
+
   /**
    * Upserts any domain entity into the unified app_entities table for durable persistence and cross-container sync.
+   * Global collections are strictly allowlisted; tenant collections fail closed if workspaceId is missing.
    */
   public async upsertEntity(
     collection: string,
@@ -1387,58 +1620,86 @@ export class NeonDatabaseAdapter {
     data: any
   ): Promise<void> {
     if (!this.sql) return;
+    const cleanWs = (workspaceId || '').trim();
+    const isGlobal = NeonDatabaseAdapter.GLOBAL_ENTITY_COLLECTIONS.has(collection);
+    if (!cleanWs && !isGlobal) {
+      throw new Error(`[NEON] Tenant safety violation: missing workspaceId on upsertEntity(${collection}/${id})`);
+    }
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
-        VALUES (
-          ${collection},
-          ${id},
-          ${workspaceId},
-          NOW(),
-          FALSE,
-          ${JSON.stringify(data)}
-        )
-        ON CONFLICT (collection, id) DO UPDATE SET
-          workspace_id = EXCLUDED.workspace_id,
-          updated_at = NOW(),
-          deleted = FALSE,
-          data = EXCLUDED.data
-      `;
+      const setRls = cleanWs
+        ? this.sql`SELECT set_config('app.current_workspace_id', ${cleanWs}, true)`
+        : this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`;
+      await this.sql.transaction([
+        setRls,
+        this.sql`
+          INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
+          VALUES (
+            ${collection},
+            ${id},
+            ${cleanWs || null},
+            NOW(),
+            FALSE,
+            ${JSON.stringify(data)}
+          )
+          ON CONFLICT (collection, id) DO UPDATE SET
+            workspace_id = EXCLUDED.workspace_id,
+            updated_at = NOW(),
+            deleted = FALSE,
+            data = EXCLUDED.data
+        `,
+      ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed to upsert entity ${collection}/${id}:`, err?.message || err);
     }
   }
 
   /**
-   * Tombstones an entity in app_entities so other serverless containers also remove it cleanly.
+   * Tombstones an entity in app_entities using tenant-scoped RLS when workspaceId is provided
+   * (scrubbing sensitive JSONB payload so tombstoned records never retain customer data).
    */
-  public async deleteEntity(collection: string, id: string): Promise<void> {
+  public async deleteEntity(collection: string, id: string, workspaceId?: string | null): Promise<void> {
     if (!this.sql) return;
+    const cleanWs = (workspaceId || '').trim();
+    const isGlobal = NeonDatabaseAdapter.GLOBAL_ENTITY_COLLECTIONS.has(collection);
+    if (!cleanWs && !isGlobal) {
+      logger.warn(`[NEON] Refusing unscoped deleteEntity(${collection}/${id}) without workspaceId`);
+      return;
+    }
     try {
       await this.ensureSchema();
-      await this.sql`
-        INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
-        VALUES (${collection}, ${id}, NULL, NOW(), TRUE, '{}'::jsonb)
-        ON CONFLICT (collection, id) DO UPDATE SET
-          updated_at = NOW(),
-          deleted = TRUE
-      `;
+      const setRls = cleanWs
+        ? this.sql`SELECT set_config('app.current_workspace_id', ${cleanWs}, true)`
+        : this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`;
+      await this.sql.transaction([
+        setRls,
+        this.sql`
+          INSERT INTO app_entities (collection, id, workspace_id, updated_at, deleted, data)
+          VALUES (${collection}, ${id}, ${cleanWs || null}, NOW(), TRUE, '{}'::jsonb)
+          ON CONFLICT (collection, id) DO UPDATE SET
+            updated_at = NOW(),
+            deleted = TRUE,
+            data = '{}'::jsonb
+        `,
+      ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed to delete entity ${collection}/${id}:`, err?.message || err);
     }
   }
 
-  public async loadAllEntities(): Promise<Array<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }>> {
+  public async loadAllEntities(throwOnError = false): Promise<Array<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }>> {
     if (!this.sql) return [];
     try {
       await this.ensureSchema();
-      const rows = (await this.sql`
-        SELECT collection, id, workspace_id, deleted, updated_at, data
-        FROM app_entities
-        WHERE deleted = FALSE
-        ORDER BY updated_at ASC
-      `) as any[];
+      const [, rows] = (await this.sql.transaction([
+        this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+        this.sql`
+          SELECT collection, id, workspace_id, deleted, updated_at, data
+          FROM app_entities
+          WHERE deleted = FALSE
+          ORDER BY updated_at ASC
+        `,
+      ])) as [any[], any[]];
       return rows.map((r: any) => ({
         collection: r.collection,
         id: r.id,
@@ -1449,20 +1710,35 @@ export class NeonDatabaseAdapter {
       }));
     } catch (err: any) {
       logger.warn('[NEON] Failed to load all entities from app_entities:', err?.message || err);
+      if (throwOnError) throw err;
       return [];
     }
   }
 
-  public async loadEntitiesUpdatedSince(sinceIso: string): Promise<Array<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }>> {
+  public async loadEntitiesUpdatedSince(
+    sinceIso: string,
+    collections?: string[]
+  ): Promise<Array<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }>> {
     if (!this.sql) return [];
     try {
       await this.ensureSchema();
-      const rows = (await this.sql`
-        SELECT collection, id, workspace_id, deleted, updated_at, data
-        FROM app_entities
-        WHERE updated_at >= ${sinceIso}::timestamptz
-        ORDER BY updated_at ASC
-      `) as any[];
+      const [, rows] = (await this.sql.transaction([
+        this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
+        collections && collections.length > 0
+          ? this.sql`
+              SELECT collection, id, workspace_id, deleted, updated_at, data
+              FROM app_entities
+              WHERE updated_at >= ${sinceIso}::timestamptz
+                AND collection = ANY(${collections}::text[])
+              ORDER BY updated_at ASC
+            `
+          : this.sql`
+              SELECT collection, id, workspace_id, deleted, updated_at, data
+              FROM app_entities
+              WHERE updated_at >= ${sinceIso}::timestamptz
+              ORDER BY updated_at ASC
+            `,
+      ])) as [any[], any[]];
       return rows.map((r: any) => ({
         collection: r.collection,
         id: r.id,
@@ -1515,82 +1791,95 @@ export class NeonDatabaseAdapter {
     }
   }
 
-  public async deleteResearchJobCascade(jobId: string): Promise<void> {
+  public async deleteResearchJobCascade(jobId: string, workspaceId?: string): Promise<void> {
     if (!this.sql) return;
+    const wsId = (workspaceId || '').trim();
+    if (!wsId) {
+      logger.warn(`[NEON] Refusing unscoped deleteResearchJobCascade(${jobId}) without workspaceId`);
+      return;
+    }
     try {
       await this.ensureSchema();
       await Promise.all([
         this.sql.transaction([
-          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
-          this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId}`,
-          this.sql`DELETE FROM app_sources WHERE job_id = ${jobId}`,
-          this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId}`,
-          this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId}`,
-          this.sql`DELETE FROM app_campaign_assets WHERE data->>'researchJobId' = ${jobId}`,
-          this.sql`DELETE FROM app_execution_tasks WHERE data->>'researchJobId' = ${jobId}`,
+          this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+          this.sql`DELETE FROM app_research_jobs WHERE id = ${jobId} AND workspace_id = ${wsId}`,
+          this.sql`DELETE FROM app_sources WHERE job_id = ${jobId} AND workspace_id = ${wsId}`,
+          this.sql`DELETE FROM app_evidence WHERE job_id = ${jobId} AND workspace_id = ${wsId}`,
+          this.sql`DELETE FROM app_campaign_briefs WHERE job_id = ${jobId} AND workspace_id = ${wsId}`,
+          this.sql`DELETE FROM app_campaign_assets WHERE workspace_id = ${wsId} AND data->>'researchJobId' = ${jobId}`,
+          this.sql`DELETE FROM app_execution_tasks WHERE workspace_id = ${wsId} AND data->>'researchJobId' = ${jobId}`,
         ]),
-        this.deleteEntity('research_jobs', jobId),
+        this.deleteEntity('research_jobs', jobId, wsId),
       ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed deleteResearchJobCascade(${jobId}):`, err?.message || err);
     }
   }
 
-  public async deleteCampaignBrief(id: string): Promise<void> {
+  public async deleteCampaignBrief(id: string, workspaceId?: string): Promise<void> {
     if (!this.sql) return;
+    const wsId = (workspaceId || '').trim();
+    if (!wsId) return;
     try {
       await this.ensureSchema();
       await Promise.all([
         this.sql.transaction([
-          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
-          this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id}`,
+          this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+          this.sql`DELETE FROM app_campaign_briefs WHERE id = ${id} AND workspace_id = ${wsId}`,
         ]),
-        this.deleteEntity('campaign_briefs', id),
+        this.deleteEntity('campaign_briefs', id, wsId),
       ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed deleteCampaignBrief(${id}):`, err?.message || err);
     }
   }
 
-  public async deleteExecutionTask(id: string): Promise<void> {
+  public async deleteExecutionTask(id: string, workspaceId?: string): Promise<void> {
     if (!this.sql) return;
+    const wsId = (workspaceId || '').trim();
+    if (!wsId) return;
     try {
       await this.ensureSchema();
       await Promise.all([
         this.sql.transaction([
-          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
-          this.sql`DELETE FROM app_execution_tasks WHERE id = ${id}`,
+          this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+          this.sql`DELETE FROM app_execution_tasks WHERE id = ${id} AND workspace_id = ${wsId}`,
         ]),
-        this.deleteEntity('tasks', id),
+        this.deleteEntity('tasks', id, wsId),
       ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed deleteExecutionTask(${id}):`, err?.message || err);
     }
   }
 
-  public async deleteSchedule(id: string): Promise<void> {
+  public async deleteSchedule(id: string, workspaceId?: string): Promise<void> {
     if (!this.sql) return;
+    const wsId = (workspaceId || '').trim();
+    if (!wsId) return;
     try {
       await this.ensureSchema();
       await Promise.all([
         this.sql.transaction([
-          this.sql`SELECT set_config('app.rls_mode', 'system_sync', true)`,
-          this.sql`DELETE FROM app_schedules WHERE id = ${id}`,
+          this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+          this.sql`DELETE FROM app_schedules WHERE id = ${id} AND workspace_id = ${wsId}`,
         ]),
-        this.deleteEntity('schedules', id),
+        this.deleteEntity('schedules', id, wsId),
       ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed deleteSchedule(${id}):`, err?.message || err);
     }
   }
 
-  public async deleteWorkspaceMember(id: string): Promise<void> {
+  public async deleteWorkspaceMember(id: string, workspaceId?: string): Promise<void> {
     if (!this.sql) return;
+    const wsId = (workspaceId || '').trim();
+    if (!wsId) return;
     try {
       await this.ensureSchema();
       await Promise.all([
-        this.sql`DELETE FROM app_workspace_members WHERE id = ${id}`,
-        this.deleteEntity('members', id),
+        this.sql`DELETE FROM app_workspace_members WHERE id = ${id} AND workspace_id = ${wsId}`,
+        this.deleteEntity('members', id, wsId),
       ]);
     } catch (err: any) {
       logger.warn(`[NEON] Failed deleteWorkspaceMember(${id}):`, err?.message || err);
@@ -1675,13 +1964,65 @@ export class NeonDatabaseAdapter {
     });
   }
 
+  public async upsertFreeProviderRegistry(entry: {
+    providerId: string;
+    displayName: string;
+    category: string;
+    protocol: string;
+    priority: string;
+    approvalStatus: string;
+    commercialLicense: string;
+    attributionRequired: boolean;
+    creditCardRequired: boolean;
+    baseUrl: string;
+    enabled: boolean;
+    lastHealthStatus?: string;
+    lastError?: string;
+  }): Promise<void> {
+    if (!this.sql) return;
+    try {
+      await this.ensureSchema();
+      await this.sql`
+        INSERT INTO free_provider_registry (
+          provider_id, display_name, category, protocol, priority, approval_status,
+          commercial_license, attribution_required, credit_card_required, base_url,
+          enabled, last_health_status, last_error, updated_at
+        )
+        VALUES (
+          ${entry.providerId}, ${entry.displayName}, ${entry.category}, ${entry.protocol},
+          ${entry.priority}, ${entry.approvalStatus}, ${entry.commercialLicense},
+          ${entry.attributionRequired}, ${entry.creditCardRequired}, ${entry.baseUrl},
+          ${entry.enabled}, ${entry.lastHealthStatus || 'UNCHECKED'}, ${entry.lastError || null}, NOW()
+        )
+        ON CONFLICT (provider_id) DO UPDATE SET
+          display_name = EXCLUDED.display_name,
+          category = EXCLUDED.category,
+          priority = EXCLUDED.priority,
+          approval_status = EXCLUDED.approval_status,
+          enabled = EXCLUDED.enabled,
+          last_health_status = EXCLUDED.last_health_status,
+          last_error = EXCLUDED.last_error,
+          updated_at = NOW()
+      `;
+    } catch (err: any) {
+      logger.warn(`[NEON] Failed upsertFreeProviderRegistry(${entry.providerId}):`, err?.message || err);
+    }
+  }
+
   public async tryAcquireResearchJobLease(
     jobId: string,
     workspaceId: string,
     lockToken: string,
     ttlMs: number
   ): Promise<boolean> {
-    if (!this.sql || !this.isInitialized) return true;
+    if (!this.sql) return true; // Local file/memory mode
+    if (!this.isInitialized) {
+      await this.ensureSchema();
+    }
+    if (!this.isInitialized) {
+      logger.warn(`[NEON] Rejecting lease acquire for ${jobId}: Postgres configured but schema uninitialized (fail-closed).`);
+      return false;
+    }
     try {
       const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
       const heartbeatIso = new Date().toISOString();
@@ -1736,6 +2077,54 @@ export class NeonDatabaseAdapter {
     }
   }
 
+  /**
+   * Atomically increments and checks a cross-instance distributed rate-limit counter in PostgreSQL.
+   * Returns null when PostgreSQL is not configured (caller falls back to local dev counter);
+   * fails CLOSED (allowed: false, failClosed: true) if PostgreSQL is configured but unavailable/failing.
+   */
+  public async checkDistributedRateLimit(
+    bucketKey: string,
+    maxRequests: number,
+    windowMs: number
+  ): Promise<{ allowed: boolean; retryAfterSec: number; failClosed?: boolean } | null> {
+    if (!this.sql) return null;
+    if (!this.isAvailable()) {
+      return { allowed: false, retryAfterSec: 30, failClosed: true };
+    }
+    try {
+      await this.ensureSchema();
+      const safeWindowMs = Math.max(1000, Math.floor(windowMs));
+      const rows = (await this.sql`
+        INSERT INTO distributed_rate_limits (bucket_key, request_count, reset_at, updated_at)
+        VALUES (${bucketKey}, 1, NOW() + (${safeWindowMs} * INTERVAL '1 millisecond'), NOW())
+        ON CONFLICT (bucket_key) DO UPDATE SET
+          request_count = CASE
+            WHEN distributed_rate_limits.reset_at <= NOW() THEN 1
+            ELSE distributed_rate_limits.request_count + 1
+          END,
+          reset_at = CASE
+            WHEN distributed_rate_limits.reset_at <= NOW() THEN NOW() + (${safeWindowMs} * INTERVAL '1 millisecond')
+            ELSE distributed_rate_limits.reset_at
+          END,
+          updated_at = NOW()
+        RETURNING request_count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::integer AS retry_after_sec
+      `) as any[];
+      const row = rows?.[0];
+      if (!row) {
+        return { allowed: false, retryAfterSec: 30, failClosed: true };
+      }
+      const count = Number(row.request_count || 0);
+      const retryAfterSec = Math.max(1, Number(row.retry_after_sec || 1));
+      if (count > maxRequests) {
+        return { allowed: false, retryAfterSec };
+      }
+      return { allowed: true, retryAfterSec: 0 };
+    } catch (err: any) {
+      logger.warn(`[NEON] Distributed rate limit fail-closed for ${bucketKey}:`, err?.message || err);
+      return { allowed: false, retryAfterSec: 30, failClosed: true };
+    }
+  }
+
   public saveSourceQualityProfile(profile: SourceQualityProfile): Promise<void> {
     return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
       const wsId = this.requireWsId(profile.workspaceId, 'saveSourceQualityProfile');
@@ -1749,6 +2138,28 @@ export class NeonDatabaseAdapter {
             data = EXCLUDED.data
         `,
       ]);
+    });
+  }
+
+  public async deleteUserAccountCascade(userId: string, email: string, ownedWorkspaceIds: string[]): Promise<void> {
+    if (!this.sql) return;
+    await this.execNeonWrite(`deleteUserAccountCascade(${userId})`, async () => {
+      const normEmail = email.trim().toLowerCase();
+      await this.sql!.transaction([
+        this.sql!`DELETE FROM app_sessions WHERE user_id = ${userId}`,
+        this.sql!`DELETE FROM app_user_accounts WHERE email = ${normEmail} OR id = ${userId}`,
+        this.sql!`DELETE FROM app_users WHERE id = ${userId}`,
+      ]);
+      for (const wsId of ownedWorkspaceIds) {
+        if (!wsId || wsId === 'ws_demo_sandbox' || wsId === 'ws_default_prod') continue;
+        await this.sql!.transaction([
+          this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+          this.sql!`DELETE FROM bi_watchlists WHERE workspace_id = ${wsId}`,
+          this.sql!`DELETE FROM bi_feed_events WHERE workspace_id = ${wsId}`,
+          this.sql!`DELETE FROM app_workspace_members WHERE workspace_id = ${wsId}`,
+          this.sql!`DELETE FROM app_workspaces WHERE id = ${wsId} AND owner_id = ${userId}`,
+        ]);
+      }
     });
   }
 }

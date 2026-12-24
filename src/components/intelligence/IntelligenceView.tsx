@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { api } from '../../lib/api';
 import { ResearchJob, IntelligenceReport } from '../../types';
@@ -7,6 +7,10 @@ import { AudioBriefingPlayer } from './AudioBriefingPlayer';
 import { PositioningMatrixModal } from './PositioningMatrixModal';
 import { BattlecardBuilder } from './BattlecardBuilder';
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
+
+const CompetitorIntelligencePanel = lazy(() =>
+  import('./CompetitorIntelligencePanel').then((m) => ({ default: m.CompetitorIntelligencePanel }))
+);
 
 export const IntelligenceView: React.FC = () => {
   const { activeWorkspace, addToast, selectedJobId, setSelectedJobId, setActiveView } = useWorkspace();
@@ -17,6 +21,7 @@ export const IntelligenceView: React.FC = () => {
   const [loadingJob, setLoadingJob] = useState(false);
   const [runningJob, setRunningJob] = useState(false);
   const [showMatrixModal, setShowMatrixModal] = useState(false);
+  const [activeTab, setActiveTab] = useState<'competitors' | 'sprint'>('competitors');
 
   const loadData = async () => {
     try {
@@ -87,68 +92,97 @@ export const IntelligenceView: React.FC = () => {
     );
   }
 
-  if (jobs.length === 0) {
-    return (
-      <div className="p-12 text-center bg-white rounded-2xl border border-zinc-200 space-y-4 shadow-2xs">
-        <BrainCircuit className="w-10 h-10 text-zinc-400 mx-auto" />
-        <h3 className="text-sm font-bold text-zinc-900">No Research Sprints Found</h3>
-        <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-          Start your first competitive research sprint to automatically synthesize positioning gaps, SWOT analysis, and audience signals.
-        </p>
-        <button
-          onClick={() => setActiveView('research')}
-          className="px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
-        >
-          Create Research Sprint
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6 md:space-y-8">
-      {/* Header with Persistent Job Selector & 2D Matrix Trigger */}
+      {/* Header with Phase 2A Tab Switcher & Sprint Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <HeadlineEntrance as="h2" className="text-xl font-bold text-zinc-900 tracking-tight">
-            Intelligence Matrix &amp; Radar
+            Competitor Intelligence &amp; Matrix
           </HeadlineEntrance>
           <p className="text-xs text-zinc-600 mt-0.5">
-            Cross-competitor positioning gaps, audience sentiment signals, and validated market opportunities.
+            Live competitor pricing/feature extraction, Wayback history, cross-competitor matrix, and sprint positioning radar.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {intelligence && (
-            <button
-              onClick={() => setShowMatrixModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span>Interactive 2D Matrix</span>
-            </button>
-          )}
-
-          {/* Job Switcher Dropdown */}
-          <div className="flex items-center gap-2">
-            <label className="text-[11px] font-bold text-zinc-500 hidden sm:inline">Sprint:</label>
-            <select
-              value={selectedJob?.id}
-              onChange={(e) => {
-                const j = jobs.find((item) => item.id === e.target.value);
-                if (j) handleSelectJob(j);
-              }}
-              className="p-2 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-zinc-800 outline-none shadow-2xs hover:border-emerald-300 focus:ring-2 focus:ring-[#0B5D4B] cursor-pointer max-w-[280px] truncate"
-            >
-              {jobs.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {j.businessName} — {j.campaignObjective ? j.campaignObjective.slice(0, 30) : 'General Research'}...
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex items-center gap-2 bg-zinc-100 p-1 rounded-xl border border-zinc-200 self-start">
+          <button
+            type="button"
+            onClick={() => setActiveTab('competitors')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'competitors' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            Live Analyzer &amp; Matrix
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('sprint')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'sprint' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            Sprint Radar ({jobs.length})
+          </button>
         </div>
       </div>
+
+      {activeTab === 'competitors' ? (
+        <Suspense
+          fallback={
+            <div className="p-10 text-center text-zinc-500 text-xs bg-white rounded-2xl border border-zinc-200">
+              Loading Competitor Intelligence workspace...
+            </div>
+          }
+        >
+          <CompetitorIntelligencePanel />
+        </Suspense>
+      ) : jobs.length === 0 ? (
+        <div className="p-12 text-center bg-white rounded-2xl border border-zinc-200 space-y-4 shadow-2xs">
+          <BrainCircuit className="w-10 h-10 text-zinc-400 mx-auto" />
+          <h3 className="text-sm font-bold text-zinc-900">No Research Sprints Found</h3>
+          <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+            Start your first competitive research sprint to automatically synthesize positioning gaps, SWOT analysis, and audience signals.
+          </p>
+          <button
+            onClick={() => setActiveView('research')}
+            className="px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
+          >
+            Create Research Sprint
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-end gap-2.5 flex-wrap">
+            {intelligence && (
+              <button
+                onClick={() => setShowMatrixModal(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Interactive 2D Matrix</span>
+              </button>
+            )}
+
+            {/* Job Switcher Dropdown */}
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-bold text-zinc-500 hidden sm:inline">Sprint:</label>
+              <select
+                value={selectedJob?.id}
+                onChange={(e) => {
+                  const j = jobs.find((item) => item.id === e.target.value);
+                  if (j) handleSelectJob(j);
+                }}
+                className="p-2 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-zinc-800 outline-none shadow-2xs hover:border-emerald-300 focus:ring-2 focus:ring-[#0B5D4B] cursor-pointer max-w-[280px] truncate"
+              >
+                {jobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.businessName} — {j.campaignObjective ? j.campaignObjective.slice(0, 30) : 'General Research'}...
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
       {loadingJob ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
@@ -316,6 +350,8 @@ export const IntelligenceView: React.FC = () => {
               onClose={() => setShowMatrixModal(false)}
             />
           )}
+        </>
+      )}
         </>
       )}
     </div>

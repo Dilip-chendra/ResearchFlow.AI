@@ -11,6 +11,8 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (
+              id.includes('vite/preload-helper') ||
+              id.includes('commonjsHelpers') ||
               id.includes('node_modules/react/') ||
               id.includes('node_modules/react-dom/') ||
               id.includes('node_modules/scheduler/')
@@ -22,6 +24,20 @@ export default defineConfig(() => {
             }
             if (id.includes('node_modules/gsap') || id.includes('node_modules/@gsap')) {
               return 'vendor-motion';
+            }
+            if (
+              id.includes('node_modules/recharts') ||
+              id.includes('node_modules/d3-') ||
+              id.includes('node_modules/victory-vendor')
+            ) {
+              return 'vendor-charts';
+            }
+            if (
+              id.includes('node_modules/jspdf') ||
+              id.includes('node_modules/html2canvas') ||
+              id.includes('node_modules/canvg')
+            ) {
+              return 'vendor-pdf';
             }
           },
         },

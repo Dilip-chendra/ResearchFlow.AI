@@ -21,7 +21,14 @@ import { evidenceIntelligenceEngine } from './evidenceIntelligenceEngine';
 import { intelligenceGraphService } from './intelligenceGraphService';
 import { decisionLearningService } from './decisionLearningService';
 import { vectorRagService } from '../ai/openrouter/vectorRagService';
+import { deterministicToolRouter, mapObservationToEvidence } from '../connectors/gateway/deterministicToolRouter';
 import { logger } from '../utils/logger';
+import { deriveDomainSubkey } from '../ai/security/cryptoVault';
+
+const AI_WORKFLOW_EXCLUDED_PROVIDERS = new Set(['fred_api']);
+function filterAiPermittedEvidence(evidenceList: Evidence[]): Evidence[] {
+  return evidenceList.filter((e) => !e.providerId || !AI_WORKFLOW_EXCLUDED_PROVIDERS.has(e.providerId));
+}
 
 export interface CreateJobInput {
   businessName: string;
@@ -53,8 +60,23 @@ const TERMINAL_JOB_STATUSES: JobStatus[] = [
   'rejected',
 ];
 
-function getWorkerSigningSecret(): string {
-  return process.env.CRON_SECRET || process.env.JWT_SECRET || 'rf_dev_worker_hmac_key_only';
+let ephemeralDevWorkerSecret = '';
+
+function getWorkerSigningSecret(): Buffer {
+  const configured = (process.env.CRON_SECRET || process.env.JWT_SECRET || '').trim();
+  if (configured) {
+    if ((process.env.VERCEL || process.env.NODE_ENV === 'production') && configured.length < 16) {
+      throw new Error('SECURITY_CONFIG_ERROR: CRON_SECRET or JWT_SECRET must be at least 16 characters in production.');
+    }
+    return deriveDomainSubkey(configured, 'rf-worker-dispatch-v1');
+  }
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    throw new Error('SECURITY_CONFIG_ERROR: CRON_SECRET or JWT_SECRET is required in production (fail-closed).');
+  }
+  if (!ephemeralDevWorkerSecret) {
+    ephemeralDevWorkerSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return deriveDomainSubkey(ephemeralDevWorkerSecret, 'rf-worker-dispatch-v1');
 }
 
 export function signWorkerDispatch(jobId: string, workspaceId: string, ts: string): string {
@@ -466,9 +488,9 @@ export const researchService = {
     workspaceId: string,
     opts: { initialStepOnly?: boolean; resetFailedOnly?: boolean } = {}
   ): Promise<ResearchJob> {
-    const job = (await db.ensureResearchJobLoaded(jobId, workspaceId)) || (await db.ensureResearchJobLoaded(jobId));
-    if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    const job = await db.ensureResearchJobLoaded(jobId, workspaceId);
+    if (!job || job.workspaceId !== workspaceId) throw new Error(`Research job ${jobId} not found in workspace.`);
+    const resolvedWsId = job.workspaceId;
     this.ensureStagesInitialized(job);
 
     job.cancelRequested = false;
@@ -529,9 +551,9 @@ export const researchService = {
   },
 
   async runJob(jobId: string, workspaceId: string): Promise<ResearchJob> {
-    let job = (await db.ensureResearchJobLoaded(jobId, workspaceId)) || (await db.ensureResearchJobLoaded(jobId));
-    if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    let job = await db.ensureResearchJobLoaded(jobId, workspaceId);
+    if (!job || job.workspaceId !== workspaceId) throw new Error(`Research job ${jobId} not found in workspace.`);
+    const resolvedWsId = job.workspaceId;
     this.ensureStagesInitialized(job);
 
     if (['awaiting_review', 'approved', 'completed', 'partial', 'failed', 'cancelled'].includes(job.status)) {
@@ -572,9 +594,9 @@ export const researchService = {
     workspaceId: string,
     opts: { retryStageKey?: ResearchStageKey; forceRecoverStalled?: boolean } = {}
   ): Promise<ResearchJob> {
-    const job = (await db.ensureResearchJobLoaded(jobId, workspaceId)) || (await db.ensureResearchJobLoaded(jobId));
-    if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    const job = await db.ensureResearchJobLoaded(jobId, workspaceId);
+    if (!job || job.workspaceId !== workspaceId) throw new Error(`Research job ${jobId} not found in workspace.`);
+    const resolvedWsId = job.workspaceId;
     this.ensureStagesInitialized(job);
 
     // Cancel / Pause guard
@@ -759,52 +781,138 @@ export const researchService = {
         let failedHere = 0;
 
         if (pendingSources.length > 0) {
-          job.currentStepMessage = `Fetching ${pendingSources.length} source(s) concurrently (timeout 12s/source)...`;
+          job.currentStepMessage = `Collecting ${pendingSources.length} URL(s) + deterministic free feeds concurrently...`;
           db.saveResearchJob(job);
-
-          await mapWithConcurrency(pendingSources, SOURCE_CONCURRENCY, async (src) => {
-            if (job.cancelRequested) return;
-            src.status = 'fetching';
-            db.saveSource(src);
-
-            const result = await researchTool.fetchUrl(src.url, `${job.businessName} ${job.campaignObjective}`, resolvedWsId);
-            src.httpStatus = result.httpStatus;
-            src.title = result.title || src.url;
-            src.canonicalUrl = result.canonicalUrl;
-            src.retrievedAt = new Date().toISOString();
-            src.wordCount = result.wordCount;
-            src.rawTextSnippet = (result.rawTextSnippet || '').slice(0, 12000);
-
-            if (result.success) {
-              src.status = 'completed';
-              src.failureReason = undefined;
-              src.errorMessage = undefined;
-              completedHere++;
-            } else {
-              src.status = 'failed';
-              src.failureReason = result.failureReason;
-              src.errorMessage = result.errorMessage;
-              failedHere++;
-            }
-            db.saveSource(src);
-            job.lastHeartbeatAt = new Date().toISOString();
-          });
         }
+
+        const existingFreeUrls = sources.map((s) => s.url);
+        const [, enrichSettled] = await Promise.allSettled([
+          pendingSources.length > 0
+            ? mapWithConcurrency(pendingSources, SOURCE_CONCURRENCY, async (src) => {
+                if (job.cancelRequested) return;
+                src.status = 'fetching';
+                db.saveSource(src);
+
+                const result = await researchTool.fetchUrl(src.url, `${job.businessName} ${job.campaignObjective}`, resolvedWsId);
+                src.httpStatus = result.httpStatus;
+                src.title = result.title || src.url;
+                src.canonicalUrl = result.canonicalUrl;
+                src.retrievedAt = new Date().toISOString();
+                src.wordCount = result.wordCount;
+                src.rawTextSnippet = (result.rawTextSnippet || '').slice(0, 12000);
+
+                if (result.success) {
+                  src.status = 'completed';
+                  src.failureReason = undefined;
+                  src.errorMessage = undefined;
+                  completedHere++;
+                } else {
+                  src.status = 'failed';
+                  src.failureReason = result.failureReason;
+                  src.errorMessage = result.errorMessage;
+                  failedHere++;
+                }
+                db.saveSource(src);
+                job.lastHeartbeatAt = new Date().toISOString();
+              })
+            : Promise.resolve(),
+          deterministicToolRouter.enrichResearchContext({
+            workspaceId: resolvedWsId,
+            researchJobId: job.id,
+            businessName: job.businessName,
+            objective: job.campaignObjective,
+            description: job.businessDescription,
+            urls: existingFreeUrls,
+          }),
+        ]);
 
         const allSourcesAfter = db.listSources(job.id);
         const totalOk = allSourcesAfter.filter((s) => s.status === 'completed').length;
         const totalFailed = allSourcesAfter.filter((s) => s.status === 'failed').length;
 
-        if (totalOk === 0) {
-          const failureList = allSourcesAfter.map((s) => `${s.url}: ${s.failureReason || s.errorMessage}`).join('; ');
-          throw new Error(`Zero sources reachable. Reasons: ${failureList}`);
+        // Deterministic-first Free Provider Enrichment persistence (already executed concurrently above)
+        let deterministicEvidenceCount = 0;
+        try {
+          if (enrichSettled.status !== 'fulfilled') {
+            throw enrichSettled.reason;
+          }
+          const enrichment = enrichSettled.value;
+
+          if (enrichment.unavailableGaps.length > 0) {
+            for (const gap of enrichment.unavailableGaps) {
+              db.saveKnowledgeGap(gap);
+            }
+          }
+
+          if (enrichment.observations.length > 0) {
+            const byProvider = new Map<string, typeof enrichment.observations>();
+            for (const obs of enrichment.observations) {
+              const arr = byProvider.get(obs.providerId) || [];
+              arr.push(obs);
+              byProvider.set(obs.providerId, arr);
+            }
+
+            const existingEvIds = new Set(db.listEvidence(job.id).map((e) => e.id));
+            for (const [providerId, obsList] of byProvider.entries()) {
+              const primaryObs = obsList[0];
+              const providerSourceId = `src_free_${job.id}_${providerId}`;
+              const provSource: ResearchSource = {
+                id: providerSourceId,
+                jobId: job.id,
+                workspaceId: resolvedWsId,
+                url: primaryObs.sourceUrl,
+                title: `${providerId} Verified Free Feed`,
+                isCompetitor: false,
+                status: 'completed',
+                httpStatus: 200,
+                retrievedAt: new Date().toISOString(),
+                wordCount: obsList.reduce((acc, o) => acc + o.claim.split(/\s+/).length, 0),
+                rawTextSnippet: obsList.map((o) => `${o.claim} (${o.attribution})`).join('\n').slice(0, 6000),
+              };
+              db.saveSource(provSource);
+
+              for (const obs of obsList) {
+                if (existingEvIds.has(obs.evidenceId)) continue;
+                existingEvIds.add(obs.evidenceId);
+                const ev = mapObservationToEvidence(obs, job.id, providerSourceId);
+                db.saveEvidence(ev);
+                deterministicEvidenceCount++;
+              }
+            }
+          }
+        } catch (enrichErr: any) {
+          logger.warn(`Deterministic free provider enrichment warning for job ${job.id}:`, enrichErr?.message || enrichErr);
         }
 
-        stage.completedItems = totalOk;
-        stage.totalItems = allSourcesAfter.length;
+        const finalSourcesList = db.listSources(job.id);
+        const totalOkAfterEnrich = finalSourcesList.filter((s) => s.status === 'completed').length;
+        const userTargetedUrls = allSourcesAfter.filter((s) => !s.id.startsWith('src_free_'));
+        if (userTargetedUrls.length > 0 && totalOk === 0) {
+          const failureList = userTargetedUrls.map((s) => `${s.url}: ${s.failureReason || s.errorMessage}`).join('; ');
+          if (deterministicEvidenceCount === 0) {
+            throw new Error(`Zero sources reachable. Reasons: ${failureList}`);
+          }
+          db.saveKnowledgeGap({
+            id: `gap_urls_${Date.now()}`,
+            workspaceId: resolvedWsId,
+            relatedEntityId: job.id,
+            relatedEntityLabel: job.businessName,
+            topic: 'COMPETITOR_URLS_UNREACHABLE',
+            gapDescription: `All target competitor URLs failed retrieval (${failureList}). Remaining insights come strictly from sovereign/public feeds.`,
+            severity: 'HIGH',
+            epistemicImpact: 'Direct vendor pricing/feature pages were not observed; do not infer vendor claims without live source capture.',
+            recommendedVerificationQuery: 'Upload competitor pricing PDF/CSV or supply accessible public URLs.',
+            status: 'OPEN',
+            detectedAt: new Date().toISOString(),
+          });
+        }
+
+        stage.completedItems = totalOkAfterEnrich;
+        stage.totalItems = finalSourcesList.length;
         stage.status = totalFailed > 0 ? 'partial' : 'completed';
-        stage.outputSummary = `Source collection: ${totalOk}/${allSourcesAfter.length} sources retrieved${totalFailed > 0 ? ` (${totalFailed} unreachable)` : ''}.`;
-        job.sourcesCount = allSourcesAfter.length;
+        stage.outputSummary = `Source collection: ${totalOkAfterEnrich}/${finalSourcesList.length} sources retrieved (+${deterministicEvidenceCount} deterministic free-provider claims at $0)${totalFailed > 0 ? ` (${totalFailed} web URLs unreachable)` : ''}.`;
+        job.sourcesCount = finalSourcesList.length;
+        job.evidenceCount = db.listEvidence(job.id).length;
         job.currentStepMessage = stage.outputSummary;
         break;
       }
@@ -816,7 +924,7 @@ export const researchService = {
 
         const existingEvidence = db.listEvidence(job.id);
         const sourcesAlreadyExtracted = new Set(existingEvidence.map((e) => e.sourceId));
-        const toExtract = fetchedSources.filter((s) => !sourcesAlreadyExtracted.has(s.id));
+        const toExtract = fetchedSources.filter((s) => !sourcesAlreadyExtracted.has(s.id) && !s.id.endsWith('_fred_api'));
 
         let extractedCount = existingEvidence.length;
         let processedSources = fetchedSources.length - toExtract.length;
@@ -901,9 +1009,10 @@ export const researchService = {
           logger.warn('EIE evaluation warning:', err?.message || err);
         }
 
+        const verifiedCount = allEvidence.filter((e) => e.isVerified).length;
         stage.completedItems = allEvidence.length;
         stage.totalItems = allEvidence.length;
-        stage.outputSummary = `Verification: ${allEvidence.length}/${allEvidence.length} claims verified; ${conflicts.length} conflict(s) detected.`;
+        stage.outputSummary = `Verification: ${verifiedCount}/${allEvidence.length} sovereign/confirmed claims (${allEvidence.length} source-linked total); ${conflicts.length} conflict(s) detected.`;
         job.currentStepMessage = stage.outputSummary;
         break;
       }
@@ -925,6 +1034,7 @@ export const researchService = {
 
       case 'GENERATING_INTELLIGENCE': {
         const allEvidence = db.listEvidence(job.id);
+        const aiEvidence = filterAiPermittedEvidence(allEvidence);
         const matches = decisionLearningService.retrieveRelevantOutcomes(
           resolvedWsId,
           `${job.businessName} ${job.campaignObjective} ${job.targetAudience}`,
@@ -938,7 +1048,7 @@ export const researchService = {
           businessDescription: job.businessDescription,
           campaignObjective: job.campaignObjective,
           targetAudience: job.targetAudience,
-          evidenceList: allEvidence,
+          evidenceList: aiEvidence,
           institutionalLearnings,
           workspaceId: resolvedWsId,
         });
@@ -963,6 +1073,7 @@ export const researchService = {
 
       case 'GENERATING_CAMPAIGNS': {
         const allEvidence = db.listEvidence(job.id);
+        const aiEvidence = filterAiPermittedEvidence(allEvidence);
         const intelReport = db.getIntelligenceByJobId(job.id);
         if (!intelReport) {
           throw new Error('Cannot generate campaign brief without completed IntelligenceReport.');
@@ -975,14 +1086,14 @@ export const researchService = {
           targetAudience: job.targetAudience,
           funnelStage: 'CONSIDERATION',
           intelligence: intelReport,
-          evidenceList: allEvidence,
+          evidenceList: aiEvidence,
           workspaceId: resolvedWsId,
         });
 
         const channelDrafts = await aiService.generateChannelDrafts({
           businessName: job.businessName,
           campaignBrief: briefResult,
-          evidenceList: allEvidence,
+          evidenceList: aiEvidence,
           workspaceId: resolvedWsId,
         });
 
@@ -990,7 +1101,7 @@ export const researchService = {
           businessName: job.businessName,
           campaignBrief: briefResult,
           channelDrafts,
-          evidenceList: allEvidence,
+          evidenceList: aiEvidence,
           workspaceId: resolvedWsId,
         });
 
@@ -1203,6 +1314,7 @@ export const researchService = {
   async generateAndPersistTasksForJob(job: ResearchJob, workspaceId: string, customNotes?: string): Promise<ExecutionTask[]> {
     const resolvedWsId = job.workspaceId || workspaceId;
     const allEvidence = db.listEvidence(job.id);
+    const aiEvidence = filterAiPermittedEvidence(allEvidence);
     const intel = db.getIntelligenceByJobId(job.id);
     const conflicts = db.listConflicts(job.id);
     const brief = db.getCampaignBriefByJobId(job.id);
@@ -1215,7 +1327,7 @@ export const researchService = {
       businessDescription: job.businessDescription,
       campaignObjective: job.campaignObjective,
       targetAudience: job.targetAudience,
-      evidenceList: allEvidence,
+      evidenceList: aiEvidence,
       findings: intel?.findings || [],
       opportunities: intel?.marketOpportunities || [],
       conflicts: conflicts.map((c) => ({ description: c.description, severity: c.severity })),
@@ -1476,7 +1588,17 @@ export const researchService = {
     const brief = db.getCampaignBriefByJobId(jobId);
     if (!brief || brief.workspaceId !== workspaceId) throw new Error('Brief not found');
 
-    const updated = { ...brief, ...updates };
+    const safeUpdates: Partial<CampaignBrief> = {};
+    if (typeof updates.primaryMessage === 'string') safeUpdates.primaryMessage = updates.primaryMessage;
+    if (typeof updates.executiveSummary === 'string') safeUpdates.executiveSummary = updates.executiveSummary;
+    if (typeof updates.targetAudience === 'string') safeUpdates.targetAudience = updates.targetAudience;
+    if (typeof updates.positioning === 'string') safeUpdates.positioning = updates.positioning;
+    if (Array.isArray(updates.supportingMessages)) safeUpdates.supportingMessages = updates.supportingMessages;
+    if (Array.isArray(updates.proofPoints)) safeUpdates.proofPoints = updates.proofPoints;
+    if (typeof updates.callToAction === 'string') safeUpdates.callToAction = updates.callToAction;
+    if (updates.status !== undefined) safeUpdates.status = updates.status;
+
+    const updated = { ...brief, ...safeUpdates };
     db.saveCampaignBrief(updated);
 
     db.recordAudit({
@@ -1549,9 +1671,9 @@ export const researchService = {
   ): Promise<ResearchJob> {
     const budgetMs = opts.budgetMs ?? SERVERLESS_STEP_BUDGET_MS;
     const batchStart = Date.now();
-    let job = (await db.ensureResearchJobLoaded(jobId, workspaceId)) || (await db.ensureResearchJobLoaded(jobId));
-    if (!job) throw new Error(`Research job ${jobId} not found in workspace.`);
-    const resolvedWsId = job.workspaceId || workspaceId || 'ws_demo_sandbox';
+    let job = await db.ensureResearchJobLoaded(jobId, workspaceId);
+    if (!job || job.workspaceId !== workspaceId) throw new Error(`Research job ${jobId} not found in workspace.`);
+    const resolvedWsId = job.workspaceId;
     this.ensureStagesInitialized(job);
 
     if (opts.initialReset && TERMINAL_JOB_STATUSES.includes(job.status)) {

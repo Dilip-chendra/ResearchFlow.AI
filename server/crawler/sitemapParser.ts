@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger';
-import { validateSafeUrl } from './ssrfGuard';
+import { validateSafeUrl, safeFetchWithRedirectGuard } from './ssrfGuard';
 
 export interface SitemapEntry {
   url: string;
@@ -81,13 +81,15 @@ export async function inspectRobotsTxt(baseUrlStr: string): Promise<RobotsCheckR
     const robotsUrl = `${base.protocol}//${base.host}/robots.txt`;
 
     const validation = await validateSafeUrl(robotsUrl);
-    if (!validation.isValid) return result;
+    if (!validation.isValid) {
+      return { isAllowed: false, sitemapUrls: [] };
+    }
 
-    const res = await fetch(robotsUrl, {
+    const res = await safeFetchWithRedirectGuard(validation.sanitizedUrl || robotsUrl, {
       headers: {
         'User-Agent': 'ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-bot)',
       },
-      signal: AbortSignal.timeout(6000),
+      timeoutMs: 6000,
     });
 
     if (!res.ok) return result;
@@ -148,24 +150,25 @@ export async function discoverSitemapUrls(baseUrlStr: string, customSitemaps?: s
       const validation = await validateSafeUrl(sitemapUrl);
       if (!validation.isValid) continue;
 
-      const res = await fetch(sitemapUrl, {
+      const res = await safeFetchWithRedirectGuard(validation.sanitizedUrl || sitemapUrl, {
         headers: {
           'User-Agent': 'ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-bot)',
           Accept: 'application/xml,text/xml,*/*',
         },
-        signal: AbortSignal.timeout(8000),
+        timeoutMs: 8000,
       });
 
       if (!res.ok) continue;
 
       const xml = await res.text();
 
-      // Check if it's a sitemap index containing child sitemaps
+      // Check if it's a sitemap index containing child sitemaps (globally bounded to prevent expansion storms)
       const sitemapIndexMatches = Array.from(xml.matchAll(/<sitemap>[\s\S]*?<loc>([^<]+)<\/loc>[\s\S]*?<\/sitemap>/gi));
       if (sitemapIndexMatches.length > 0) {
         for (const match of sitemapIndexMatches.slice(0, 5)) {
+          if (visitedSitemaps.size + candidateSitemaps.length >= 15) break;
           const childSitemap = match[1].trim();
-          if (childSitemap.startsWith('http') && !visitedSitemaps.has(childSitemap)) {
+          if (childSitemap.startsWith('http') && !visitedSitemaps.has(childSitemap) && !candidateSitemaps.includes(childSitemap)) {
             candidateSitemaps.push(childSitemap);
           }
         }

@@ -21,6 +21,12 @@ import { openRouterCatalog } from './openrouter/catalog';
 import { injectionDefense } from './security/injectionDefense';
 import { db } from '../db/store';
 import { logger } from '../utils/logger';
+import {
+  isZeroPaidPolicyEnforced,
+  isPaidLlmFallbackAllowed,
+  isGeminiManagedFreeTierConfirmed,
+  evaluateExecutionPolicy,
+} from '../policy/zeroPaidPolicy';
 
 export class AIOrchestrator {
   private routingMode: AIRoutingMode = 'FREE_ONLY';
@@ -223,8 +229,12 @@ export class AIOrchestrator {
 
       const isDlNewModel = dlNewProvider.isRegisteredModel(modelId);
       const isBansosModel = !isDlNewModel && bansosProvider.isRegisteredModel(modelId);
-      const isGeminiModel = !isDlNewModel && !isBansosModel && (modelId.startsWith('gemini') || modelId.includes('gemini-'));
+      // Vendor-prefixed OpenRouter slugs like `google/gemini-2.0-flash-exp:free` must NEVER route to paid Gemini SDK
+      const isGeminiModel = !isDlNewModel && !isBansosModel && !modelId.includes('/') && modelId.startsWith('gemini');
       const isOpenRouterModel = !isDlNewModel && !isBansosModel && !isGeminiModel && modelId !== 'heuristic';
+      const zeroPaidActive = isZeroPaidPolicyEnforced();
+      const paidGeminiPermitted =
+        !zeroPaidActive || isGeminiManagedFreeTierConfirmed() || (!zeroPaidActive && isPaidLlmFallbackAllowed() && Boolean(options.allowPaidInference));
 
       try {
         let res: AIProviderResponse<T>;
@@ -268,7 +278,7 @@ export class AIOrchestrator {
             allowPaidInference: options.allowPaidInference,
             timeoutMs: boundedAttemptTimeout,
           });
-        } else if (isGeminiModel && geminiProvider.isConfigured()) {
+        } else if (isGeminiModel && geminiProvider.isConfigured() && paidGeminiPermitted) {
           res = await geminiProvider.generateStructured<T>(modelId, {
             taskType: options.taskType,
             prompt: budgeted.finalUserPrompt,
@@ -415,18 +425,35 @@ export class AIOrchestrator {
   }
 
   private buildCandidateChain(options: AIOrchestrationOptions): string[] {
+    const wsId = options.workspaceId || 'ws_default_prod';
+    const zeroPaid = isZeroPaidPolicyEnforced();
+    const allowPaid = !zeroPaid && isPaidLlmFallbackAllowed() && Boolean(options.allowPaidInference);
+    const hasGemini =
+      geminiProvider.isConfigured() && (!zeroPaid || isGeminiManagedFreeTierConfirmed() || allowPaid);
+
     if (options.customFallbackModels && options.customFallbackModels.length > 0) {
-      return options.customFallbackModels;
+      return options.customFallbackModels.filter((m) => {
+        if (!m || m === 'heuristic') return m === 'heuristic';
+        const isDirectGemini = !m.includes('/') && m.startsWith('gemini');
+        if (isDirectGemini) return hasGemini && this.isGeminiAvailable(m);
+        if (dlNewProvider.isRegisteredModel(m) || bansosProvider.isRegisteredModel(m)) return true;
+        if (zeroPaid) {
+          const prof = freeModelRegistry.getModel(m);
+          return prof ? prof.free : m.endsWith(':free') || m === 'openrouter/free';
+        }
+        return true;
+      });
     }
 
-    const wsId = options.workspaceId || 'ws_default_prod';
     const chain: string[] = [];
     const hasDlNew = dlNewProvider.isConfigured(wsId);
     const hasBansos = bansosProvider.isConfigured(wsId) && bansosProvider.getConfig(wsId).enabled;
-    const hasGemini = geminiProvider.isConfigured();
     const hasOpenRouter = openRouterProvider.isConfigured(wsId);
-    const activeGemini = ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-flash-latest']
-      .filter(m => this.isGeminiAvailable(m));
+    const activeGemini = hasGemini
+      ? ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-flash-latest'].filter((m) =>
+          this.isGeminiAvailable(m)
+        )
+      : [];
     const dlNewModels = hasDlNew
       ? dlNewProvider.getCandidateChainForTask(wsId, options.taskType, options.preferredModel)
       : [];
@@ -442,7 +469,7 @@ export class AIOrchestrator {
       requiresTools: options.requiresTools || options.taskType === 'TOOL_ORCHESTRATION',
       requiresStructuredOutput: options.requiresStructuredOutput,
       minContextWindow: options.minContextWindow,
-      allowPaidInference: Boolean(options.allowPaidInference && globalControl.allowPaidInference),
+      allowPaidInference: Boolean(allowPaid && globalControl.allowPaidInference),
     };
 
     const openRouterModels = hasOpenRouter
@@ -514,8 +541,12 @@ export class AIOrchestrator {
       }
     } else if (this.routingMode === 'FREE_ONLY') {
       // Three-tier free orchestration: keep chain compact (top 3 healthy OpenRouter -> dl.new/bansos -> healthy Gemini fast)
-      if (openRouterModels.length > 0) {
-        chain.push(...openRouterModels.slice(0, 3));
+      if (hasOpenRouter) {
+        if (openRouterModels.length > 0) {
+          chain.push(...openRouterModels.slice(0, 3));
+        } else {
+          chain.push('openrouter/free');
+        }
       }
       if (hasGemini && activeGemini.length > 0) {
         chain.push(...activeGemini.slice(0, 2));
@@ -527,17 +558,25 @@ export class AIOrchestrator {
         chain.push(...bansosModels.slice(0, 2));
       }
     } else {
-      if (options.preferredModel) chain.push(options.preferredModel);
+      if (options.preferredModel) {
+        if (!zeroPaid || freeModelRegistry.getModel(options.preferredModel)?.free || dlNewProvider.isRegisteredModel(options.preferredModel)) {
+          chain.push(options.preferredModel);
+        } else {
+          evaluateExecutionPolicy({
+            providerId: options.preferredModel,
+            classification: 'PAID',
+            workspaceId: wsId,
+          });
+        }
+      }
       if (openRouterModels.length > 0) chain.push(...openRouterModels.slice(0, 4));
       if (dlNewModels.length > 0) chain.push(...dlNewModels.slice(0, 2));
       if (bansosModels.length > 0) chain.push(...bansosModels.slice(0, 3));
       if (hasGemini && activeGemini.length > 0) chain.push(...activeGemini.slice(0, 2));
     }
 
-    if (chain.length === 0) {
-      chain.push('openrouter/free', 'gemini-3-flash-preview');
-    }
-
+    // Never silently inject paid Gemini fallback when no verified free AI model is available;
+    // leaving chain empty triggers the deterministic heuristic fallback safely at $0 cost.
     return Array.from(new Set(chain));
   }
 

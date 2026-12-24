@@ -254,7 +254,7 @@ export class ModelRouter {
         const profile = freeModelRegistry.getModel(deciderModel);
         if (profile && (profile.enabled === false || profile.health === 'QUARANTINED')) continue;
 
-        const decRes = await openRouterProvider.evaluateDecision(deciderModel, params.stateText, questions, {
+        const decRes = await aiGateway.executeDecision(deciderModel, params.stateText, questions, {
           workspaceId: wsId,
           userId: params.userId,
         });
@@ -279,19 +279,20 @@ export class ModelRouter {
 Definitions: ${JSON.stringify(params.choices)}
 Text: """${params.stateText.slice(0, 2500)}"""
 Return JSON only: {"choice":"<key>","confidence":0.85}`;
-        const chatRes = await openRouterProvider.generateStructured<{ choice: T; confidence?: number }>(chatModel, {
+        const gwRes = await aiGateway.execute<{ choice: T; confidence?: number }>({
           taskType: 'FAST_CLASSIFICATION',
           prompt,
+          preferredModel: chatModel,
+          customFallbackModels: [chatModel],
           workspaceId: wsId,
           userId: params.userId,
-          timeoutMs: 12000,
         });
-        if (chatRes.success && chatRes.structuredData?.choice && chatRes.structuredData.choice in params.choices) {
+        if (gwRes.success && gwRes.data?.choice && gwRes.data.choice in params.choices) {
           return {
-            choice: chatRes.structuredData.choice,
-            probabilities: { [chatRes.structuredData.choice]: chatRes.structuredData.confidence || 0.8 },
-            confidence: Number(chatRes.structuredData.confidence || 0.8),
-            modelUsed: chatModel,
+            choice: gwRes.data.choice,
+            probabilities: { [gwRes.data.choice]: gwRes.data.confidence || 0.8 },
+            confidence: Number(gwRes.data.confidence || 0.8),
+            modelUsed: gwRes.usedModel || chatModel,
             endpointUsed: 'CHAT',
             latencyMs: Date.now() - startTime,
           };
@@ -351,44 +352,29 @@ Return JSON only: {"choice":"<key>","confidence":0.85}`;
     });
 
     for (const modelId of route.candidateChain) {
-      const res = await openRouterProvider.generateText(modelId, {
+      const gwRes = await aiGateway.execute<any>({
         taskType: 'TOOL_ORCHESTRATION',
         prompt: params.prompt,
         tools: params.tools,
         toolChoice: params.toolChoice,
         requiresTools: true,
+        preferredModel: modelId,
+        customFallbackModels: [modelId],
         workspaceId: wsId,
         userId: params.userId,
-        timeoutMs: 18000,
       });
 
-      if (!res.success) continue;
-
-      const msg = res.rawResponse?.choices?.[0]?.message;
-      const toolCall = Array.isArray(msg?.tool_calls) ? msg.tool_calls[0] : undefined;
-      if (toolCall?.function?.name) {
-        let parsedArgs: any = toolCall.function.arguments;
-        try {
-          parsedArgs = typeof parsedArgs === 'string' ? JSON.parse(parsedArgs) : parsedArgs;
-        } catch {
-          // Leave raw string if JSON malformed
+      if (gwRes.success && gwRes.data && typeof gwRes.data === 'object') {
+        const payload = gwRes.data;
+        if (payload.toolName || payload.name || Object.keys(payload).length > 0) {
+          return {
+            success: true,
+            modelUsed: gwRes.usedModel || modelId,
+            toolName: String(payload.toolName || payload.name || 'submit_structured_output'),
+            argumentsJson: payload.arguments || payload,
+            latencyMs: Date.now() - startTime,
+          };
         }
-        return {
-          success: true,
-          modelUsed: modelId,
-          toolName: toolCall.function.name,
-          argumentsJson: parsedArgs,
-          latencyMs: Date.now() - startTime,
-        };
-      }
-
-      if (res.content) {
-        return {
-          success: true,
-          modelUsed: modelId,
-          rawText: res.content,
-          latencyMs: Date.now() - startTime,
-        };
       }
     }
 

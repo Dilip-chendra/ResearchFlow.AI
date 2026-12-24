@@ -3,7 +3,7 @@ import { aiOrchestrator } from './orchestrator';
 import { openaiProvider } from './providers/openaiProvider';
 import { anthropicProvider } from './providers/anthropicProvider';
 import { geminiProvider } from './providers/geminiProvider';
-import { openRouterProvider } from './providers/openrouterProvider';
+import { openRouterProvider, OpenRouterDecisionQuestion, OpenRouterDecisionResponse, OpenRouterEmbeddingResponse, OpenRouterRerankResponse } from './providers/openrouterProvider';
 import { bansosProvider } from './providers/bansosProvider';
 import { dlNewProvider, DL_NEW_DEFAULT_MODEL } from './providers/dlNewProvider';
 import { encryptSecret, decryptSecret, maskApiKey } from './security/cryptoVault';
@@ -18,6 +18,12 @@ import {
 } from '../types';
 import { AIOrchestrationOptions, OrchestrationResult, AIProviderRequestOptions } from './types';
 import { logger } from '../utils/logger';
+import {
+  evaluateExecutionPolicy,
+  isZeroPaidPolicyEnforced,
+  isPaidLlmFallbackAllowed,
+  isGeminiManagedFreeTierConfirmed,
+} from '../policy/zeroPaidPolicy';
 
 export class AIGateway {
   /**
@@ -148,33 +154,107 @@ export class AIGateway {
 
   /**
    * Central unified AI execution entrypoint.
-   * Resolves Managed vs BYOK mode and executes safely without cross-contamination.
+   * Resolves Managed vs BYOK mode, enforces Zero-Paid policy & entitlements,
+   * and returns deterministic fallback cleanly when no approved free model can execute.
    */
-  public async execute<T = any>(options: AIOrchestrationOptions): Promise<OrchestrationResult<T>> {
-    const workspaceId = options.workspaceId || 'ws_default_prod';
-    const effectiveMode = this.getEffectiveMode(workspaceId);
+  public async execute<T = any>(
+    options: AIOrchestrationOptions,
+    heuristicFallback?: (prompt: string) => T
+  ): Promise<OrchestrationResult<T>> {
+    const resolvedWsId = options.workspaceId || 'ws_default_prod';
+    const effectiveMode = this.getEffectiveMode(resolvedWsId);
 
     if (effectiveMode === 'BYOK') {
-      return this.executeBYOK<T>(workspaceId, options);
+      return this.executeBYOK<T>(resolvedWsId, options, heuristicFallback);
     } else {
-      return this.executeManaged<T>(workspaceId, options);
+      return this.executeManaged<T>(resolvedWsId, options, heuristicFallback);
     }
   }
 
   /**
-   * Executes AI generation using Platform Managed AI keys with quota metering.
+   * Executes AI generation using Platform Managed AI keys with strict Zero-Paid Policy & quota metering.
    */
-  private async executeManaged<T>(workspaceId: string, options: AIOrchestrationOptions): Promise<OrchestrationResult<T>> {
-    // Check token quota
+  private async executeManaged<T>(
+    workspaceId: string,
+    options: AIOrchestrationOptions,
+    heuristicFallback?: (prompt: string) => T
+  ): Promise<OrchestrationResult<T>> {
+    const fallbackFn = heuristicFallback || (() => ({} as T));
+    const safeOptions: AIOrchestrationOptions = {
+      ...options,
+      workspaceId,
+      // Strict $0 policy: managed calls may never use paid inference unless explicitly disabled & authorized
+      allowPaidInference: isPaidLlmFallbackAllowed() ? Boolean(options.allowPaidInference) : false,
+    };
+
+    if (isZeroPaidPolicyEnforced() && safeOptions.preferredModel) {
+      const lowerPref = safeOptions.preferredModel.toLowerCase();
+      if (lowerPref.startsWith('gpt-') || (lowerPref.startsWith('claude-') && !lowerPref.includes('fable'))) {
+        evaluateExecutionPolicy({
+          providerId: safeOptions.preferredModel,
+          classification: 'PAID',
+          workspaceId,
+          commercialUseApproved: true,
+        });
+        safeOptions.preferredModel = undefined;
+      } else if (!lowerPref.includes('/') && lowerPref.startsWith('gemini') && !isGeminiManagedFreeTierConfirmed()) {
+        evaluateExecutionPolicy({
+          providerId: safeOptions.preferredModel,
+          classification: 'UNVERIFIED',
+          workspaceId,
+          commercialUseApproved: true,
+        });
+        safeOptions.preferredModel = undefined;
+      }
+    }
+
+    // Check token quota; degrade gracefully to deterministic fallback if deterministic callback provided
     const tokenCheck = entitlementEngine.check(workspaceId, 'AI_TOKENS', 1500);
     if (!tokenCheck.allowed) {
+      if (heuristicFallback) {
+        const startTime = Date.now();
+        const fallbackData = heuristicFallback(options.prompt);
+        const latencyMs = Date.now() - startTime;
+        const fallbackRunRecord: AIRun = {
+          id: `airun_det_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          workspaceId,
+          taskType: options.taskType,
+          provider: 'heuristic',
+          model: 'deterministic-quota-fallback',
+          attempt: 0,
+          status: 'REPAIRED',
+          latencyMs,
+          inputTokens: 0,
+          outputTokens: 0,
+          fallbackUsed: true,
+          fallbackChain: ['deterministic-quota-fallback'],
+          validationStatus: 'VALID',
+          aiMode: 'MANAGED',
+          requestedProvider: 'gateway',
+          promptSummary: options.prompt.slice(0, 120),
+          completedAt: new Date().toISOString(),
+          createdAt: new Date().toISOString(),
+        };
+        return {
+          success: true,
+          data: fallbackData,
+          usedModel: 'deterministic-quota-fallback',
+          usedProvider: 'heuristic',
+          fallbackChainUsed: ['deterministic-quota-fallback'],
+          fallbackUsed: true,
+          totalLatencyMs: latencyMs,
+          attemptsCount: 0,
+          runRecord: fallbackRunRecord,
+          error: `Managed AI quota reached (${tokenCheck.reason}); returned deterministic evidence output.`,
+        };
+      }
       throw new Error(`Managed AI quota exceeded: ${tokenCheck.reason}`);
     }
 
-    const result = await aiOrchestrator.orchestrateStructured<T>(options, () => ({} as T));
+    const result = await aiOrchestrator.orchestrateStructured<T>(safeOptions, fallbackFn);
 
-    // Record token usage if successful
-    if (result.success && result.runRecord) {
+    // Record token usage only when an actual AI provider executed (never debit heuristic fallback)
+    if (result.success && result.runRecord && result.usedProvider !== 'heuristic') {
       const tokensUsed = (result.runRecord.inputTokens || 0) + (result.runRecord.outputTokens || 0) || 1200;
       entitlementEngine.consume(workspaceId, 'AI_TOKENS', tokensUsed);
     }
@@ -186,7 +266,11 @@ export class AIGateway {
    * Executes AI generation using User's Bring Your Own Key.
    * STRICT GUARANTEE: Never falls back to platform-paid keys on failure.
    */
-  private async executeBYOK<T>(workspaceId: string, options: AIOrchestrationOptions): Promise<OrchestrationResult<T>> {
+  private async executeBYOK<T>(
+    workspaceId: string,
+    options: AIOrchestrationOptions,
+    heuristicFallback?: (prompt: string) => T
+  ): Promise<OrchestrationResult<T>> {
     const config = db.getWorkspaceAIConfig(workspaceId);
     const provider = config.activeProvider || 'OPENROUTER';
 
@@ -315,6 +399,176 @@ export class AIGateway {
       attemptsCount: 1,
       runRecord,
     };
+  }
+
+  /**
+   * Gateway-authorized OpenRouter/dl.new SSE streaming helper: enforces BYOK/Managed policy + entitlement quota + usage debit.
+   */
+  public authorizeStream(
+    provider: 'OPENROUTER' | 'DL_NEW',
+    workspaceId: string,
+    modelId: string,
+    options: AIProviderRequestOptions
+  ): {
+    allowed: boolean;
+    error?: string;
+    statusCode?: number;
+    iterator?: AsyncGenerator<any>;
+  } {
+    const mode = this.getEffectiveMode(workspaceId);
+    const tokenCheck = entitlementEngine.check(workspaceId, 'AI_TOKENS', 1200);
+    if (mode === 'MANAGED' && !tokenCheck.allowed) {
+      return { allowed: false, statusCode: 402, error: `Managed AI quota exceeded: ${tokenCheck.reason}` };
+    }
+
+    let customApiKey: string | undefined;
+    if (mode === 'BYOK') {
+      const keyRec = db.getBYOKKey(workspaceId, provider);
+      if (!keyRec || !keyRec.isActive) {
+        return {
+          allowed: false,
+          statusCode: 403,
+          error: `BYOK mode is active, but no verified API key is configured for ${provider}.`,
+        };
+      }
+      customApiKey = decryptSecret(keyRec.encryptedKey);
+      if (!customApiKey || !customApiKey.trim()) {
+        return { allowed: false, statusCode: 403, error: `Stored BYOK key for ${provider} is empty or unreadable.` };
+      }
+    }
+
+    const baseIter =
+      provider === 'DL_NEW'
+        ? dlNewProvider.streamChatCompletion(modelId, options, customApiKey)
+        : openRouterProvider.streamChatCompletion(modelId, options, customApiKey);
+
+    async function* meteredStream() {
+      let emittedChars = 0;
+      for await (const evt of baseIter) {
+        if (evt?.content && typeof evt.content === 'string') {
+          emittedChars += evt.content.length;
+        }
+        yield evt;
+      }
+      if (mode === 'MANAGED' && emittedChars > 0) {
+        const estTokens = Math.max(250, Math.ceil(emittedChars / 4) + Math.ceil((options.prompt?.length || 0) / 4));
+        entitlementEngine.consume(workspaceId, 'AI_TOKENS', estTokens);
+      }
+    }
+
+    return { allowed: true, iterator: meteredStream() };
+  }
+
+  private resolveGatewayProviderKey(
+    workspaceId: string,
+    provider: AIProviderType = 'OPENROUTER'
+  ): { customApiKey?: string; mode: AIMode } {
+    const mode = this.getEffectiveMode(workspaceId);
+    if (mode === 'BYOK') {
+      const byok = db.getBYOKKey(workspaceId, provider);
+      if (!byok || !byok.isActive) {
+        throw new Error(`BYOK mode is active, but no verified ${provider} API key is configured.`);
+      }
+      const plain = decryptSecret(byok.encryptedKey);
+      if (!plain || !plain.trim()) {
+        throw new Error(`Stored ${provider} BYOK key is empty.`);
+      }
+      return { customApiKey: plain.trim(), mode };
+    }
+    return { mode };
+  }
+
+  public async executeEmbeddings(
+    modelId: string,
+    inputs: string[],
+    options: { workspaceId?: string; userId?: string; timeoutMs?: number } = {}
+  ): Promise<OpenRouterEmbeddingResponse> {
+    const wsId = options.workspaceId || 'ws_default_prod';
+    const { customApiKey, mode } = this.resolveGatewayProviderKey(wsId, 'OPENROUTER');
+    if (mode === 'MANAGED') {
+      const chk = entitlementEngine.check(wsId, 'AI_TOKENS', 500);
+      if (!chk.allowed) {
+        return {
+          success: false,
+          model: modelId,
+          dimension: 0,
+          embeddings: [],
+          latencyMs: 0,
+          failureCategory: 'RATE_LIMIT',
+          errorMessage: chk.reason || 'Managed AI token quota exceeded.',
+        };
+      }
+    }
+    const res = await openRouterProvider.generateEmbeddings(modelId, inputs, {
+      ...options,
+      customApiKey,
+    });
+    if (mode === 'MANAGED' && res.success) {
+      entitlementEngine.consume(wsId, 'AI_TOKENS', res.totalTokens || 400);
+    }
+    return res;
+  }
+
+  public async executeRerank(
+    modelId: string,
+    query: string,
+    documents: string[],
+    topN = 10,
+    options: { workspaceId?: string; userId?: string; timeoutMs?: number } = {}
+  ): Promise<OpenRouterRerankResponse> {
+    const wsId = options.workspaceId || 'ws_default_prod';
+    const { customApiKey, mode } = this.resolveGatewayProviderKey(wsId, 'OPENROUTER');
+    if (mode === 'MANAGED') {
+      const chk = entitlementEngine.check(wsId, 'AI_TOKENS', 400);
+      if (!chk.allowed) {
+        return {
+          success: false,
+          model: modelId,
+          latencyMs: 0,
+          results: [],
+          failureCategory: 'RATE_LIMIT',
+          errorMessage: chk.reason || 'Managed AI token quota exceeded.',
+        };
+      }
+    }
+    const res = await openRouterProvider.rerankDocuments(modelId, query, documents, topN, {
+      ...options,
+      customApiKey,
+    });
+    if (mode === 'MANAGED' && res.success) {
+      entitlementEngine.consume(wsId, 'AI_TOKENS', res.totalTokens || 300);
+    }
+    return res;
+  }
+
+  public async executeDecision(
+    modelId: string,
+    state: string,
+    questions: Record<string, OpenRouterDecisionQuestion>,
+    options: { workspaceId?: string; userId?: string; timeoutMs?: number } = {}
+  ): Promise<OpenRouterDecisionResponse> {
+    const wsId = options.workspaceId || 'ws_default_prod';
+    const { customApiKey, mode } = this.resolveGatewayProviderKey(wsId, 'OPENROUTER');
+    if (mode === 'MANAGED') {
+      const chk = entitlementEngine.check(wsId, 'AI_TOKENS', 300);
+      if (!chk.allowed) {
+        return {
+          success: false,
+          model: modelId,
+          latencyMs: 0,
+          failureCategory: 'RATE_LIMIT',
+          errorMessage: chk.reason || 'Managed AI token quota exceeded.',
+        };
+      }
+    }
+    const res = await openRouterProvider.evaluateDecision(modelId, state, questions, {
+      ...options,
+      customApiKey,
+    });
+    if (mode === 'MANAGED' && res.success) {
+      entitlementEngine.consume(wsId, 'AI_TOKENS', 250);
+    }
+    return res;
   }
 
   private getDefaultModelForProvider(provider: AIProviderType): string {
