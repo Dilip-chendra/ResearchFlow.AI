@@ -46,7 +46,7 @@ const SOURCE_CONCURRENCY = 4;
 const EXTRACTION_CONCURRENCY = 3;
 const STALL_THRESHOLD_MS = Number(process.env.RF_STALL_THRESHOLD_MS || 90_000);
 const LOCK_TTL_MS = 45_000;
-const SERVERLESS_STEP_BUDGET_MS = Number(process.env.RF_SERVERLESS_BUDGET_MS || 36_000);
+const SERVERLESS_STEP_BUDGET_MS = Number(process.env.RF_SERVERLESS_BUDGET_MS || 16_000);
 const TERMINAL_JOB_STATUSES: JobStatus[] = [
   'awaiting_review',
   'approved',
@@ -786,6 +786,7 @@ export const researchService = {
         }
 
         const existingFreeUrls = sources.map((s) => s.url);
+        const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || 7500);
         const [, enrichSettled] = await Promise.allSettled([
           pendingSources.length > 0
             ? mapWithConcurrency(pendingSources, SOURCE_CONCURRENCY, async (src) => {
@@ -816,14 +817,19 @@ export const researchService = {
                 job.lastHeartbeatAt = new Date().toISOString();
               })
             : Promise.resolve(),
-          deterministicToolRouter.enrichResearchContext({
-            workspaceId: resolvedWsId,
-            researchJobId: job.id,
-            businessName: job.businessName,
-            objective: job.campaignObjective,
-            description: job.businessDescription,
-            urls: existingFreeUrls,
-          }),
+          Promise.race([
+            deterministicToolRouter.enrichResearchContext({
+              workspaceId: resolvedWsId,
+              researchJobId: job.id,
+              businessName: job.businessName,
+              objective: job.campaignObjective,
+              description: job.businessDescription,
+              urls: existingFreeUrls,
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`Deterministic provider enrichment exceeded ${enrichmentTimeoutMs}ms stage budget`)), enrichmentTimeoutMs)
+            ),
+          ]),
         ]);
 
         const allSourcesAfter = db.listSources(job.id);
@@ -1079,6 +1085,7 @@ export const researchService = {
           throw new Error('Cannot generate campaign brief without completed IntelligenceReport.');
         }
 
+        const campaignStageStart = Date.now();
         const briefResult = await aiService.generateCampaignStrategy({
           businessName: job.businessName,
           businessDescription: job.businessDescription,
@@ -1097,13 +1104,21 @@ export const researchService = {
           workspaceId: resolvedWsId,
         });
 
-        const qualityScorecard = await aiService.evaluateCampaignQuality({
-          businessName: job.businessName,
-          campaignBrief: briefResult,
-          channelDrafts,
-          evidenceList: aiEvidence,
-          workspaceId: resolvedWsId,
-        });
+        // Skip extra AI roundtrip if campaign generation already used > 18s so serverless budget stays well under 60s
+        const qualityScorecard =
+          Date.now() - campaignStageStart > 18_000
+            ? aiService.heuristicQualityReview({
+                businessName: job.businessName,
+                campaignBrief: briefResult,
+                channelDrafts,
+              })
+            : await aiService.evaluateCampaignQuality({
+                businessName: job.businessName,
+                campaignBrief: briefResult,
+                channelDrafts,
+                evidenceList: aiEvidence,
+                workspaceId: resolvedWsId,
+              });
 
         const campaignSafety = aiService.validateCampaignSafety({
           campaignBrief: briefResult,

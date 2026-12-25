@@ -23,7 +23,7 @@ import {
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
 export const AuditView: React.FC = () => {
-  const { addToast } = useWorkspace();
+  const { activeWorkspace, addToast } = useWorkspace();
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -43,7 +43,7 @@ export const AuditView: React.FC = () => {
 
   useEffect(() => {
     loadAudit();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const getActionIcon = (action?: string) => {
     const act = (action || '').toLowerCase();

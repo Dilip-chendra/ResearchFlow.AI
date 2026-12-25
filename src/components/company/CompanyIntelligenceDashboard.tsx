@@ -64,25 +64,16 @@ export const CompanyIntelligenceDashboard: React.FC = () => {
   const loadAllData = async () => {
     try {
       setIsLoading(true);
-      const [pRes, fRes, lRes, prRes, cRes, bRes, jRes, corrRes] = await Promise.all([
-        api.getCompanyProfile(),
-        api.getDigitalProperties(),
-        api.getLeadershipProfiles(),
-        api.getProductProfiles(),
-        api.getCustomerIntelligence(),
-        api.getBusinessIntelligence(),
-        api.getDeepCrawlJobs(),
-        api.getFactCorrections(),
-      ]);
+      const ov = await api.getCompanyOverview();
 
-      if (pRes?.profile) setProfile(pRes.profile);
-      if (fRes?.properties) setDigitalProps(fRes.properties);
-      if (lRes?.leadership) setLeaders(lRes.leadership);
-      if (prRes?.products) setProducts(prRes.products);
-      if (cRes?.customerIntelligence) setCustomerIntel(cRes.customerIntelligence);
-      if (bRes?.businessIntelligence) setBusinessIntel(bRes.businessIntelligence);
-      if (jRes?.jobs) setCrawlJobs(jRes.jobs);
-      if (corrRes?.corrections) setCorrections(corrRes.corrections);
+      if (ov?.profile) setProfile(ov.profile);
+      if (ov?.properties) setDigitalProps(ov.properties);
+      if (ov?.leadership) setLeaders(ov.leadership);
+      if (ov?.products) setProducts(ov.products);
+      if (ov?.customerIntelligence !== undefined) setCustomerIntel(ov.customerIntelligence);
+      if (ov?.businessIntelligence !== undefined) setBusinessIntel(ov.businessIntelligence);
+      if (ov?.jobs) setCrawlJobs(ov.jobs);
+      if (ov?.corrections) setCorrections(ov.corrections);
     } catch (err: any) {
       addToast(err.message || 'Failed to load company intelligence', 'error');
     } finally {

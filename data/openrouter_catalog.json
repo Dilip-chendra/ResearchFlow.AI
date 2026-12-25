@@ -1,5 +1,5 @@
 {
-  "lastFetchTime": 1797003561444,
+  "lastFetchTime": 1798185887378,
   "models": [
     {
       "id": "openrouter/free",
@@ -52,7 +52,7 @@
     },
     {
       "id": "meta/muse-ember-1.1:free",
-      "canonicalId": "meta/muse-ember-1.1-20261208",
+      "canonicalId": "meta/muse-ember-1.1:free",
       "name": "Meta Muse Ember 1.1",
       "provider": "openrouter",
       "category": "GENERAL_AGENT",
@@ -68,7 +68,7 @@
         "text"
       ],
       "contextWindow": 1048576,
-      "maxOutputTokens": 524288,
+      "maxOutputTokens": 32768,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
       "supportsToolCalling": true,
@@ -395,7 +395,7 @@
     },
     {
       "id": "particle-ai/particle-1:free",
-      "canonicalId": "particle-ai/particle-1:free",
+      "canonicalId": "particle-ai/particle-1-20261027",
       "name": "Particle-1",
       "provider": "openrouter",
       "category": "GENERAL_AGENT",
@@ -408,7 +408,7 @@
         "text"
       ],
       "contextWindow": 1048576,
-      "maxOutputTokens": 32768,
+      "maxOutputTokens": 943718,
       "supportsStructuredOutput": true,
       "supportsJsonSchema": true,
       "supportsToolCalling": true,
@@ -937,6 +937,168 @@
         "PRODUCT_GAP_ANALYSIS",
         "CAMPAIGN_STRATEGY"
       ]
+    },
+    {
+      "id": "prime-intellect/intellect-4:free",
+      "canonicalId": "prime-intellect/intellect-4-20261218",
+      "name": "Prime Intellect: INTELLECT-4 (free)",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 131072,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "free-tier"
+      ],
+      "lastHealthCheck": "2026-12-25T08:01:32.052Z"
+    },
+    {
+      "id": "google/lyria-4",
+      "canonicalId": "google/lyria-4-20261215",
+      "name": "Google: Lyria 4",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text",
+        "audio"
+      ],
+      "outputModalities": [
+        "text",
+        "audio"
+      ],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": false,
+      "supportsToolCalling": false,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "free-tier"
+      ],
+      "lastHealthCheck": "2026-12-25T08:01:32.052Z"
+    },
+    {
+      "id": "~z-ai/glm-latest:free",
+      "canonicalId": "~z-ai/glm-latest",
+      "name": "Z.ai: GLM Latest (free)",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 943718,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "free-tier"
+      ],
+      "lastHealthCheck": "2026-12-25T08:01:32.052Z"
+    },
+    {
+      "id": "z-ai/glm-5.3:free",
+      "canonicalId": "z-ai/glm-5.3-20260816",
+      "name": "Z.ai: GLM 5.3 (free)",
+      "provider": "openrouter",
+      "category": "GENERAL_AGENT",
+      "endpointType": "CHAT",
+      "inputModalities": [
+        "text"
+      ],
+      "outputModalities": [
+        "text"
+      ],
+      "contextWindow": 1048576,
+      "maxOutputTokens": 943718,
+      "supportsStructuredOutput": true,
+      "supportsJsonSchema": true,
+      "supportsToolCalling": true,
+      "supportsStreaming": true,
+      "reasoningLevel": "MEDIUM",
+      "free": true,
+      "health": "HEALTHY",
+      "availabilityStatus": "CATALOG_ONLY",
+      "productionEligible": true,
+      "enabled": true,
+      "consecutiveFailures": 0,
+      "totalRequests": 0,
+      "totalSuccesses": 0,
+      "totalFailures": 0,
+      "reliabilityScore": null,
+      "avgLatencyMs": 0,
+      "pricing": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "strengths": [
+        "free-tier"
+      ],
+      "lastHealthCheck": "2026-12-25T08:01:32.052Z"
     },
     {
       "id": "google/lyria-3-pro-preview",

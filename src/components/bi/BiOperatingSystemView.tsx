@@ -48,7 +48,7 @@ const REPORT_KINDS: Array<{ id: ExecutiveReportKind; label: string }> = [
 ];
 
 export const BiOperatingSystemView: React.FC = () => {
-  const { setActiveView, addToast } = useWorkspace();
+  const { activeWorkspace, setActiveView, addToast } = useWorkspace();
   const [tab, setTab] = useState<BiHubTab>('query');
 
   // 1. NL Query state
@@ -102,8 +102,13 @@ export const BiOperatingSystemView: React.FC = () => {
   };
 
   useEffect(() => {
+    setNlAnswer(null);
+    setReportDoc(null);
+  }, [activeWorkspace?.id]);
+
+  useEffect(() => {
     loadTabData(tab);
-  }, [tab, feedCategory, unreadOnly]);
+  }, [tab, feedCategory, unreadOnly, activeWorkspace?.id]);
 
   const handleAskQuestion = async (e?: React.FormEvent, preset?: string) => {
     if (e) e.preventDefault();

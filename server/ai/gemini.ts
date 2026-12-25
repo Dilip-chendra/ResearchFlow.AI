@@ -235,6 +235,7 @@ Return a valid JSON array of objects with the exact schema:
           systemInstruction: 'You are a precision market intelligence analyst. Extract factual data into JSON.',
           untrustedWebData: params.rawText,
           workspaceId: params.workspaceId,
+          timeoutPerModelMs: 7500,
         },
         () => this.heuristicEvidenceExtraction(params)
       );
@@ -345,6 +346,7 @@ Return a JSON object with this exact structure:
           prompt,
           systemInstruction: 'You are a Principal Product Strategist & Market Intelligence Architect. Return strict JSON.',
           workspaceId: params.workspaceId,
+          timeoutPerModelMs: 8000,
         },
         () => this.heuristicIntelligenceSynthesis(params)
       );
@@ -541,6 +543,7 @@ Return a complete JSON object matching this schema:
           prompt,
           systemInstruction: 'You are a Principal Go-To-Market Strategist. Return a rigorous JSON campaign brief with zero generic AI clichés.',
           workspaceId: params.workspaceId,
+          timeoutPerModelMs: 8000,
         },
         () => this.heuristicCampaignBrief(params)
       );
@@ -735,6 +738,7 @@ Return JSON with exact structure:
           prompt,
           systemInstruction: 'You are a Senior Copywriter. Return rich, multi-variant JSON channel drafts with zero clichés and verified claims.',
           workspaceId: params.workspaceId,
+          timeoutPerModelMs: 8000,
         },
         () => this.heuristicChannelDrafts(params)
       );
@@ -839,6 +843,7 @@ Return a JSON object matching this schema:
           prompt,
           systemInstruction: 'You are a Principal Marketing Quality Auditor. Return structured 0-10 quality evaluation in JSON.',
           workspaceId: params.workspaceId,
+          timeoutPerModelMs: 6500,
         },
         () => this.heuristicQualityReview(params)
       );
@@ -1418,7 +1423,7 @@ Return STRICT JSON:
           prompt,
           systemInstruction: 'You are a Principal Go-To-Market Operations Director. Return strict JSON containing 4-6 specific, non-generic, evidence-grounded execution tasks.',
           workspaceId: params.workspaceId,
-          timeoutPerModelMs: 14000,
+          timeoutPerModelMs: 8000,
         },
         () => ({ tasks: buildDeterministicTasks() })
       );

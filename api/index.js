@@ -2326,11 +2326,22 @@ var init_neonAdapter = __esm({
             if (!wsId || wsId === "ws_demo_sandbox" || wsId === "ws_default_prod") continue;
             await this.sql.transaction([
               this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
-              this.sql`DELETE FROM bi_watchlists WHERE workspace_id = ${wsId}`,
-              this.sql`DELETE FROM bi_feed_events WHERE workspace_id = ${wsId}`,
+              this.sql`DELETE FROM app_entities WHERE workspace_id = ${wsId}`,
               this.sql`DELETE FROM app_workspace_members WHERE workspace_id = ${wsId}`,
               this.sql`DELETE FROM app_workspaces WHERE id = ${wsId} AND owner_id = ${userId}`
             ]);
+            for (const tbl of ["bi_watchlists", "bi_feed_events"]) {
+              try {
+                await this.sql.transaction([
+                  this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+                  tbl === "bi_watchlists" ? this.sql`DELETE FROM bi_watchlists WHERE workspace_id = ${wsId}` : this.sql`DELETE FROM bi_feed_events WHERE workspace_id = ${wsId}`
+                ]);
+              } catch (tblErr) {
+                if (tblErr?.code !== "42P01" && !String(tblErr?.message || "").includes("does not exist")) {
+                  throw tblErr;
+                }
+              }
+            }
           }
         });
       }
@@ -3081,7 +3092,7 @@ var init_store = __esm({
       }
       async ensureHydrated() {
         if (this.isHydrated && (!this.isStrictProduction || this.neonHydrationHealthy)) return;
-        if (!neonAdapter.isAvailable()) {
+        if (!neonAdapter.isConfigured()) {
           if (this.isStrictProduction) {
             this.neonHydrationHealthy = false;
             this.lastDbError = neonAdapter.getDiagnostics().lastError || "Production Neon PostgreSQL connection unavailable.";
@@ -3094,6 +3105,9 @@ var init_store = __esm({
           this.hydrationPromise = (async () => {
             let lastErr = null;
             for (let attempt = 0; attempt < 3; attempt++) {
+              if (!neonAdapter.isAvailable()) {
+                await new Promise((r) => setTimeout(r, 350));
+              }
               try {
                 await this.hydrateFromNeon(true);
                 if (this.neonHydrationHealthy) return;
@@ -3102,7 +3116,7 @@ var init_store = __esm({
                 logger.warn(`[store] ensureHydrated attempt ${attempt + 1} failed:`, err?.message || err);
               }
               if (attempt < 2) {
-                await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+                await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
               }
             }
             if (lastErr) throw lastErr;
@@ -3124,14 +3138,12 @@ var init_store = __esm({
         await this.hydrationPromise;
       }
       async hydrateFromNeon(rethrowOnError = false) {
-        if (!neonAdapter.isAvailable()) return;
+        if (!neonAdapter.isConfigured()) return;
         try {
           await neonAdapter.ensureSchema();
-          const [records, domain, extraEntities] = await Promise.all([
-            neonAdapter.loadInitialRecords(),
-            neonAdapter.loadInitialDomainRecords(true),
-            neonAdapter.loadAllEntities(true)
-          ]);
+          const records = await neonAdapter.loadInitialRecords();
+          const domain = await neonAdapter.loadInitialDomainRecords(true);
+          const extraEntities = await neonAdapter.loadAllEntities(true);
           for (const user of records.users) {
             this.users.set(user.id, user);
           }
@@ -3209,7 +3221,9 @@ var init_store = __esm({
         } catch (err) {
           this.neonHydrationHealthy = false;
           this.lastDbError = err?.message || "Error hydrating from Neon PostgreSQL";
-          this.hydrationPromise = null;
+          if (!rethrowOnError) {
+            this.hydrationPromise = null;
+          }
           logger.warn("[store] Error hydrating from Neon:", err?.message || err);
           if (!this.isStrictProduction) {
             this.isHydrated = true;
@@ -13799,10 +13813,10 @@ var init_catalog = __esm({
               supportsToolCalling: catalogFound ? supportedParams.includes("tools") || supportedParams.includes("tool_choice") : supplied.supportsToolCalling,
               free: isFreeVerified,
               pricing: { prompt: Number.isFinite(promptPrice) ? promptPrice : 0, completion: Number.isFinite(completionPrice) ? completionPrice : 0 },
-              health: prev?.health || supplied.health,
+              health: !catalogFound && supplied.id !== "openrouter/free" ? "OFFLINE" : prev?.health || supplied.health,
               availabilityStatus: prev?.availabilityStatus && prev.availabilityStatus !== "UNVERIFIED" ? prev.availabilityStatus : catalogFound ? "CATALOG_ONLY" : supplied.availabilityStatus,
               enabled: prev?.enabled ?? supplied.enabled ?? true,
-              productionEligible: isFreeVerified && (prev?.enabled ?? true),
+              productionEligible: (catalogFound || supplied.id === "openrouter/free") && isFreeVerified && (prev?.enabled ?? true),
               quarantinedUntil: prev?.quarantinedUntil,
               consecutiveFailures: prev?.consecutiveFailures || 0,
               totalRequests: prev?.totalRequests || 0,
@@ -13892,58 +13906,59 @@ var init_registry = __esm({
     init_logger();
     DEFAULT_TASK_CANDIDATES = {
       GENERAL_MARKET_ANALYSIS: [
-        "meta/muse-ember-1.1:free",
-        "google/gemma-4-31b-it:free",
-        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "particle-ai/particle-1:free",
-        "openrouter/free"
+        "google/gemma-4-31b-it:free",
+        "liquid/lfm-3-1.7b:free"
       ],
       COMPETITOR_SYNTHESIS: [
-        "recursive/flint-v1.1:free",
         "google/gemma-4-26b-a4b-it:free",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "meta/muse-ember-1.1:free",
-        "openrouter/free"
+        "openrouter/free",
+        "particle-ai/particle-1:free",
+        "recursive/flint-v1.1:free",
+        "google/gemma-4-31b-it:free"
       ],
       COMPLEX_REASONING: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "google/gemma-4-31b-it:free",
-        "recursive/flint-v1.1:free",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "openrouter/free"
+        "openrouter/free",
+        "google/gemma-4-26b-a4b-it:free",
+        "recursive/flint-v1.1:free",
+        "google/gemma-4-31b-it:free"
       ],
       FAST_CLASSIFICATION: [
         "liquid/lfm-3-1.7b:free",
-        "nvidia/nemotron-3.5-lightning:free",
         "google/gemma-4-26b-a4b-it:free",
-        "openrouter/free"
+        "openrouter/free",
+        "nvidia/nemotron-3.5-lightning:free"
       ],
       AGENT_PLANNING: [
-        "~recursive/flint-latest:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
         "recursive/flint-v1.1:free",
-        "meta/muse-ember-1.1:free",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "openrouter/free"
+        "particle-ai/particle-1:free",
+        "~recursive/flint-latest:free"
       ],
       TOOL_ORCHESTRATION: [
         "scaledown/toolcall:free",
-        "meta/muse-ember-1.1:free",
-        "recursive/flint-v1.1:free",
-        "nvidia/nemotron-3.5-lightning:free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "recursive/flint-v1.1:free"
       ],
       RESEARCH_SUMMARIZATION: [
         "google/gemma-4-26b-a4b-it:free",
-        "meta/muse-ember-1.1:free",
+        "openrouter/free",
+        "liquid/lfm-3-1.7b:free",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "nvidia/nemotron-3.5-lightning:free",
-        "openrouter/free"
+        "particle-ai/particle-1:free"
       ],
       VISION_ANALYSIS: [
         "nvidia/nemotron-3.5-super-vl:free",
-        "meta/muse-ember-1.1:free",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "google/gemma-4-31b-it:free",
-        "particle-ai/particle-1:free"
+        "particle-ai/particle-1:free",
+        "openrouter/free"
       ],
       EMBEDDING_GENERATION: [
         "nvidia/nemotron-3.5-embed-1b:free",
@@ -13953,104 +13968,104 @@ var init_registry = __esm({
         "nvidia/nemotron-3.5-rerank-8b:free"
       ],
       CUSTOMER_CLUSTERING: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "meta/muse-ember-1.1:free",
         "google/gemma-4-26b-a4b-it:free",
-        "openrouter/free"
+        "openrouter/free",
+        "liquid/lfm-3-1.7b:free",
+        "particle-ai/particle-1:free"
       ],
       PRODUCT_GAP_ANALYSIS: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "recursive/flint-v1.1:free",
-        "meta/muse-ember-1.1:free",
-        "openrouter/free"
+        "google/gemma-4-31b-it:free"
       ],
       RESEARCH_EXTRACTION: [
-        "meta/muse-ember-1.1:free",
-        "nvidia/nemotron-3.5-lightning:free",
         "google/gemma-4-26b-a4b-it:free",
-        "recursive/flint-v1.1:free",
-        "openrouter/free"
+        "openrouter/free",
+        "liquid/lfm-3-1.7b:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "particle-ai/particle-1:free"
       ],
       EXTRACTION: [
-        "meta/muse-ember-1.1:free",
-        "nvidia/nemotron-3.5-lightning:free",
         "google/gemma-4-26b-a4b-it:free",
-        "openrouter/free"
+        "openrouter/free",
+        "liquid/lfm-3-1.7b:free",
+        "nvidia/nemotron-3.5-lightning:free"
       ],
       EVIDENCE_NORMALIZATION: [
-        "meta/muse-ember-1.1:free",
         "liquid/lfm-3-1.7b:free",
-        "nvidia/nemotron-3.5-lightning:free",
-        "openrouter/free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "nvidia/nemotron-3.5-lightning:free"
       ],
       CONFLICT_ANALYSIS: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "recursive/flint-v1.1:free",
-        "google/gemma-4-31b-it:free",
-        "meta/muse-ember-1.1:free",
-        "openrouter/free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "recursive/flint-v1.1:free"
       ],
       INTELLIGENCE_SYNTHESIS: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "recursive/flint-v1.1:free",
-        "meta/muse-ember-1.1:free",
-        "google/gemma-4-31b-it:free",
-        "openrouter/free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "particle-ai/particle-1:free",
+        "recursive/flint-v1.1:free"
       ],
       SYNTHESIS: [
-        "meta/muse-ember-1.1:free",
-        "recursive/flint-v1.1:free",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "openrouter/free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "particle-ai/particle-1:free",
+        "recursive/flint-v1.1:free"
       ],
       CAMPAIGN_STRATEGY: [
-        "meta/muse-ember-1.1:free",
-        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "particle-ai/particle-1:free",
         "recursive/flint-v1.1:free",
-        "openrouter/free"
+        "google/gemma-4-31b-it:free"
       ],
       CONTENT_GENERATION: [
-        "meta/muse-ember-1.1:free",
         "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "openrouter/free"
+        "particle-ai/particle-1:free"
       ],
       EXECUTIVE_SUMMARY: [
-        "google/gemma-4-31b-it:free",
-        "meta/muse-ember-1.1:free",
-        "recursive/flint-v1.1:free",
-        "openrouter/free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "liquid/lfm-3-1.7b:free",
+        "google/gemma-4-31b-it:free"
       ],
       TASK_IDENTIFICATION: [
-        "meta/muse-ember-1.1:free",
-        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
         "liquid/lfm-3-1.7b:free",
-        "openrouter/free"
+        "nvidia/nemotron-3.5-lightning:free"
       ],
       STRUCTURED_REPAIR: [
-        "meta/muse-ember-1.1:free",
-        "recursive/flint-v1.1:free",
+        "liquid/lfm-3-1.7b:free",
         "google/gemma-4-26b-a4b-it:free",
-        "openrouter/free"
+        "openrouter/free",
+        "recursive/flint-v1.1:free"
       ],
       VALIDATION: [
-        "nvidia/nemotron-3.5-lightning:free",
-        "meta/muse-ember-1.1:free",
-        "recursive/flint-v1.1:free",
-        "openrouter/free"
+        "liquid/lfm-3-1.7b:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "nvidia/nemotron-3.5-lightning:free"
       ],
       EVALUATION: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
         "recursive/flint-v1.1:free",
-        "meta/muse-ember-1.1:free",
-        "openrouter/free"
+        "liquid/lfm-3-1.7b:free"
       ],
       QUALITY_EVALUATION: [
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "meta/muse-ember-1.1:free",
-        "google/gemma-4-31b-it:free",
-        "openrouter/free"
+        "google/gemma-4-26b-a4b-it:free",
+        "openrouter/free",
+        "liquid/lfm-3-1.7b:free",
+        "google/gemma-4-31b-it:free"
       ]
     };
     DECISION_CANDIDATE_MODELS = [
@@ -17209,8 +17224,8 @@ var init_orchestrator = __esm({
           summary: `AI routing initiated for task ${options.taskType} across candidate chain [${candidateChain.slice(0, 3).join(", ")}...]`,
           details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain }
         });
-        const perModelBaseTimeout = options.timeoutPerModelMs || 12e3;
-        const maxLoopBudgetMs = options.timeoutPerModelMs ? Math.min(Math.max(options.timeoutPerModelMs * 2, 16e3), 38e3) : 22e3;
+        const perModelBaseTimeout = options.timeoutPerModelMs || 7500;
+        const maxLoopBudgetMs = options.timeoutPerModelMs ? Math.min(Math.max(options.timeoutPerModelMs * 2, 1e4), 2e4) : 14e3;
         for (let i = 0; i < candidateChain.length; i++) {
           const elapsedMs = Date.now() - startTime;
           const remainingBudgetMs = maxLoopBudgetMs - elapsedMs;
@@ -17492,7 +17507,7 @@ var init_orchestrator = __esm({
         } else if (this.routingMode === "FREE_ONLY") {
           if (hasOpenRouter) {
             if (openRouterModels.length > 0) {
-              chain.push(...openRouterModels.slice(0, 3));
+              chain.push(...openRouterModels.slice(0, 3), "openrouter/free");
             } else {
               chain.push("openrouter/free");
             }
@@ -19068,7 +19083,8 @@ Return a valid JSON array of objects with the exact schema:
               prompt,
               systemInstruction: "You are a precision market intelligence analyst. Extract factual data into JSON.",
               untrustedWebData: params.rawText,
-              workspaceId: params.workspaceId
+              workspaceId: params.workspaceId,
+              timeoutPerModelMs: 7500
             },
             () => this.heuristicEvidenceExtraction(params)
           );
@@ -19153,7 +19169,8 @@ Return a JSON object with this exact structure:
               taskType: "INTELLIGENCE_SYNTHESIS",
               prompt,
               systemInstruction: "You are a Principal Product Strategist & Market Intelligence Architect. Return strict JSON.",
-              workspaceId: params.workspaceId
+              workspaceId: params.workspaceId,
+              timeoutPerModelMs: 8e3
             },
             () => this.heuristicIntelligenceSynthesis(params)
           );
@@ -19337,7 +19354,8 @@ Return a complete JSON object matching this schema:
               taskType: "CAMPAIGN_STRATEGY",
               prompt,
               systemInstruction: "You are a Principal Go-To-Market Strategist. Return a rigorous JSON campaign brief with zero generic AI clich\xE9s.",
-              workspaceId: params.workspaceId
+              workspaceId: params.workspaceId,
+              timeoutPerModelMs: 8e3
             },
             () => this.heuristicCampaignBrief(params)
           );
@@ -19523,7 +19541,8 @@ Return JSON with exact structure:
               taskType: "CONTENT_GENERATION",
               prompt,
               systemInstruction: "You are a Senior Copywriter. Return rich, multi-variant JSON channel drafts with zero clich\xE9s and verified claims.",
-              workspaceId: params.workspaceId
+              workspaceId: params.workspaceId,
+              timeoutPerModelMs: 8e3
             },
             () => this.heuristicChannelDrafts(params)
           );
@@ -19614,7 +19633,8 @@ Return a JSON object matching this schema:
               taskType: "QUALITY_EVALUATION",
               prompt,
               systemInstruction: "You are a Principal Marketing Quality Auditor. Return structured 0-10 quality evaluation in JSON.",
-              workspaceId: params.workspaceId
+              workspaceId: params.workspaceId,
+              timeoutPerModelMs: 6500
             },
             () => this.heuristicQualityReview(params)
           );
@@ -20110,7 +20130,7 @@ Return STRICT JSON:
               prompt,
               systemInstruction: "You are a Principal Go-To-Market Operations Director. Return strict JSON containing 4-6 specific, non-generic, evidence-grounded execution tasks.",
               workspaceId: params.workspaceId,
-              timeoutPerModelMs: 14e3
+              timeoutPerModelMs: 8e3
             },
             () => ({ tasks: buildDeterministicTasks() })
           );
@@ -24129,7 +24149,7 @@ var init_researchService = __esm({
     EXTRACTION_CONCURRENCY = 3;
     STALL_THRESHOLD_MS = Number(process.env.RF_STALL_THRESHOLD_MS || 9e4);
     LOCK_TTL_MS = 45e3;
-    SERVERLESS_STEP_BUDGET_MS = Number(process.env.RF_SERVERLESS_BUDGET_MS || 36e3);
+    SERVERLESS_STEP_BUDGET_MS = Number(process.env.RF_SERVERLESS_BUDGET_MS || 16e3);
     TERMINAL_JOB_STATUSES = [
       "awaiting_review",
       "approved",
@@ -24686,6 +24706,7 @@ var init_researchService = __esm({
               db.saveResearchJob(job);
             }
             const existingFreeUrls = sources.map((s) => s.url);
+            const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || 7500);
             const [, enrichSettled] = await Promise.allSettled([
               pendingSources.length > 0 ? mapWithConcurrency(pendingSources, SOURCE_CONCURRENCY, async (src) => {
                 if (job.cancelRequested) return;
@@ -24712,14 +24733,19 @@ var init_researchService = __esm({
                 db.saveSource(src);
                 job.lastHeartbeatAt = (/* @__PURE__ */ new Date()).toISOString();
               }) : Promise.resolve(),
-              deterministicToolRouter.enrichResearchContext({
-                workspaceId: resolvedWsId,
-                researchJobId: job.id,
-                businessName: job.businessName,
-                objective: job.campaignObjective,
-                description: job.businessDescription,
-                urls: existingFreeUrls
-              })
+              Promise.race([
+                deterministicToolRouter.enrichResearchContext({
+                  workspaceId: resolvedWsId,
+                  researchJobId: job.id,
+                  businessName: job.businessName,
+                  objective: job.campaignObjective,
+                  description: job.businessDescription,
+                  urls: existingFreeUrls
+                }),
+                new Promise(
+                  (_, reject) => setTimeout(() => reject(new Error(`Deterministic provider enrichment exceeded ${enrichmentTimeoutMs}ms stage budget`)), enrichmentTimeoutMs)
+                )
+              ])
             ]);
             const allSourcesAfter = db.listSources(job.id);
             const totalOk = allSourcesAfter.filter((s) => s.status === "completed").length;
@@ -24935,6 +24961,7 @@ var init_researchService = __esm({
             if (!intelReport) {
               throw new Error("Cannot generate campaign brief without completed IntelligenceReport.");
             }
+            const campaignStageStart = Date.now();
             const briefResult = await aiService.generateCampaignStrategy({
               businessName: job.businessName,
               businessDescription: job.businessDescription,
@@ -24951,7 +24978,11 @@ var init_researchService = __esm({
               evidenceList: aiEvidence,
               workspaceId: resolvedWsId
             });
-            const qualityScorecard = await aiService.evaluateCampaignQuality({
+            const qualityScorecard = Date.now() - campaignStageStart > 18e3 ? aiService.heuristicQualityReview({
+              businessName: job.businessName,
+              campaignBrief: briefResult,
+              channelDrafts
+            }) : await aiService.evaluateCampaignQuality({
               businessName: job.businessName,
               campaignBrief: briefResult,
               channelDrafts,
@@ -37939,12 +37970,12 @@ apiRouter.post("/research/jobs/:id/run", async (req, res) => {
   const workerOrigin = getTrustedServerOrigin();
   try {
     let job;
-    if (requestedMode === "durable" || process.env.VERCEL && requestedMode !== "sync") {
+    if (requestedMode === "step") {
+      job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
+    } else if (requestedMode === "durable" || process.env.VERCEL && requestedMode !== "sync") {
       job = await researchService.runServerlessStepBatch(req.params.id, wsId, workerOrigin, {
         initialReset: req.body?.reset === true
       });
-    } else if (requestedMode === "step") {
-      job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
     } else if (requestedMode === "async" || req.body?.async === true) {
       job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: false });
     } else {
@@ -41019,6 +41050,34 @@ apiRouter.get("/war-room/search", (req, res) => {
     const wsId = getWorkspaceId(req, res);
     const results = warRoomService.searchMarketModel(wsId, String(req.query.q || ""));
     res.json({ success: true, results });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+apiRouter.get("/company/overview", async (req, res) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const [profile, properties, leadership, products, customerIntelligence, businessIntelligence, jobs, corrections] = await Promise.all([
+      companyIntelligenceService.getOrInitProfile(wsId),
+      Promise.resolve(companyIntelligenceService.getDigitalProperties(wsId)),
+      Promise.resolve(companyIntelligenceService.getLeadershipProfiles(wsId)),
+      Promise.resolve(companyIntelligenceService.getProductProfiles(wsId)),
+      Promise.resolve(companyIntelligenceService.getCustomerIntelligence(wsId)),
+      Promise.resolve(db.getBusinessIntelligenceProfile(wsId)),
+      Promise.resolve(db.getDeepCrawlJobs(wsId)),
+      Promise.resolve(db.getUserFactCorrections(wsId))
+    ]);
+    res.json({
+      success: true,
+      profile,
+      properties,
+      leadership,
+      products,
+      customerIntelligence,
+      businessIntelligence,
+      jobs,
+      corrections
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

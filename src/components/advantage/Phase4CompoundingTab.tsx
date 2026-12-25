@@ -13,7 +13,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { IndustrySlug } from '../../types';
 
 export const Phase4CompoundingTab: React.FC = () => {
-  const { addToast } = useWorkspace();
+  const { activeWorkspace, addToast } = useWorkspace();
   const [bundle, setBundle] = useState<
     Awaited<ReturnType<typeof api.getPhase4CompoundingBundle>>['bundle'] | null
   >(null);
@@ -48,7 +48,7 @@ export const Phase4CompoundingTab: React.FC = () => {
 
   useEffect(() => {
     loadBundle();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const handleSavePersonalization = async (e: React.FormEvent) => {
     e.preventDefault();

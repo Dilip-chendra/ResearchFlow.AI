@@ -168,16 +168,19 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
     setIsRunning(true);
     let cancelled = false;
     let advancing = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveFailures = 0;
 
     const tick = async () => {
       if (cancelled || advancing) return;
       advancing = true;
       try {
         // Advance one bounded stage on server, then hydrate full job payload
-        const advanced = await api.advanceResearchJob(jobId);
+        await api.advanceResearchJob(jobId);
         if (cancelled) return;
         const full = await api.getResearchJob(jobId);
         if (cancelled) return;
+        consecutiveFailures = 0;
         setJobData(prev => ({
           job: full,
           sources: full.sources || [],
@@ -193,6 +196,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
 
         if (!runningStatuses.includes(full.status)) {
           setIsRunning(false);
+          refreshWorkspaces().catch(() => {});
           if (full.status === 'completed' || full.status === 'awaiting_review' || full.status === 'partial') {
             titleManager.notifyHiddenEvent({
               id: `job_${full.id}_completed`,
@@ -205,19 +209,30 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             });
           }
         } else if (!cancelled && runningStatuses.includes(full.status)) {
-          // Schedule next stage advance quickly while still active (regardless of transition state)
-          setTimeout(() => {
+          // Schedule next stage advance quickly while still active
+          retryTimer = setTimeout(() => {
             if (!cancelled) tick();
-          }, 350);
+          }, 300);
         }
-      } catch (e) {
-        console.error('Stage advance poll warning:', e);
+      } catch (e: any) {
+        consecutiveFailures += 1;
+        console.warn(`Stage advance attempt ${consecutiveFailures} warning:`, e?.message || e);
+        if (!cancelled) {
+          if (consecutiveFailures <= 4) {
+            retryTimer = setTimeout(() => {
+              if (!cancelled) tick();
+            }, Math.min(2000 * consecutiveFailures, 6000));
+          } else {
+            setIsRunning(false);
+            addToast(e?.message || 'Stage progression paused after network errors. Click Resume / Advance Stage to continue.', 'error');
+          }
+        }
       } finally {
         advancing = false;
       }
     };
 
-    const kickoffTimer = setTimeout(tick, 300);
+    const kickoffTimer = setTimeout(tick, 180);
     const pollInterval = setInterval(async () => {
       if (cancelled || advancing) return;
       try {
@@ -236,11 +251,12 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
           reviewAssignments: updated.reviewAssignments ?? prev?.reviewAssignments ?? [],
         }));
       } catch {}
-    }, 2500);
+    }, 3000);
 
     return () => {
       cancelled = true;
       clearTimeout(kickoffTimer);
+      if (retryTimer) clearTimeout(retryTimer);
       clearInterval(pollInterval);
     };
   }, [jobData?.job?.status, jobId]);

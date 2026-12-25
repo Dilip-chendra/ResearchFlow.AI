@@ -731,6 +731,18 @@ export const api = {
   // ----------------------------------------------------
   // Deep Company Intelligence & Digital Footprint
   // ----------------------------------------------------
+  getCompanyOverview: () =>
+    request<{
+      success: boolean;
+      profile: CompanyProfile;
+      properties: DigitalProperty[];
+      leadership: LeadershipProfile[];
+      products: ProductDeepProfile[];
+      customerIntelligence: CustomerIntelligenceProfile | null;
+      businessIntelligence: BusinessIntelligenceProfile | null;
+      jobs: DeepCrawlJob[];
+      corrections: UserFactCorrection[];
+    }>('/api/company/overview'),
   getCompanyProfile: () => request<{ success: boolean; profile: CompanyProfile }>('/api/company/profile'),
   updateCompanyProfile: (profile: Partial<CompanyProfile>) =>
     request<{ success: boolean; profile: CompanyProfile }>('/api/company/profile', {

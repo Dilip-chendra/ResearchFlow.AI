@@ -821,7 +821,7 @@ export class PersistentDatabaseStore {
 
   public async ensureHydrated(): Promise<void> {
     if (this.isHydrated && (!this.isStrictProduction || this.neonHydrationHealthy)) return;
-    if (!neonAdapter.isAvailable()) {
+    if (!neonAdapter.isConfigured()) {
       if (this.isStrictProduction) {
         this.neonHydrationHealthy = false;
         this.lastDbError = neonAdapter.getDiagnostics().lastError || 'Production Neon PostgreSQL connection unavailable.';
@@ -834,6 +834,9 @@ export class PersistentDatabaseStore {
       this.hydrationPromise = (async () => {
         let lastErr: any = null;
         for (let attempt = 0; attempt < 3; attempt++) {
+          if (!neonAdapter.isAvailable()) {
+            await new Promise((r) => setTimeout(r, 350));
+          }
           try {
             await this.hydrateFromNeon(true);
             if (this.neonHydrationHealthy) return;
@@ -842,7 +845,7 @@ export class PersistentDatabaseStore {
             logger.warn(`[store] ensureHydrated attempt ${attempt + 1} failed:`, err?.message || err);
           }
           if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+            await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
           }
         }
         if (lastErr) throw lastErr;
@@ -939,14 +942,13 @@ export class PersistentDatabaseStore {
   }
 
   public async hydrateFromNeon(rethrowOnError = false): Promise<void> {
-    if (!neonAdapter.isAvailable()) return;
+    if (!neonAdapter.isConfigured()) return;
     try {
       await neonAdapter.ensureSchema();
-      const [records, domain, extraEntities] = await Promise.all([
-        neonAdapter.loadInitialRecords(),
-        neonAdapter.loadInitialDomainRecords(true),
-        neonAdapter.loadAllEntities(true),
-      ]);
+      // Load sequentially by tier to avoid bursting 15+ cold HTTP queries onto Neon simultaneously
+      const records = await neonAdapter.loadInitialRecords();
+      const domain = await neonAdapter.loadInitialDomainRecords(true);
+      const extraEntities = await neonAdapter.loadAllEntities(true);
       for (const user of records.users) {
         this.users.set(user.id, user);
       }
@@ -1031,7 +1033,9 @@ export class PersistentDatabaseStore {
     } catch (err: any) {
       this.neonHydrationHealthy = false;
       this.lastDbError = err?.message || 'Error hydrating from Neon PostgreSQL';
-      this.hydrationPromise = null;
+      if (!rethrowOnError) {
+        this.hydrationPromise = null;
+      }
       logger.warn('[store] Error hydrating from Neon:', err?.message || err);
       if (!this.isStrictProduction) {
         this.isHydrated = true;

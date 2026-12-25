@@ -1494,12 +1494,12 @@ apiRouter.post('/research/jobs/:id/run', async (req: Request, res: Response) => 
   const workerOrigin = getTrustedServerOrigin();
   try {
     let job;
-    if (requestedMode === 'durable' || (process.env.VERCEL && requestedMode !== 'sync')) {
+    if (requestedMode === 'step') {
+      job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
+    } else if (requestedMode === 'durable' || (process.env.VERCEL && requestedMode !== 'sync')) {
       job = await researchService.runServerlessStepBatch(req.params.id, wsId, workerOrigin, {
         initialReset: req.body?.reset === true,
       });
-    } else if (requestedMode === 'step') {
-      job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: true });
     } else if (requestedMode === 'async' || req.body?.async === true) {
       job = await researchService.startJobAsync(req.params.id, wsId, { initialStepOnly: false });
     } else {
@@ -5073,6 +5073,36 @@ apiRouter.get('/war-room/search', (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 // Company Intelligence & Verified Digital Footprint Engine Endpoints
 // ---------------------------------------------------------------------------
+
+// 0. Consolidated Company Intelligence Overview (reduces 8-way dashboard fan-out to 1 request)
+apiRouter.get('/company/overview', async (req: Request, res: Response) => {
+  try {
+    const wsId = getWorkspaceId(req, res);
+    const [profile, properties, leadership, products, customerIntelligence, businessIntelligence, jobs, corrections] = await Promise.all([
+      companyIntelligenceService.getOrInitProfile(wsId),
+      Promise.resolve(companyIntelligenceService.getDigitalProperties(wsId)),
+      Promise.resolve(companyIntelligenceService.getLeadershipProfiles(wsId)),
+      Promise.resolve(companyIntelligenceService.getProductProfiles(wsId)),
+      Promise.resolve(companyIntelligenceService.getCustomerIntelligence(wsId)),
+      Promise.resolve(db.getBusinessIntelligenceProfile(wsId)),
+      Promise.resolve(db.getDeepCrawlJobs(wsId)),
+      Promise.resolve(db.getUserFactCorrections(wsId)),
+    ]);
+    res.json({
+      success: true,
+      profile,
+      properties,
+      leadership,
+      products,
+      customerIntelligence,
+      businessIntelligence,
+      jobs,
+      corrections,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // 1. Company Profile
 apiRouter.get('/company/profile', async (req: Request, res: Response) => {

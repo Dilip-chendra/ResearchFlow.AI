@@ -193,10 +193,10 @@ export class AIOrchestrator {
     });
 
     // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless hangs)
-    const perModelBaseTimeout = options.timeoutPerModelMs || 12_000;
+    const perModelBaseTimeout = options.timeoutPerModelMs || 7_500;
     const maxLoopBudgetMs = options.timeoutPerModelMs
-      ? Math.min(Math.max(options.timeoutPerModelMs * 2, 16_000), 38_000)
-      : 22_000;
+      ? Math.min(Math.max(options.timeoutPerModelMs * 2, 10_000), 20_000)
+      : 14_000;
     for (let i = 0; i < candidateChain.length; i++) {
       const elapsedMs = Date.now() - startTime;
       const remainingBudgetMs = maxLoopBudgetMs - elapsedMs;
@@ -540,10 +540,10 @@ export class AIOrchestrator {
         chain.push(...bansosModels.slice(0, 3));
       }
     } else if (this.routingMode === 'FREE_ONLY') {
-      // Three-tier free orchestration: keep chain compact (top 3 healthy OpenRouter -> dl.new/bansos -> healthy Gemini fast)
+      // Three-tier free orchestration: keep chain compact with openrouter/free always available cleanly
       if (hasOpenRouter) {
         if (openRouterModels.length > 0) {
-          chain.push(...openRouterModels.slice(0, 3));
+          chain.push(...openRouterModels.slice(0, 3), 'openrouter/free');
         } else {
           chain.push('openrouter/free');
         }

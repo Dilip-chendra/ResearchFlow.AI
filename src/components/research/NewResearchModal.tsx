@@ -376,18 +376,16 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
         preferredModel,
       });
 
+      // Run fast stage-1 validation (~50ms) synchronously before mounting JobDetailView so stage polling starts without /run vs /advance lock contention
+      await api.runResearchJob(job.id, 'step').catch((err) => {
+        console.warn('Initial stage validation kickoff warning:', err?.message || err);
+      });
+
       addToast(`Created research job with ${competitorUrls.length} source(s). Running pipeline...`, 'success');
       setIsNewResearchModalOpen(false);
       setSelectedJobId(job.id);
       setActiveView('research');
-
-      // Trigger bounded stage-1 kickoff cleanly without blocking HTTP > 60s
-      api.runResearchJob(job.id, 'step')
-        .then(() => refreshWorkspaces())
-        .catch(err => {
-          console.error('Job run error:', err);
-          addToast(err?.message || 'Research pipeline encountered an error', 'error');
-        });
+      refreshWorkspaces().catch(() => {});
     } catch (err: any) {
       setValidationError(err.message || 'Failed to initialize research job.');
     } finally {

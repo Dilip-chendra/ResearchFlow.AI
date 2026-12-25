@@ -2168,13 +2168,28 @@ export class NeonDatabaseAdapter {
       ]);
       for (const wsId of ownedWorkspaceIds) {
         if (!wsId || wsId === 'ws_demo_sandbox' || wsId === 'ws_default_prod') continue;
+        // Core guaranteed relational tables first so unmigrated schemas still delete cleanly
         await this.sql!.transaction([
           this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
-          this.sql!`DELETE FROM bi_watchlists WHERE workspace_id = ${wsId}`,
-          this.sql!`DELETE FROM bi_feed_events WHERE workspace_id = ${wsId}`,
+          this.sql!`DELETE FROM app_entities WHERE workspace_id = ${wsId}`,
           this.sql!`DELETE FROM app_workspace_members WHERE workspace_id = ${wsId}`,
           this.sql!`DELETE FROM app_workspaces WHERE id = ${wsId} AND owner_id = ${userId}`,
         ]);
+        // Optional Phase 5 relational tables (ignore 42P01 when production runs base schema)
+        for (const tbl of ['bi_watchlists', 'bi_feed_events'] as const) {
+          try {
+            await this.sql!.transaction([
+              this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+              tbl === 'bi_watchlists'
+                ? this.sql!`DELETE FROM bi_watchlists WHERE workspace_id = ${wsId}`
+                : this.sql!`DELETE FROM bi_feed_events WHERE workspace_id = ${wsId}`,
+            ]);
+          } catch (tblErr: any) {
+            if (tblErr?.code !== '42P01' && !String(tblErr?.message || '').includes('does not exist')) {
+              throw tblErr;
+            }
+          }
+        }
       }
     });
   }

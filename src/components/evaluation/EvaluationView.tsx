@@ -19,7 +19,7 @@ import {
 import { HeadlineEntrance } from '../common/HeadlineEntrance';
 
 export const EvaluationView: React.FC = () => {
-  const { addToast, setActiveView } = useWorkspace();
+  const { activeWorkspace, addToast, setActiveView } = useWorkspace();
   const [testCases, setTestCases] = useState<EvaluationCase[]>([]);
   const [summary, setSummary] = useState<{
     totalCases: number;
@@ -52,7 +52,7 @@ export const EvaluationView: React.FC = () => {
 
   useEffect(() => {
     loadEvaluationData();
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const handleRunAll = async () => {
     try {

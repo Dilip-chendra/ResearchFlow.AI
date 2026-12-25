@@ -878,12 +878,12 @@ export class OpenRouterCatalogService {
             : supplied.supportsToolCalling,
           free: isFreeVerified,
           pricing: { prompt: Number.isFinite(promptPrice) ? promptPrice : 0, completion: Number.isFinite(completionPrice) ? completionPrice : 0 },
-          health: prev?.health || supplied.health,
+          health: !catalogFound && supplied.id !== 'openrouter/free' ? 'OFFLINE' : (prev?.health || supplied.health),
           availabilityStatus: prev?.availabilityStatus && prev.availabilityStatus !== 'UNVERIFIED'
             ? prev.availabilityStatus
             : (catalogFound ? 'CATALOG_ONLY' : supplied.availabilityStatus),
           enabled: prev?.enabled ?? supplied.enabled ?? true,
-          productionEligible: isFreeVerified && (prev?.enabled ?? true),
+          productionEligible: (catalogFound || supplied.id === 'openrouter/free') && isFreeVerified && (prev?.enabled ?? true),
           quarantinedUntil: prev?.quarantinedUntil,
           consecutiveFailures: prev?.consecutiveFailures || 0,
           totalRequests: prev?.totalRequests || 0,
