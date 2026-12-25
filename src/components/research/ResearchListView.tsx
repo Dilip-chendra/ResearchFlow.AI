@@ -50,7 +50,7 @@ export const ResearchListView: React.FC = () => {
   const [jobs, setJobs] = useState<ResearchJob[]>([]);
   const [tasks, setTasks] = useState<ExecutionTask[]>([]);
   const [loading, setLoading] = useState(true);
-  const [researchTab, setResearchTab] = useState<'autonomous' | 'sprints'>('autonomous');
+  const [researchTab, setResearchTab] = useState<'autonomous' | 'sprints'>('sprints');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [showTimeline, setShowTimeline] = useState(true);
@@ -147,11 +147,14 @@ export const ResearchListView: React.FC = () => {
       (j.businessName && j.businessName.toLowerCase().includes(q)) ||
       (j.campaignObjective && j.campaignObjective.toLowerCase().includes(q)) ||
       (j.targetAudience && j.targetAudience.toLowerCase().includes(q));
+    const activeStatuses = ['queued', 'validating', 'researching', 'extracting', 'normalizing', 'analyzing', 'generating', 'generating_tasks', 'quality_check', 'validating_output'];
     const matchesStatus =
       statusFilter === 'ALL'
         ? !j.isArchived
         : statusFilter === 'archived'
         ? j.isArchived
+        : statusFilter === 'active'
+        ? !j.isArchived && activeStatuses.includes(j.status)
         : !j.isArchived && j.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -167,18 +170,9 @@ export const ResearchListView: React.FC = () => {
 
   return (
     <div className="space-y-6 md:space-y-8">
-      {/* Phase 3 Autonomous vs Sprint Sub-Tab Switcher */}
+      {/* Primary All Research vs AI Research Team Sub-Tab Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center gap-1.5 bg-zinc-100 p-1 rounded-xl border border-zinc-200">
-          <button
-            type="button"
-            onClick={() => setResearchTab('autonomous')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              researchTab === 'autonomous' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            Autonomous Intelligence
-          </button>
           <button
             type="button"
             onClick={() => setResearchTab('sprints')}
@@ -186,7 +180,16 @@ export const ResearchListView: React.FC = () => {
               researchTab === 'sprints' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
             }`}
           >
-            Research Sprints ({jobs.length})
+            All Research ({jobs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setResearchTab('autonomous')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              researchTab === 'autonomous' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            AI Research Team
           </button>
         </div>
       </div>
@@ -207,10 +210,10 @@ export const ResearchListView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <HeadlineEntrance as="h2" className="text-xl font-bold text-zinc-900 tracking-tight">
-            Research Jobs
+            Research Projects
           </HeadlineEntrance>
           <p className="text-xs text-zinc-600 mt-0.5">
-            Manage evidence extraction runs, competitor sources, and strategic campaign pipelines.
+            Track live research progress, resume paused work, and review saved findings and recommendations.
           </p>
         </div>
 
@@ -286,17 +289,26 @@ export const ResearchListView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
-          {['ALL', 'awaiting_review', 'approved', 'partial', 'failed', 'archived'].map((st) => (
+          {[
+            { key: 'ALL', label: 'All' },
+            { key: 'active', label: 'In Progress' },
+            { key: 'awaiting_review', label: 'Ready for Review' },
+            { key: 'approved', label: 'Completed' },
+            { key: 'paused', label: 'Paused' },
+            { key: 'partial', label: 'Partial' },
+            { key: 'failed', label: 'Needs Attention' },
+            { key: 'archived', label: 'Archived' },
+          ].map((st) => (
             <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors uppercase ${
-                statusFilter === st
+              key={st.key}
+              onClick={() => setStatusFilter(st.key)}
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                statusFilter === st.key
                   ? 'bg-[#0B5D4B] text-white'
                   : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
               }`}
             >
-              {st.replace(/_/g, ' ')}
+              {st.label}
             </button>
           ))}
         </div>

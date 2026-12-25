@@ -373,13 +373,32 @@ export class PersistentDatabaseStore {
   }
 
   private persistEntity(collection: string, id: string, workspaceId: string | null, data: any): void {
-    if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
+    if (!neonAdapter.isAvailable() || !id) return;
     this.trackNeonWrite(neonAdapter.upsertEntity(collection, id, workspaceId, data), `upsertEntity:${collection}`);
   }
 
   private removeEntity(collection: string, id: string, workspaceId?: string | null): void {
-    if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
+    if (!neonAdapter.isAvailable() || !id) return;
     this.trackNeonWrite(neonAdapter.deleteEntity(collection, id, workspaceId), `deleteEntity:${collection}`);
+  }
+
+  /**
+   * Synchronously commits a newly created research job and its initial sources to Neon
+   * so read-after-write across stateless serverless instances is guaranteed.
+   */
+  public async persistResearchJobDurable(job: ResearchJob, sources: ResearchSource[]): Promise<void> {
+    if (!neonAdapter.isAvailable()) return;
+    await neonAdapter.saveResearchJobStrict(job);
+    await neonAdapter.upsertEntity('research_jobs', job.id, job.workspaceId, job);
+    await Promise.all([
+      ...sources.map((s) => neonAdapter.saveSource(s)),
+      ...sources.map((s) => neonAdapter.upsertEntity('sources', s.id, s.workspaceId || job.workspaceId, s)),
+    ]);
+    await this.flushNeonWrites();
+    const verified = await neonAdapter.getResearchJobBundle(job.id);
+    if (!verified.job || verified.job.id !== job.id) {
+      throw new Error('Research job write verification failed across database connection.');
+    }
   }
 
   private applyEntityRecord(rec: { collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any }): void {
@@ -2045,6 +2064,10 @@ export class PersistentDatabaseStore {
     };
     if (!existing) {
       this.workspaces.set(sessWsId, sessWorkspace);
+      if (neonAdapter.isAvailable()) {
+        this.trackNeonWrite(neonAdapter.saveWorkspace(sessWorkspace), 'saveDemoWorkspace');
+        this.persistEntity('workspaces', sessWorkspace.id, sessWorkspace.id, sessWorkspace);
+      }
     }
     this.seedWarRoomForWorkspace(sessWsId);
     this.seedCompanyIntelligenceForWorkspace(sessWsId);
@@ -2642,7 +2665,7 @@ export class PersistentDatabaseStore {
   saveResearchJob(job: ResearchJob): ResearchJob {
     this.researchJobs.set(job.id, job);
     this.scheduleSave();
-    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
+    if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveResearchJob(job), 'saveResearchJob');
       this.persistEntity('research_jobs', job.id, job.workspaceId, job);
     }
@@ -2657,7 +2680,7 @@ export class PersistentDatabaseStore {
       if (progressPercent !== undefined) job.progressPercent = progressPercent;
       this.researchJobs.set(jobId, job);
       this.scheduleSave();
-      if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
+      if (neonAdapter.isAvailable()) {
         this.trackNeonWrite(neonAdapter.saveResearchJob(job), 'saveResearchJob');
         this.persistEntity('research_jobs', job.id, job.workspaceId, job);
       }
@@ -2719,7 +2742,7 @@ export class PersistentDatabaseStore {
   saveSource(source: ResearchSource): ResearchSource {
     this.sources.set(source.id, source);
     this.scheduleSave();
-    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(source.workspaceId)) {
+    if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveSource(source), 'saveSource');
       this.persistEntity('sources', source.id, source.workspaceId || null, source);
     }
@@ -2738,7 +2761,7 @@ export class PersistentDatabaseStore {
   saveEvidence(evidence: Evidence): Evidence {
     this.evidence.set(evidence.id, evidence);
     this.scheduleSave();
-    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(evidence.workspaceId)) {
+    if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveEvidence(evidence), 'saveEvidence');
       this.persistEntity('evidence', evidence.id, evidence.workspaceId || null, evidence);
     }
@@ -2800,7 +2823,7 @@ export class PersistentDatabaseStore {
   saveCampaignBrief(brief: CampaignBrief): CampaignBrief {
     this.campaignBriefs.set(brief.id, brief);
     this.scheduleSave();
-    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
+    if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), 'saveCampaignBrief');
       this.persistEntity('campaign_briefs', brief.id, brief.workspaceId || null, brief);
     }
@@ -2833,7 +2856,7 @@ export class PersistentDatabaseStore {
   updateCampaignBrief(brief: CampaignBrief): CampaignBrief {
     this.campaignBriefs.set(brief.id, brief);
     this.saveToDiskSync();
-    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
+    if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), 'saveCampaignBrief');
       this.persistEntity('campaign_briefs', brief.id, brief.workspaceId || null, brief);
     }
@@ -2846,7 +2869,7 @@ export class PersistentDatabaseStore {
     const res = this.campaignBriefs.delete(id);
     if (res) {
       this.saveToDiskSync();
-      if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(existing.workspaceId)) {
+      if (neonAdapter.isAvailable()) {
         this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id, existing.workspaceId), 'deleteCampaignBrief');
       }
     }
@@ -2857,7 +2880,7 @@ export class PersistentDatabaseStore {
   saveCampaignAsset(asset: CampaignAsset): CampaignAsset {
     this.campaignAssets.set(asset.id, asset);
     this.scheduleSave();
-    if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(asset.workspaceId)) {
+    if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.saveCampaignAsset(asset), 'saveCampaignAsset');
       this.persistEntity('campaign_assets', asset.id, asset.workspaceId || null, asset);
     }

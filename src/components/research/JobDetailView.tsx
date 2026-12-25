@@ -73,7 +73,7 @@ import {
 } from 'lucide-react';
 
 export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
-  const { activeWorkspace, addToast, refreshWorkspaces, setActiveView, setSelectedJobId } = useWorkspace();
+  const { activeWorkspace, addToast, refreshWorkspaces, refreshActiveResearch, setActiveView, setSelectedJobId } = useWorkspace();
   const [jobData, setJobData] = useState<{
     job: ResearchJob;
     sources: ResearchSource[];
@@ -131,12 +131,11 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
         reviewAssignments: data.reviewAssignments || [],
       });
     } catch (err: any) {
-      if (attempt === 0 && (err?.status === 404 || String(err?.message).toLowerCase().includes('not found'))) {
-        await new Promise(resolve => setTimeout(resolve, 600));
-        return loadJob(1);
+      if (attempt < 2 && (err?.status === 404 || String(err?.message).toLowerCase().includes('not found'))) {
+        await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+        return loadJob(attempt + 1);
       }
-      setLoadError(err.message || 'Failed to load research job');
-      addToast(err.message || 'Failed to load research job', 'error');
+      setLoadError(err.message || 'We could not load this research project right now.');
     }
   };
 
@@ -196,6 +195,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
 
         if (!runningStatuses.includes(full.status)) {
           setIsRunning(false);
+          refreshActiveResearch().catch(() => {});
           refreshWorkspaces().catch(() => {});
           if (full.status === 'completed' || full.status === 'awaiting_review' || full.status === 'partial') {
             titleManager.notifyHiddenEvent({
@@ -209,6 +209,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             });
           }
         } else if (!cancelled && runningStatuses.includes(full.status)) {
+          refreshActiveResearch().catch(() => {});
           // Schedule next stage advance quickly while still active
           retryTimer = setTimeout(() => {
             if (!cancelled) tick();
@@ -218,13 +219,16 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
         consecutiveFailures += 1;
         console.warn(`Stage advance attempt ${consecutiveFailures} warning:`, e?.message || e);
         if (!cancelled) {
-          if (consecutiveFailures <= 4) {
+          if (consecutiveFailures <= 2) {
             retryTimer = setTimeout(() => {
               if (!cancelled) tick();
-            }, Math.min(2000 * consecutiveFailures, 6000));
+            }, 1500 * consecutiveFailures);
           } else {
+            await api.pauseResearchJob(jobId).catch(() => {});
             setIsRunning(false);
-            addToast(e?.message || 'Stage progression paused after network errors. Click Resume / Advance Stage to continue.', 'error');
+            loadJob(0).catch(() => {});
+            refreshActiveResearch().catch(() => {});
+            addToast('Research paused — saved progress is preserved. Click Resume to continue.', 'warning');
           }
         }
       } finally {
@@ -611,17 +615,17 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             </p>
           </div>
           <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
-            <span className="text-[11px] text-zinc-500 font-medium">Extracted Evidence</span>
+            <span className="text-[11px] text-zinc-500 font-medium">Supporting Facts</span>
             <p className="text-lg font-bold text-[#0B5D4B] mt-0.5">{evidence.length}</p>
           </div>
           <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
-            <span className="text-[11px] text-zinc-500 font-medium">Competitor Conflicts</span>
+            <span className="text-[11px] text-zinc-500 font-medium">Conflicting Facts</span>
             <p className={`text-lg font-bold mt-0.5 ${conflicts.length > 0 ? 'text-amber-600' : 'text-zinc-900'}`}>
               {conflicts.length}
             </p>
           </div>
           <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
-            <span className="text-[11px] text-zinc-500 font-medium">Execution Tasks</span>
+            <span className="text-[11px] text-zinc-500 font-medium">Action Plan</span>
             <p className="text-lg font-bold text-emerald-600 mt-0.5">
               {tasks.filter(t => t.status === 'COMPLETED').length} / {tasks.length}
             </p>
@@ -821,14 +825,14 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
       {/* Tabs Navigation */}
       <div className="border-b border-zinc-200 flex items-center gap-1.5 overflow-x-auto pb-px">
         {[
-          { id: 'pipeline', label: 'Pipeline State', icon: Layers, count: undefined },
+          { id: 'pipeline', label: 'Research Progress', icon: Layers, count: undefined },
           { id: 'sources', label: 'Sources', icon: Globe, count: sources.length },
           { id: 'evidence', label: 'Evidence Base', icon: ShieldCheck, count: evidence.length },
           { id: 'conflicts', label: 'Conflicts', icon: AlertTriangle, count: conflicts.length },
-          { id: 'intelligence', label: 'Intelligence', icon: BrainCircuit, count: intelligence?.marketOpportunities?.length },
-          { id: 'brief', label: 'Campaign Brief', icon: FileText, count: undefined },
+          { id: 'intelligence', label: 'Findings & Insights', icon: BrainCircuit, count: intelligence?.marketOpportunities?.length },
+          { id: 'brief', label: 'Strategy Brief', icon: FileText, count: undefined },
           { id: 'assets', label: 'Channel Drafts', icon: Send, count: assets.length },
-          { id: 'tasks', label: 'Execution Tasks', icon: CheckSquare, count: tasks.length },
+          { id: 'tasks', label: 'Action Plan', icon: CheckSquare, count: tasks.length },
         ].map((tab) => {
           const isActive = activeTab === tab.id;
           const TabIcon = tab.icon;
@@ -866,7 +870,7 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             <h3 className="text-sm font-bold text-zinc-900 mb-4 flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[#0B5D4B]" />
-                <span>Checkpointed Multi-Stage Execution Lifecycle</span>
+                <span>Research Progress &amp; Saved Checkpoints</span>
               </span>
               {job.durationMs && (
                 <span className="text-[11px] font-mono text-zinc-500 flex items-center gap-1">
@@ -1258,26 +1262,31 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
             </ul>
           </div>
 
-          {/* Evidence Citations Table */}
+          {/* Supporting Sources Table */}
           <div className="space-y-2">
             <span className="font-bold text-zinc-700 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#0B5D4B]" />
-              <span>Evidence Provenance Citations ({campaignBrief.evidenceReferences.length})</span>
+              <span>Supporting Sources ({campaignBrief.evidenceReferences.length})</span>
             </span>
             <div className="border border-zinc-200 rounded-xl overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-zinc-100 text-zinc-700 uppercase text-[10px] font-bold">
                   <tr>
-                    <th className="p-2.5">Evidence ID</th>
-                    <th className="p-2.5">Category</th>
-                    <th className="p-2.5">Verified Claim</th>
-                    <th className="p-2.5">Source URL</th>
+                    <th className="p-2.5">Source</th>
+                    <th className="p-2.5">Topic</th>
+                    <th className="p-2.5">Key Finding</th>
+                    <th className="p-2.5">Reference Link</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200">
-                  {campaignBrief.evidenceReferences.map((ref, idx) => (
+                  {campaignBrief.evidenceReferences.map((ref, idx) => {
+                    let host = ref.category;
+                    try {
+                      host = new URL(ref.sourceUrl).hostname.replace(/^www\./, '');
+                    } catch {}
+                    return (
                     <tr key={idx} className="hover:bg-zinc-50">
-                      <td className="p-2.5 font-mono text-[11px] text-zinc-600">#{ref.evidenceId}</td>
+                      <td className="p-2.5 font-semibold text-zinc-700">{host}</td>
                       <td className="p-2.5 font-semibold text-zinc-800">{ref.category}</td>
                       <td className="p-2.5 text-zinc-800 font-medium">{ref.claim}</td>
                       <td className="p-2.5">
@@ -1285,14 +1294,14 @@ export const JobDetailView: React.FC<{ jobId: string }> = ({ jobId }) => {
                           href={ref.sourceUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 font-mono text-[11px]"
+                          className="text-[#0B5D4B] hover:underline flex items-center gap-1 text-[11px] font-medium"
                         >
-                          <span>Open</span>
+                          <span>View source</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       </td>
                     </tr>
-                  ))}
+                  );})}
                 </tbody>
               </table>
             </div>

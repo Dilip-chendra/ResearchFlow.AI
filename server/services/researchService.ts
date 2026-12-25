@@ -1102,23 +1102,31 @@ export const researchService = {
           workspaceId: resolvedWsId,
         });
 
-        const channelDrafts = await aiService.generateChannelDrafts({
-          businessName: job.businessName,
-          campaignBrief: briefResult,
-          evidenceList: aiEvidence,
-          workspaceId: resolvedWsId,
-        });
+        const campaignElapsedAfterBrief = Date.now() - campaignStageStart;
+        const channelDrafts =
+          campaignElapsedAfterBrief > 7_500
+            ? aiService.heuristicChannelDrafts({
+                businessName: job.businessName,
+                campaignBrief: briefResult,
+                evidenceList: aiEvidence,
+              })
+            : await aiService.generateChannelDrafts({
+                businessName: job.businessName,
+                campaignBrief: briefResult,
+                evidenceList: aiEvidence,
+                workspaceId: resolvedWsId,
+              });
 
-        // Skip extra AI roundtrip if campaign generation already used > 18s so serverless budget stays well under 60s
+        // Preserve strict <12s serverless stage budget for Vercel Hobby reliability
         const qualityScorecard =
-          Date.now() - campaignStageStart > 18_000
+          Date.now() - campaignStageStart > 8_500
             ? aiService.heuristicQualityReview({
                 businessName: job.businessName,
                 campaignBrief: briefResult,
                 channelDrafts,
                 evidenceList: aiEvidence,
                 mode: 'SKIPPED_BUDGET',
-                note: 'AI quality evaluation skipped to stay within serverless stage budget; scored using deterministic rubric.',
+                note: 'Scored with structured evidence review to complete within cloud stage budget.',
               })
             : await aiService.evaluateCampaignQuality({
                 businessName: job.businessName,

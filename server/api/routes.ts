@@ -459,6 +459,9 @@ const handleGetProfile = async (req: Request, res: Response) => {
   if (isDemo) {
     ensureDemoSandboxPopulated(ephemWsId || DEMO_WORKSPACE_ID);
   }
+  if (!isDemo && db.getWorkspacesForUser(user.id).length === 0) {
+    await db.syncIncrementalFromNeon(true);
+  }
   const workspaces = isDemo
     ? [db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID)].filter(Boolean)
     : db.getWorkspacesForUser(user.id);
@@ -748,6 +751,7 @@ apiRouter.post(['/auth/signup', '/auth/register'], async (req: Request, res: Res
     }
 
     const workspaces = db.getWorkspacesForUser(user.id);
+    await db.flushNeonWrites();
     productAnalyticsService.recordEvent('signup_completed', activeWorkspaceId || workspaces[0]?.id || 'anonymous');
 
     res.json({
@@ -858,9 +862,10 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
 });
 
 // Ephemeral Per-Session Demo Sandbox endpoint (strictly isolated per anonymous visitor session!)
-apiRouter.post('/auth/demo', (_req: Request, res: Response) => {
+apiRouter.post('/auth/demo', async (_req: Request, res: Response) => {
   const demoSession = db.createEphemeralDemoSession();
   ensureDemoSandboxPopulated(demoSession.workspace.id);
+  await db.flushNeonWrites();
   res.json({
     user: demoSession.user,
     token: demoSession.token,
@@ -1104,7 +1109,7 @@ apiRouter.get('/workspaces', (req: Request, res: Response) => {
   res.json(workspaces);
 });
 
-apiRouter.post('/workspaces', (req: Request, res: Response) => {
+apiRouter.post('/workspaces', async (req: Request, res: Response) => {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Unauthenticated' });
   if (user.id === 'usr_demo_founder') {
@@ -1138,6 +1143,7 @@ apiRouter.post('/workspaces', (req: Request, res: Response) => {
     joinedAt: new Date().toISOString(),
   });
 
+  await db.flushNeonWrites();
   res.json(ws);
 });
 
@@ -1345,6 +1351,9 @@ Return STRICT JSON only matching this format:
 
 apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req);
+  if (!wsId) {
+    return res.status(400).json({ error: 'Please complete your workspace setup before starting research.' });
+  }
   const {
     businessName,
     businessDescription,
@@ -1431,9 +1440,18 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
       },
       wsId
     );
-    // Deduct run from quota
+    try {
+      await db.persistResearchJobDurable(job, db.listSources(job.id));
+    } catch (persistErr: any) {
+      db.deleteResearchJob(job.id, wsId);
+      logger.error('Failed durable research job persistence:', persistErr?.message || persistErr);
+      return res.status(503).json({
+        error: 'We are having trouble saving your research right now. Please try again.',
+        code: 'DB_UNAVAILABLE',
+      });
+    }
+    // Deduct run from quota only after durable DB commit succeeded
     entitlementEngine.consume(wsId, 'RESEARCH_RUN', 1);
-    await db.flushNeonWrites();
     res.json(job);
   } catch (err: any) {
     logger.error('Failed to create research job', err);

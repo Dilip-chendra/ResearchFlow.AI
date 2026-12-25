@@ -343,7 +343,7 @@ export const Phase4CompoundingTab: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-3">
           <div>
             <h3 className="text-sm font-bold text-zinc-900 inline-flex items-center gap-1.5">
-              <Database className="w-4 h-4 text-[#0B5D4B]" /> Temporal Observation Ledger & Storage Governance
+              <Database className="w-4 h-4 text-[#0B5D4B]" /> Market Changes Over Time &amp; Saved History
             </h3>
             <p className="text-[11px] text-zinc-500">
               {bundle.governance.observationsCount} / {bundle.governance.maxObservationsBudget} workspace cap • {(bundle.governance.estimatedStorageBytes / 1024).toFixed(1)} KB compact JSON •{' '}

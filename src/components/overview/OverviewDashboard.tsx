@@ -161,7 +161,7 @@ export const OverviewDashboard: React.FC = () => {
               onClick={() => setIsNewResearchModalOpen(true)}
               leftIcon={<Plus className="w-4 h-4" />}
             >
-              New Research Sprint
+              New Research
             </Button>
           </>
         }
@@ -193,13 +193,13 @@ export const OverviewDashboard: React.FC = () => {
             <div className="bg-white border border-[#E2E8F0] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-3 text-[#334155]">
                 <span className="font-semibold text-[#0B5D4B] inline-flex items-center gap-1">
-                  <Compass className="w-3.5 h-3.5" /> Framework: {String(biCommandSummary.industrySlug || 'b2b_saas').replace(/_/g, ' ')}
+                  <Compass className="w-3.5 h-3.5" /> Focus: {String(biCommandSummary.industrySlug || 'b2b_saas').replace(/_/g, ' ')}
                 </span>
-                <span>• {biCommandSummary.activeWatchlistsCount || 0} Watchlists</span>
-                <span>• {biCommandSummary.unreadFeedCount || 0} Unread BI Signals</span>
+                <span>• {biCommandSummary.activeWatchlistsCount || 0} Monitored Topics</span>
+                <span>• {biCommandSummary.unreadFeedCount || 0} Unread Business Updates</span>
                 {biCommandSummary.topOpportunity && (
                   <span className="text-[#0F172A] font-medium">
-                    • Top Wedge: {biCommandSummary.topOpportunity.title} ({biCommandSummary.topOpportunity.compositeScore}/100)
+                    • Top Opportunity: {biCommandSummary.topOpportunity.title} ({biCommandSummary.topOpportunity.compositeScore}/100)
                   </span>
                 )}
               </div>
@@ -208,7 +208,7 @@ export const OverviewDashboard: React.FC = () => {
                 onClick={() => setActiveView('bi-hub')}
                 className="px-3 py-1.5 rounded-lg bg-[#0B5D4B] hover:bg-[#084739] text-white font-semibold shrink-0 cursor-pointer"
               >
-                Open BI Copilot &amp; Watchlists →
+                Open Business Insights &amp; Monitors →
               </button>
             </div>
           )}

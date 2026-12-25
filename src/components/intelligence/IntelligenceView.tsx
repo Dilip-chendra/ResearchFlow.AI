@@ -140,15 +140,15 @@ export const IntelligenceView: React.FC = () => {
       ) : jobs.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-2xl border border-zinc-200 space-y-4 shadow-2xs">
           <BrainCircuit className="w-10 h-10 text-zinc-400 mx-auto" />
-          <h3 className="text-sm font-bold text-zinc-900">No Research Sprints Found</h3>
+          <h3 className="text-sm font-bold text-zinc-900">No Completed Research Found</h3>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-            Start your first competitive research sprint to automatically synthesize positioning gaps, SWOT analysis, and audience signals.
+            Start your first research project to uncover competitor positioning gaps, strengths, and customer insights.
           </p>
           <button
             onClick={() => setActiveView('research')}
             className="px-4 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
           >
-            Create Research Sprint
+            Start Research
           </button>
         </div>
       ) : (

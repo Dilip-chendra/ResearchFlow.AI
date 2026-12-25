@@ -241,7 +241,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
             Intelligence Advantage Center
           </HeadlineEntrance>
           <p className="text-sm text-zinc-600 mt-1">
-            Persistent ResearchFlow Intelligence Graph (RIG), Temporal Market Memory (TMM), Evidence Provenance, and Closed-Loop Decision Learning for{' '}
+            Connected Market Map, Changes Over Time, Source Reliability, and Past Decision Outcomes for{' '}
             <span className="font-semibold text-zinc-800">{overview?.workspaceName || activeWorkspace?.name}</span>.
           </p>
         </div>
@@ -801,7 +801,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
                     </div>
                   </div>
                   <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200">
-                    <div className="text-zinc-500">Entity Resolution Acc</div>
+                    <div className="text-zinc-500">Entity Match Accuracy</div>
                     <div className="text-lg font-bold text-zinc-900">{Math.round(benchmark.entityResolutionAccuracy * 100)}%</div>
                   </div>
                   <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200">

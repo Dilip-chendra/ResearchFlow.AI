@@ -1443,6 +1443,35 @@ var init_neonAdapter = __esm({
         }
       }
       /**
+       * Strictly persists a research job and rethrows any database failure so callers
+       * never falsely report success when Postgres rejects a write.
+       */
+      async saveResearchJobStrict(job) {
+        if (!this.sql) return;
+        await this.ensureSchema();
+        const wsId = this.requireWsId(job.workspaceId, "saveResearchJobStrict");
+        await this.sql.transaction([
+          this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+          this.sql`
+        INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
+        VALUES (
+          ${job.id},
+          ${wsId},
+          ${job.status},
+          ${job.businessName || ""},
+          ${job.createdAt},
+          ${job.startedAt || job.createdAt},
+          ${JSON.stringify(job)}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          query = EXCLUDED.query,
+          updated_at = NOW(),
+          data = EXCLUDED.data
+      `
+        ]);
+      }
+      /**
        * Persists a research source to Neon Postgres with strict workspace RLS scoping.
        */
       async saveSource(source) {
@@ -2670,12 +2699,30 @@ var init_store = __esm({
         return Boolean(workspaceId && workspaceId.startsWith("ws_demo_sess_"));
       }
       persistEntity(collection, id, workspaceId, data) {
-        if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
+        if (!neonAdapter.isAvailable() || !id) return;
         this.trackNeonWrite(neonAdapter.upsertEntity(collection, id, workspaceId, data), `upsertEntity:${collection}`);
       }
       removeEntity(collection, id, workspaceId) {
-        if (!neonAdapter.isAvailable() || !id || this.isEphemeralDemoWorkspaceId(workspaceId)) return;
+        if (!neonAdapter.isAvailable() || !id) return;
         this.trackNeonWrite(neonAdapter.deleteEntity(collection, id, workspaceId), `deleteEntity:${collection}`);
+      }
+      /**
+       * Synchronously commits a newly created research job and its initial sources to Neon
+       * so read-after-write across stateless serverless instances is guaranteed.
+       */
+      async persistResearchJobDurable(job, sources) {
+        if (!neonAdapter.isAvailable()) return;
+        await neonAdapter.saveResearchJobStrict(job);
+        await neonAdapter.upsertEntity("research_jobs", job.id, job.workspaceId, job);
+        await Promise.all([
+          ...sources.map((s) => neonAdapter.saveSource(s)),
+          ...sources.map((s) => neonAdapter.upsertEntity("sources", s.id, s.workspaceId || job.workspaceId, s))
+        ]);
+        await this.flushNeonWrites();
+        const verified = await neonAdapter.getResearchJobBundle(job.id);
+        if (!verified.job || verified.job.id !== job.id) {
+          throw new Error("Research job write verification failed across database connection.");
+        }
       }
       applyEntityRecord(rec) {
         const { collection, id, deleted, data } = rec;
@@ -4116,6 +4163,10 @@ var init_store = __esm({
         };
         if (!existing) {
           this.workspaces.set(sessWsId, sessWorkspace);
+          if (neonAdapter.isAvailable()) {
+            this.trackNeonWrite(neonAdapter.saveWorkspace(sessWorkspace), "saveDemoWorkspace");
+            this.persistEntity("workspaces", sessWorkspace.id, sessWorkspace.id, sessWorkspace);
+          }
         }
         this.seedWarRoomForWorkspace(sessWsId);
         this.seedCompanyIntelligenceForWorkspace(sessWsId);
@@ -4636,7 +4687,7 @@ var init_store = __esm({
       saveResearchJob(job) {
         this.researchJobs.set(job.id, job);
         this.scheduleSave();
-        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
+        if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveResearchJob(job), "saveResearchJob");
           this.persistEntity("research_jobs", job.id, job.workspaceId, job);
         }
@@ -4650,7 +4701,7 @@ var init_store = __esm({
           if (progressPercent !== void 0) job.progressPercent = progressPercent;
           this.researchJobs.set(jobId, job);
           this.scheduleSave();
-          if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(job.workspaceId)) {
+          if (neonAdapter.isAvailable()) {
             this.trackNeonWrite(neonAdapter.saveResearchJob(job), "saveResearchJob");
             this.persistEntity("research_jobs", job.id, job.workspaceId, job);
           }
@@ -4709,7 +4760,7 @@ var init_store = __esm({
       saveSource(source) {
         this.sources.set(source.id, source);
         this.scheduleSave();
-        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(source.workspaceId)) {
+        if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveSource(source), "saveSource");
           this.persistEntity("sources", source.id, source.workspaceId || null, source);
         }
@@ -4725,7 +4776,7 @@ var init_store = __esm({
       saveEvidence(evidence) {
         this.evidence.set(evidence.id, evidence);
         this.scheduleSave();
-        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(evidence.workspaceId)) {
+        if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveEvidence(evidence), "saveEvidence");
           this.persistEntity("evidence", evidence.id, evidence.workspaceId || null, evidence);
         }
@@ -4776,7 +4827,7 @@ var init_store = __esm({
       saveCampaignBrief(brief) {
         this.campaignBriefs.set(brief.id, brief);
         this.scheduleSave();
-        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
+        if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), "saveCampaignBrief");
           this.persistEntity("campaign_briefs", brief.id, brief.workspaceId || null, brief);
         }
@@ -4803,7 +4854,7 @@ var init_store = __esm({
       updateCampaignBrief(brief) {
         this.campaignBriefs.set(brief.id, brief);
         this.saveToDiskSync();
-        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(brief.workspaceId)) {
+        if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveCampaignBrief(brief), "saveCampaignBrief");
           this.persistEntity("campaign_briefs", brief.id, brief.workspaceId || null, brief);
         }
@@ -4815,7 +4866,7 @@ var init_store = __esm({
         const res = this.campaignBriefs.delete(id);
         if (res) {
           this.saveToDiskSync();
-          if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(existing.workspaceId)) {
+          if (neonAdapter.isAvailable()) {
             this.trackNeonWrite(neonAdapter.deleteCampaignBrief(id, existing.workspaceId), "deleteCampaignBrief");
           }
         }
@@ -4825,7 +4876,7 @@ var init_store = __esm({
       saveCampaignAsset(asset) {
         this.campaignAssets.set(asset.id, asset);
         this.scheduleSave();
-        if (neonAdapter.isAvailable() && !this.isEphemeralDemoWorkspaceId(asset.workspaceId)) {
+        if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.saveCampaignAsset(asset), "saveCampaignAsset");
           this.persistEntity("campaign_assets", asset.id, asset.workspaceId || null, asset);
         }
@@ -17238,12 +17289,17 @@ var init_orchestrator = __esm({
           summary: `AI routing initiated for task ${options.taskType} across candidate chain [${candidateChain.slice(0, 3).join(", ")}...]`,
           details: { taskType: options.taskType, mode: this.routingMode, candidates: candidateChain }
         });
-        const perModelBaseTimeout = options.timeoutPerModelMs || 7500;
-        const maxLoopBudgetMs = options.timeoutPerModelMs ? Math.min(Math.max(options.timeoutPerModelMs * 2, 1e4), 2e4) : 14e3;
+        const perModelBaseTimeout = options.timeoutPerModelMs || 6500;
+        const requestedTotal = options.maxTotalMs || options.maxLatencyMs || (options.timeoutPerModelMs ? Math.min(Math.max(options.timeoutPerModelMs * 1.5, 8e3), 12e3) : 1e4);
+        const maxLoopBudgetMs = Math.min(requestedTotal, 12e3);
         for (let i = 0; i < candidateChain.length; i++) {
+          if (options.signal?.aborted) {
+            lastError = "ABORTED";
+            break;
+          }
           const elapsedMs = Date.now() - startTime;
           const remainingBudgetMs = maxLoopBudgetMs - elapsedMs;
-          if (i > 0 && remainingBudgetMs <= 1500) {
+          if (i > 0 && remainingBudgetMs <= 1200) {
             logger.warn(`Orchestrator elapsed ${elapsedMs}ms >= budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back cleanly.`);
             break;
           }
@@ -25033,19 +25089,24 @@ var init_researchService = __esm({
               evidenceList: aiEvidence,
               workspaceId: resolvedWsId
             });
-            const channelDrafts = await aiService.generateChannelDrafts({
+            const campaignElapsedAfterBrief = Date.now() - campaignStageStart;
+            const channelDrafts = campaignElapsedAfterBrief > 7500 ? aiService.heuristicChannelDrafts({
+              businessName: job.businessName,
+              campaignBrief: briefResult,
+              evidenceList: aiEvidence
+            }) : await aiService.generateChannelDrafts({
               businessName: job.businessName,
               campaignBrief: briefResult,
               evidenceList: aiEvidence,
               workspaceId: resolvedWsId
             });
-            const qualityScorecard = Date.now() - campaignStageStart > 18e3 ? aiService.heuristicQualityReview({
+            const qualityScorecard = Date.now() - campaignStageStart > 8500 ? aiService.heuristicQualityReview({
               businessName: job.businessName,
               campaignBrief: briefResult,
               channelDrafts,
               evidenceList: aiEvidence,
               mode: "SKIPPED_BUDGET",
-              note: "AI quality evaluation skipped to stay within serverless stage budget; scored using deterministic rubric."
+              note: "Scored with structured evidence review to complete within cloud stage budget."
             }) : await aiService.evaluateCampaignQuality({
               businessName: job.businessName,
               campaignBrief: briefResult,
@@ -37137,6 +37198,9 @@ var handleGetProfile = async (req, res) => {
   if (isDemo) {
     ensureDemoSandboxPopulated(ephemWsId || DEMO_WORKSPACE_ID);
   }
+  if (!isDemo && db.getWorkspacesForUser(user.id).length === 0) {
+    await db.syncIncrementalFromNeon(true);
+  }
   const workspaces = isDemo ? [db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID)].filter(Boolean) : db.getWorkspacesForUser(user.id);
   const activeWsId = isDemo ? ephemWsId || DEMO_WORKSPACE_ID : workspaces[0]?.id || "";
   res.json({
@@ -37375,6 +37439,7 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
       activeWorkspaceId = initialWorkspace.id;
     }
     const workspaces = db.getWorkspacesForUser(user.id);
+    await db.flushNeonWrites();
     productAnalyticsService.recordEvent("signup_completed", activeWorkspaceId || workspaces[0]?.id || "anonymous");
     res.json({
       user,
@@ -37475,9 +37540,10 @@ apiRouter.post("/auth/login", async (req, res) => {
     activeWorkspaceId: workspaces[0]?.id || ""
   });
 });
-apiRouter.post("/auth/demo", (_req, res) => {
+apiRouter.post("/auth/demo", async (_req, res) => {
   const demoSession = db.createEphemeralDemoSession();
   ensureDemoSandboxPopulated(demoSession.workspace.id);
+  await db.flushNeonWrites();
   res.json({
     user: demoSession.user,
     token: demoSession.token,
@@ -37688,7 +37754,7 @@ apiRouter.get("/workspaces", (req, res) => {
   const workspaces = db.getWorkspacesForUser(user.id);
   res.json(workspaces);
 });
-apiRouter.post("/workspaces", (req, res) => {
+apiRouter.post("/workspaces", async (req, res) => {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: "Unauthenticated" });
   if (user.id === "usr_demo_founder") {
@@ -37720,6 +37786,7 @@ apiRouter.post("/workspaces", (req, res) => {
     avatarUrl: user.avatarUrl,
     joinedAt: (/* @__PURE__ */ new Date()).toISOString()
   });
+  await db.flushNeonWrites();
   res.json(ws);
 });
 apiRouter.get("/workspaces/:id", (req, res) => {
@@ -37899,6 +37966,9 @@ Return STRICT JSON only matching this format:
 });
 apiRouter.post("/research/jobs", async (req, res) => {
   const wsId = getWorkspaceId(req);
+  if (!wsId) {
+    return res.status(400).json({ error: "Please complete your workspace setup before starting research." });
+  }
   const {
     businessName,
     businessDescription,
@@ -37978,8 +38048,17 @@ apiRouter.post("/research/jobs", async (req, res) => {
       },
       wsId
     );
+    try {
+      await db.persistResearchJobDurable(job, db.listSources(job.id));
+    } catch (persistErr) {
+      db.deleteResearchJob(job.id, wsId);
+      logger.error("Failed durable research job persistence:", persistErr?.message || persistErr);
+      return res.status(503).json({
+        error: "We are having trouble saving your research right now. Please try again.",
+        code: "DB_UNAVAILABLE"
+      });
+    }
     entitlementEngine.consume(wsId, "RESEARCH_RUN", 1);
-    await db.flushNeonWrites();
     res.json(job);
   } catch (err) {
     logger.error("Failed to create research job", err);

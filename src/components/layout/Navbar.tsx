@@ -50,6 +50,7 @@ export const Navbar: React.FC = () => {
     user,
     workspaces,
     activeWorkspace,
+    activeResearchJob,
     setActiveWorkspace,
     setIsNewResearchModalOpen,
     setIsOnboardingOpen,
@@ -267,8 +268,37 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Search/Command Palette + Primary CTA + Notifications + User Menu */}
+        {/* Right: Active Research Indicator + Search/Command Palette + Primary CTA + Notifications + User Menu */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {activeResearchJob && !(activeView === 'research' && selectedJobId === activeResearchJob.id) && (
+            <button
+              type="button"
+              id="btn-navbar-active-research"
+              onClick={() => {
+                setSelectedJobId(activeResearchJob.id);
+                setActiveView('research');
+              }}
+              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold text-[#0B5D4B] transition-colors cursor-pointer max-w-[220px]"
+              title={`Open "${activeResearchJob.businessName}"`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  activeResearchJob.status === 'awaiting_review'
+                    ? 'bg-amber-500'
+                    : activeResearchJob.status === 'paused'
+                    ? 'bg-zinc-400'
+                    : 'bg-[#0B5D4B] animate-pulse'
+                }`}
+              />
+              <span className="truncate">
+                {activeResearchJob.status === 'awaiting_review'
+                  ? `Review: ${activeResearchJob.businessName}`
+                  : activeResearchJob.status === 'paused'
+                  ? `Paused: ${activeResearchJob.businessName}`
+                  : `${activeResearchJob.businessName} · ${activeResearchJob.progressPercent || 0}%`}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             id="btn-command-palette"

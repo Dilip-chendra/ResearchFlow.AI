@@ -1194,6 +1194,36 @@ export class NeonDatabaseAdapter {
   }
 
   /**
+   * Strictly persists a research job and rethrows any database failure so callers
+   * never falsely report success when Postgres rejects a write.
+   */
+  public async saveResearchJobStrict(job: ResearchJob): Promise<void> {
+    if (!this.sql) return;
+    await this.ensureSchema();
+    const wsId = this.requireWsId(job.workspaceId, 'saveResearchJobStrict');
+    await this.sql.transaction([
+      this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+      this.sql`
+        INSERT INTO app_research_jobs (id, workspace_id, status, query, created_at, updated_at, data)
+        VALUES (
+          ${job.id},
+          ${wsId},
+          ${job.status},
+          ${job.businessName || ''},
+          ${job.createdAt},
+          ${job.startedAt || job.createdAt},
+          ${JSON.stringify(job)}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          query = EXCLUDED.query,
+          updated_at = NOW(),
+          data = EXCLUDED.data
+      `,
+    ]);
+  }
+
+  /**
    * Persists a research source to Neon Postgres with strict workspace RLS scoping.
    */
   public async saveSource(source: ResearchSource): Promise<void> {

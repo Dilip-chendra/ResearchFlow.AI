@@ -1,7 +1,30 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { Workspace, User, UserSubscription, SubscriptionPlan, QuotaUsageRecord } from '../types';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Workspace, User, UserSubscription, SubscriptionPlan, QuotaUsageRecord, ResearchJob } from '../types';
 import { api, setActiveWorkspaceHeader, setAuthToken, setDemoModeHeader } from '../lib/api';
 import { clearWorkspaceQueryCache, queryClient } from '../lib/queryClient';
+
+export type WorkspaceLifecycleStatus =
+  | 'initializing'
+  | 'auth_required'
+  | 'onboarding_required'
+  | 'ready'
+  | 'error';
+
+export function humanizeUserError(raw?: string): string {
+  const msg = String(raw || '').trim();
+  if (!msg) return 'Something went wrong. Please try again.';
+  const lower = msg.toLowerCase();
+  if (lower.includes('db_unavailable') || lower.includes('database unavailable') || lower.includes('pgrst') || lower.includes('neon')) {
+    return "We're having trouble saving or loading your information. Please try again.";
+  }
+  if (lower.includes('rate_limit_unavailable') || lower.includes('too many') || lower.includes('rate limit')) {
+    return 'The service is temporarily busy. Please try again shortly.';
+  }
+  if (lower.includes('research job') && lower.includes('not found')) {
+    return 'We could not find this research project in your current workspace. Try refreshing or checking your active workspace.';
+  }
+  return msg;
+}
 
 export interface ToastMessage {
   id: string;
@@ -20,6 +43,9 @@ interface WorkspaceContextType {
   user: User | null;
   workspaces: Workspace[];
   activeWorkspace: Workspace | null;
+  workspaceStatus: WorkspaceLifecycleStatus;
+  activeResearchJob: ResearchJob | null;
+  refreshActiveResearch: () => Promise<void>;
   setActiveWorkspace: (ws: Workspace) => void;
   createWorkspace: (data: Partial<Workspace>) => Promise<Workspace>;
   isLoading: boolean;
@@ -188,6 +214,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [subscriptionPlan, setSubscriptionPlan] = useState<SubscriptionPlan | null>(null);
   const [quotaUsage, setQuotaUsage] = useState<QuotaUsageRecord | null>(null);
   const [isPricingModalOpen, setIsPricingModalOpen] = useState<boolean>(false);
+  const [workspaceStatus, setWorkspaceStatus] = useState<WorkspaceLifecycleStatus>(() =>
+    localStorage.getItem('rf_auth_token') || localStorage.getItem('rf_demo_mode') === 'true'
+      ? 'initializing'
+      : 'auth_required'
+  );
+  const [activeResearchJob, setActiveResearchJob] = useState<ResearchJob | null>(null);
+  const recentToastsRef = useRef<Map<string, number>>(new Map());
+  const isNewResearchModalOpenRef = useRef<boolean>(false);
+  isNewResearchModalOpenRef.current = isNewResearchModalOpen;
+  const activeWorkspaceRef = useRef<Workspace | null>(null);
+  activeWorkspaceRef.current = activeWorkspace;
 
   const refreshSubscription = useCallback(async () => {
     try {
@@ -241,11 +278,48 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const addToast = useCallback((text: string, type: 'success' | 'error' | 'info' | 'warning' = 'info') => {
-    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
-    setToasts(prev => [...prev, { id, type, text }]);
+    const cleanText = type === 'error' ? humanizeUserError(text) : String(text || '');
+    const dedupeKey = `${type}:${cleanText.toLowerCase()}`;
+    const now = Date.now();
+    const lastSeen = recentToastsRef.current.get(dedupeKey) || 0;
+    if (now - lastSeen < 4000) return;
+    recentToastsRef.current.set(dedupeKey, now);
+    const id = `toast_${now}_${Math.random().toString(36).slice(2, 5)}`;
+    setToasts(prev => [...prev, { id, type, text: cleanText }]);
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 4500);
+  }, []);
+
+  const refreshActiveResearch = useCallback(async () => {
+    if (!activeWorkspaceRef.current?.id) {
+      setActiveResearchJob(null);
+      return;
+    }
+    try {
+      const list = await api.getResearchJobs();
+      const candidate =
+        list.find((j) =>
+          [
+            'queued',
+            'validating',
+            'researching',
+            'extracting',
+            'normalizing',
+            'analyzing',
+            'generating',
+            'generating_tasks',
+            'quality_check',
+            'validating_output',
+            'paused',
+          ].includes(j.status)
+        ) ||
+        list.find((j) => j.status === 'awaiting_review') ||
+        null;
+      setActiveResearchJob(candidate);
+    } catch {
+      // Quietly ignore polling blip on secondary research activity bar
+    }
   }, []);
 
   const removeToast = useCallback((id: string) => {
@@ -255,8 +329,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setActiveWorkspace = useCallback((ws: Workspace) => {
     clearWorkspaceQueryCache();
     setSelectedJobIdState(null);
+    setActiveResearchJob(null);
     setActiveWorkspaceState(ws);
     setActiveWorkspaceHeader(ws.id);
+    setWorkspaceStatus('ready');
     addToast(`Active workspace: ${ws.name}`, 'info');
   }, [addToast]);
 
@@ -294,20 +370,33 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           } catch {}
         }
         setIsAuthenticated(true);
-        setWorkspaces(data.workspaces || []);
-        if (data.workspaces && data.workspaces.length > 0) {
+        let fetchedWorkspaces = data.workspaces || [];
+        if (fetchedWorkspaces.length === 0 && !isDemoMode) {
+          // Cross-instance consistency retry right after signup/workspace creation before concluding empty
+          await new Promise((r) => setTimeout(r, 500));
+          const retryMe = await api.getMe().catch(() => null);
+          if (retryMe?.workspaces && retryMe.workspaces.length > 0) {
+            fetchedWorkspaces = retryMe.workspaces;
+          }
+        }
+        setWorkspaces(fetchedWorkspaces);
+        if (fetchedWorkspaces.length > 0) {
           const savedWsId = (() => {
             try { return localStorage.getItem('rf_workspace_id'); } catch { return null; }
           })();
-          const preferredId = activeWorkspace?.id || savedWsId;
+          const preferredId = activeWorkspaceRef.current?.id || savedWsId;
           const current = preferredId
-            ? data.workspaces.find(w => w.id === preferredId) || data.workspaces[0]
-            : data.workspaces[0];
+            ? fetchedWorkspaces.find(w => w.id === preferredId) || fetchedWorkspaces[0]
+            : fetchedWorkspaces[0];
           setActiveWorkspaceState(current);
           setActiveWorkspaceHeader(current.id);
-        } else {
-          // If no workspace exists for newly registered user, trigger onboarding
-          setIsOnboardingOpen(true);
+          setWorkspaceStatus('ready');
+          setIsOnboardingOpen(false);
+        } else if (!activeWorkspaceRef.current && !isDemoMode) {
+          setWorkspaceStatus('onboarding_required');
+          if (!isNewResearchModalOpenRef.current) {
+            setIsOnboardingOpen(true);
+          }
         }
       }
     } catch (err: any) {
@@ -332,6 +421,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           localStorage.removeItem('rf_workspace_id');
           localStorage.removeItem('rf_demo_mode');
         } catch {}
+        setWorkspaceStatus('auth_required');
+      } else {
+        setWorkspaceStatus(activeWorkspaceRef.current ? 'ready' : 'error');
       }
     } finally {
       setIsLoading(false);
@@ -383,10 +475,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         userWorkspaces[0];
       setActiveWorkspaceState(targetWs);
       setActiveWorkspaceHeader(targetWs.id);
+      setWorkspaceStatus('ready');
       setIsOnboardingOpen(false);
     } else {
       setActiveWorkspaceState(null);
       setActiveWorkspaceHeader(null);
+      setWorkspaceStatus('onboarding_required');
       setIsOnboardingOpen(true);
     }
     syncBrowserUrl('overview', null);
@@ -504,6 +598,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     clearScopedClientSession();
     setUser(null);
     setIsAuthenticated(false);
+    setWorkspaceStatus('auth_required');
+    setActiveResearchJob(null);
     syncBrowserUrl('overview', null);
     addToast('Signed out successfully.', 'info');
   };
@@ -691,9 +787,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       refreshWorkspaces();
       refreshSubscription();
     } else {
+      setWorkspaceStatus('auth_required');
       setIsLoading(false);
     }
   }, [refreshSubscription]);
+
+  // Keep navbar active research status synchronized across screens
+  useEffect(() => {
+    if (!isAuthenticated || !activeWorkspace?.id) return;
+    refreshActiveResearch();
+    const isRunning = activeResearchJob && [
+      'queued', 'validating', 'researching', 'extracting', 'normalizing',
+      'analyzing', 'generating', 'generating_tasks', 'quality_check', 'validating_output',
+    ].includes(activeResearchJob.status);
+    if (!isRunning) return;
+    const timer = setInterval(refreshActiveResearch, 5000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, activeWorkspace?.id, activeResearchJob?.id, activeResearchJob?.status, refreshActiveResearch]);
 
   const toastCtxValue = useMemo(() => ({ toasts, removeToast }), [toasts, removeToast]);
 
@@ -702,6 +812,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       user,
       workspaces,
       activeWorkspace,
+      workspaceStatus,
+      activeResearchJob,
+      refreshActiveResearch,
       setActiveWorkspace,
       createWorkspace,
       isLoading,
@@ -742,6 +855,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       user,
       workspaces,
       activeWorkspace,
+      workspaceStatus,
+      activeResearchJob,
+      refreshActiveResearch,
       setActiveWorkspace,
       isLoading,
       isAuthenticated,

@@ -7,7 +7,7 @@ import { Building, Target, Compass, X, Sparkles, CheckCircle2, ArrowRight, Arrow
 const DRAFT_KEY = 'rf_onboarding_draft_v2';
 
 export const OnboardingModal: React.FC = () => {
-  const { isOnboardingOpen, setIsOnboardingOpen, createWorkspace, addToast, setActiveView, setIsNewResearchModalOpen } = useWorkspace();
+  const { isOnboardingOpen, setIsOnboardingOpen, createWorkspace, workspaces, addToast, setActiveView, setIsNewResearchModalOpen } = useWorkspace();
 
   const [step, setStep] = useState<number>(1);
   const [workspaceName, setWorkspaceName] = useState('');
@@ -128,12 +128,16 @@ export const OnboardingModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-slate-100 flex flex-col max-h-[90vh]">
-        <button
-          onClick={() => setIsOnboardingOpen(false)}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        {workspaces.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setIsOnboardingOpen(false)}
+            className="absolute top-4 right-4 text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="Close workspace setup"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
 
         {/* Header & Step Indicator */}
         <div className="flex items-center gap-3 mb-4">
@@ -142,7 +146,7 @@ export const OnboardingModal: React.FC = () => {
           </div>
           <div>
             <h3 className="text-lg font-bold text-white">Setup Your Growth Workspace</h3>
-            <p className="text-xs text-slate-400">Step {step} of 3 • Guided Setup</p>
+            <p className="text-xs text-slate-400">Step {step} of 3 • Quick Workspace Setup</p>
           </div>
         </div>
 
@@ -323,7 +327,7 @@ export const OnboardingModal: React.FC = () => {
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back</span>
               </button>
-            ) : (
+            ) : workspaces.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setIsOnboardingOpen(false)}
@@ -331,7 +335,7 @@ export const OnboardingModal: React.FC = () => {
               >
                 Cancel
               </button>
-            )}
+            ) : null}
 
             {step < 3 ? (
               <button

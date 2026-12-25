@@ -193,14 +193,17 @@ export class AIOrchestrator {
     });
 
     // 3. Iterate through candidate chain with bounded total AI latency budget (prevents serverless hangs)
-    const perModelBaseTimeout = options.timeoutPerModelMs || 7_500;
-    const maxLoopBudgetMs = options.timeoutPerModelMs
-      ? Math.min(Math.max(options.timeoutPerModelMs * 2, 10_000), 20_000)
-      : 14_000;
+    const perModelBaseTimeout = options.timeoutPerModelMs || 6_500;
+    const requestedTotal = options.maxTotalMs || options.maxLatencyMs || (options.timeoutPerModelMs ? Math.min(Math.max(options.timeoutPerModelMs * 1.5, 8_000), 12_000) : 10_000);
+    const maxLoopBudgetMs = Math.min(requestedTotal, 12_000);
     for (let i = 0; i < candidateChain.length; i++) {
+      if (options.signal?.aborted) {
+        lastError = 'ABORTED';
+        break;
+      }
       const elapsedMs = Date.now() - startTime;
       const remainingBudgetMs = maxLoopBudgetMs - elapsedMs;
-      if (i > 0 && remainingBudgetMs <= 1500) {
+      if (i > 0 && remainingBudgetMs <= 1200) {
         logger.warn(`Orchestrator elapsed ${elapsedMs}ms >= budget ${maxLoopBudgetMs}ms for ${options.taskType}. Falling back cleanly.`);
         break;
       }

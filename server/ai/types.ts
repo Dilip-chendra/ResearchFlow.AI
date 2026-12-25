@@ -68,7 +68,9 @@ export interface AIOrchestrationOptions {
   preferredModel?: string;
   customFallbackModels?: string[];
   maxLatencyMs?: number;
+  maxTotalMs?: number;
   timeoutPerModelMs?: number;
+  signal?: AbortSignal;
   temperature?: number;
   imageUrls?: string[];
   tools?: any[];

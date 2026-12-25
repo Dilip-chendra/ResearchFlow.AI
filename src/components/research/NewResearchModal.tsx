@@ -31,10 +31,12 @@ export const NewResearchModal: React.FC = () => {
     isNewResearchModalOpen,
     setIsNewResearchModalOpen,
     activeWorkspace,
+    workspaces,
     addToast,
     setSelectedJobId,
     setActiveView,
-    refreshWorkspaces
+    setIsOnboardingOpen,
+    refreshActiveResearch
   } = useWorkspace();
 
   const [businessName, setBusinessName] = useState(activeWorkspace?.businessName || '');
@@ -73,6 +75,8 @@ export const NewResearchModal: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [researchDepth, setResearchDepth] = useState<'quick' | 'detailed' | 'deep'>('detailed');
+  const [showAdvancedModel, setShowAdvancedModel] = useState(false);
   const [showVoiceDictation, setShowVoiceDictation] = useState(false);
   const [activeDictationTarget, setActiveDictationTarget] = useState<
     'businessDescription' | 'campaignObjective' | 'targetAudience' | 'notes'
@@ -346,48 +350,74 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setValidationError(null);
 
+    if (!activeWorkspace?.id) {
+      setValidationError('Please finish setting up your workspace before starting research.');
+      if (workspaces.length === 0) {
+        setIsOnboardingOpen(true);
+      }
+      return;
+    }
     if (!businessName.trim() || !businessDescription.trim()) {
-      setValidationError('Business Name and Description are required.');
+      setValidationError('Please tell us your company, product, or research topic and brief overview.');
       return;
     }
     if (!campaignObjective.trim()) {
-      setValidationError('Campaign Objective is required.');
+      setValidationError('Please enter the main question or goal you want this research to answer.');
       return;
     }
     if (competitorUrls.length === 0) {
-      setValidationError('At least one Competitor URL is required. Upload a file, paste links, or use AI Auto-Discover.');
+      setValidationError('Please include at least one reference or competitor link (or use Auto-Discover below).');
       return;
     }
 
     try {
       setSubmitting(true);
+      const depthLabel =
+        researchDepth === 'quick'
+          ? 'Quick overview'
+          : researchDepth === 'deep'
+          ? 'Deep analysis'
+          : 'Detailed research';
       const combinedDescription = researchNotes.trim()
-        ? `${businessDescription.trim()}\n\n[Dictated Research Directives & Notes]:\n${researchNotes.trim()}`
-        : businessDescription;
+        ? `${businessDescription.trim()}\n\n[Research Depth: ${depthLabel}]\n${researchNotes.trim()}`
+        : `${businessDescription.trim()}`;
 
       const job = await api.createResearchJob({
-        businessName,
+        businessName: businessName.trim(),
         businessDescription: combinedDescription,
-        campaignObjective,
-        targetAudience,
+        campaignObjective: campaignObjective.trim(),
+        targetAudience: targetAudience.trim() || 'Target customers and decision makers',
         competitorUrls,
         preferredModel,
       });
 
-      // Run fast stage-1 validation (~50ms) synchronously before mounting JobDetailView so stage polling starts without /run vs /advance lock contention
-      await api.runResearchJob(job.id, 'step').catch((err) => {
-        console.warn('Initial stage validation kickoff warning:', err?.message || err);
-      });
+      if (!job?.id) {
+        throw new Error("We're having trouble saving your research right now. Please try again.");
+      }
 
-      addToast(`Created research job with ${competitorUrls.length} source(s). Running pipeline...`, 'success');
+      let executionStarted = true;
+      try {
+        await api.runResearchJob(job.id, 'step');
+      } catch (runErr: any) {
+        executionStarted = false;
+        console.warn('Initial stage start warning:', runErr?.message || runErr);
+      }
+
+      addToast(
+        executionStarted
+          ? `Research saved and started with ${competitorUrls.length} source(s).`
+          : 'Research saved. Open it anytime to start or resume.',
+        executionStarted ? 'success' : 'info'
+      );
       setIsNewResearchModalOpen(false);
       setSelectedJobId(job.id);
       setActiveView('research');
-      refreshWorkspaces().catch(() => {});
+      refreshActiveResearch().catch(() => {});
     } catch (err: any) {
-      setValidationError(err.message || 'Failed to initialize research job.');
+      setValidationError(err.message || "We couldn't save your research right now. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -401,15 +431,15 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm sm:text-base font-bold text-zinc-900">
-                Create Competitive Research Sprint
+                What would you like to research?
               </h3>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <Layers className="w-3 h-3 text-emerald-600" />
-                Bulk Ingestion Ready
+                Saved &amp; Traceable
               </span>
             </div>
             <p className="text-[11px] sm:text-xs text-zinc-600">
-              Bulk import competitor URLs from files, text, or 1-click AI discovery for automated SWOT and campaign assets.
+              Describe your business goal or competitors in plain English to uncover evidence-backed insights and next steps.
             </p>
           </div>
           <button
@@ -586,34 +616,70 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
             </div>
           )}
 
-          {/* AI Research Model Selector */}
-          <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <label htmlFor="research-model-selector" className="font-bold text-zinc-800 text-xs block">
-                AI Model Routing (dl.new / Workspace)
-              </label>
-              <span className="text-[11px] text-zinc-500">
-                Defaults to DeepSeek V4.1 Flash on the free tier with automatic failover.
-              </span>
+          {/* Research Depth Cards + Progressive Disclosure for AI Model Routing */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-zinc-800">Research Depth</label>
+              <button
+                type="button"
+                onClick={() => setShowAdvancedModel(!showAdvancedModel)}
+                className="text-[11px] font-semibold text-[#0B5D4B] hover:underline cursor-pointer"
+              >
+                {showAdvancedModel ? 'Hide advanced AI settings' : 'Advanced AI settings'}
+              </button>
             </div>
-            <select
-              id="research-model-selector"
-              value={preferredModel}
-              onChange={(e) => setPreferredModel(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
-            >
-              <optgroup label="dl.new Multi-Model Gateway">
-                <option value="deepseek/deepseek-v4.1-flash-1017">DeepSeek V4.1 Flash (Free • Default)</option>
-                <option value="moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro (Complex Reasoning)</option>
-                <option value="z-ai/glm-5.3-flash">GLM 5.3 Flash (Structured Extraction)</option>
-                <option value="tencent/hy4-flash">Hy4 Flash (High-Throughput Lightweight)</option>
-              </optgroup>
-              <optgroup label="Additional Configured Providers">
-                <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
-                <option value="openrouter/free">OpenRouter Free Auto-Router</option>
-                <option value="qwen4-max">BANSOS Qwen4 Max</option>
-              </optgroup>
-            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { id: 'quick', title: 'Quick Overview', desc: 'Fast snapshot of key competitor facts & gaps.' },
+                { id: 'detailed', title: 'Detailed Research', desc: 'Balanced source checks, findings, and recommendations.' },
+                { id: 'deep', title: 'Deep Analysis', desc: 'Full source review, messaging, and execution plan.' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setResearchDepth(opt.id as any)}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    researchDepth === opt.id
+                      ? 'border-[#0B5D4B] bg-emerald-50/60 text-zinc-900'
+                      : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-white'
+                  }`}
+                >
+                  <div className="font-bold text-xs">{opt.title}</div>
+                  <div className="text-[10px] text-zinc-500 mt-0.5">{opt.desc}</div>
+                </button>
+              ))}
+            </div>
+
+            {showAdvancedModel && (
+              <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <label htmlFor="research-model-selector" className="font-bold text-zinc-800 text-xs block">
+                    AI Model Preference
+                  </label>
+                  <span className="text-[11px] text-zinc-500">
+                    Automatic free-tier failover is enabled by default.
+                  </span>
+                </div>
+                <select
+                  id="research-model-selector"
+                  value={preferredModel}
+                  onChange={(e) => setPreferredModel(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-[#0B5D4B]"
+                >
+                  <optgroup label="Default Free Multi-Model Routing">
+                    <option value="deepseek/deepseek-v4.1-flash-1017">DeepSeek V4.1 Flash (Default)</option>
+                    <option value="moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro (Complex Reasoning)</option>
+                    <option value="z-ai/glm-5.3-flash">GLM 5.3 Flash (Structured Extraction)</option>
+                    <option value="tencent/hy4-flash">Hy4 Flash (Lightweight)</option>
+                  </optgroup>
+                  <optgroup label="Additional Configured Providers">
+                    <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
+                    <option value="openrouter/free">OpenRouter Free Auto-Router</option>
+                    <option value="qwen4-max">BANSOS Qwen4 Max</option>
+                  </optgroup>
+                </select>
+              </div>
+            )}
           </div>
 
           {/* ========================================================= */}
@@ -923,7 +989,7 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
           {/* Modal Footer */}
           <div className="pt-4 border-t border-zinc-200 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
             <span className="text-[11px] text-zinc-600 text-center sm:text-left">
-              Ready to extract verified evidence from {competitorUrls.length} source(s)
+              Ready to gather verified facts from {competitorUrls.length} source(s)
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -939,7 +1005,7 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
                 disabled={submitting || competitorUrls.length === 0}
                 className="flex-1 sm:flex-initial px-4 sm:px-5 py-2 bg-[#0B5D4B] hover:bg-[#084739] text-white rounded-lg font-bold shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-50 min-h-[40px] cursor-pointer"
               >
-                <span>{submitting ? 'Initializing Pipeline...' : `Launch Research (${competitorUrls.length})`}</span>
+                <span>{submitting ? 'Saving & Starting...' : `Start Research (${competitorUrls.length})`}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

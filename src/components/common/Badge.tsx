@@ -130,22 +130,22 @@ export const StatusBadge: React.FC<{ status: JobStatus | string }> = ({ status }
     const humanized = (() => {
       switch (normStatus) {
         case 'queued': return 'Queued';
-        case 'validating': return 'Checking Sources';
-        case 'researching': return 'Collecting Sources';
-        case 'extracting': return 'Extracting Claims';
-        case 'normalizing': return 'Checking Conflicts';
-        case 'analyzing': return 'Synthesizing Market';
-        case 'generating': return 'Drafting Strategy';
-        case 'generating_tasks': return 'Planning Actions';
+        case 'validating': return 'Preparing';
+        case 'researching': return 'Collecting Info';
+        case 'extracting': return 'Gathering Facts';
+        case 'normalizing': return 'Checking Accuracy';
+        case 'analyzing': return 'Analyzing Evidence';
+        case 'generating': return 'Preparing Recommendations';
+        case 'generating_tasks': return 'Creating Action Plan';
         case 'quality_check':
-        case 'validating_output': return 'Quality Check';
+        case 'validating_output': return 'Finalizing Report';
         case 'awaiting_review': return 'Ready for Review';
         case 'approved':
         case 'completed': return 'Completed';
-        case 'partial': return 'Partially Completed';
-        case 'paused': return 'Waiting for Provider';
-        case 'failed': return 'Failed';
-        case 'rejected': return 'Rejected';
+        case 'partial': return 'Partial Results';
+        case 'paused': return 'Paused (Saved)';
+        case 'failed': return 'Needs Attention';
+        case 'rejected': return 'Needs Changes';
         case 'cancelled': return 'Cancelled';
         case 'archived': return 'Archived';
         default: return (status || 'Draft').replace(/_/g, ' ');
