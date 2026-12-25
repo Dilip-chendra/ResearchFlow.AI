@@ -380,6 +380,9 @@ export interface QualityReviewScorecard {
   issues: string[];
   suggestedImprovements: string[];
   reviewedAt: string;
+  evaluationMode?: 'AI_AUDITED' | 'DETERMINISTIC_FALLBACK' | 'SKIPPED_BUDGET';
+  evaluationNote?: string;
+  evaluatorModel?: string;
 }
 
 export interface ValidationReport {

@@ -3194,7 +3194,7 @@ export class PersistentDatabaseStore {
     const res = this.templates.delete(id);
     if (res) {
       this.scheduleSave();
-      this.removeEntity('templates', id);
+      this.removeEntity('templates', id, workspaceId);
     }
     return res;
   }
@@ -4756,7 +4756,7 @@ export class PersistentDatabaseStore {
     if (prop && prop.workspaceId === workspaceId) {
       this.digitalProperties.delete(id);
       this.scheduleSave();
-      this.removeEntity('digital_properties', id);
+      this.removeEntity('digital_properties', id, workspaceId);
       return true;
     }
     return false;
@@ -4782,7 +4782,7 @@ export class PersistentDatabaseStore {
     if (profile && profile.workspaceId === workspaceId) {
       this.leadershipProfiles.delete(id);
       this.scheduleSave();
-      this.removeEntity('leadership_profiles', id);
+      this.removeEntity('leadership_profiles', id, workspaceId);
       return true;
     }
     return false;
@@ -4808,7 +4808,7 @@ export class PersistentDatabaseStore {
     if (prod && prod.workspaceId === workspaceId) {
       this.productDeepProfiles.delete(id);
       this.scheduleSave();
-      this.removeEntity('product_deep_profiles', id);
+      this.removeEntity('product_deep_profiles', id, workspaceId);
       return true;
     }
     return false;
@@ -5067,7 +5067,7 @@ export class PersistentDatabaseStore {
     if (deleted) this.scheduleSave();
     if (neonAdapter.isAvailable()) {
       this.trackNeonWrite(neonAdapter.deleteBYOKKey(workspaceId, provider), 'deleteBYOKKey');
-      this.removeEntity('byok_keys', key);
+      this.removeEntity('byok_keys', key, workspaceId);
     }
     return deleted;
   }
@@ -5224,7 +5224,7 @@ export class PersistentDatabaseStore {
   deleteBansosConfig(workspaceId: string): void {
     this.bansosConfigs.delete(workspaceId);
     this.scheduleSave();
-    this.removeEntity('bansos_configs', workspaceId);
+    this.removeEntity('bansos_configs', workspaceId, workspaceId);
   }
 
   getBansosModelProfile(modelId: string): BansosModelProfile | undefined {
@@ -5320,7 +5320,7 @@ export class PersistentDatabaseStore {
       if (chunk.workspaceId !== workspaceId) continue;
       if (onlyDifferentModelId && chunk.embeddingModelId === onlyDifferentModelId) continue;
       this.vectorIndexChunks.delete(id);
-      this.removeEntity('vector_index_chunks', id);
+      this.removeEntity('vector_index_chunks', id, workspaceId);
       removed++;
     }
     if (removed > 0) this.scheduleSave();

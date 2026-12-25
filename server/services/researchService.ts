@@ -787,6 +787,8 @@ export const researchService = {
 
         const existingFreeUrls = sources.map((s) => s.url);
         const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || 7500);
+        const enrichController = new AbortController();
+        const enrichTimer = setTimeout(() => enrichController.abort(), enrichmentTimeoutMs);
         const [, enrichSettled] = await Promise.allSettled([
           pendingSources.length > 0
             ? mapWithConcurrency(pendingSources, SOURCE_CONCURRENCY, async (src) => {
@@ -817,19 +819,21 @@ export const researchService = {
                 job.lastHeartbeatAt = new Date().toISOString();
               })
             : Promise.resolve(),
-          Promise.race([
-            deterministicToolRouter.enrichResearchContext({
-              workspaceId: resolvedWsId,
-              researchJobId: job.id,
-              businessName: job.businessName,
-              objective: job.campaignObjective,
-              description: job.businessDescription,
-              urls: existingFreeUrls,
-            }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`Deterministic provider enrichment exceeded ${enrichmentTimeoutMs}ms stage budget`)), enrichmentTimeoutMs)
-            ),
-          ]),
+          (async () => {
+            try {
+              return await deterministicToolRouter.enrichResearchContext({
+                workspaceId: resolvedWsId,
+                researchJobId: job.id,
+                businessName: job.businessName,
+                objective: job.campaignObjective,
+                description: job.businessDescription,
+                urls: existingFreeUrls,
+                signal: enrichController.signal,
+              });
+            } finally {
+              clearTimeout(enrichTimer);
+            }
+          })(),
         ]);
 
         const allSourcesAfter = db.listSources(job.id);
@@ -878,9 +882,10 @@ export const researchService = {
               db.saveSource(provSource);
 
               for (const obs of obsList) {
-                if (existingEvIds.has(obs.evidenceId)) continue;
+                const ev = mapObservationToEvidence(obs, job.id, providerSourceId, resolvedWsId);
+                if (existingEvIds.has(ev.id) || existingEvIds.has(obs.evidenceId)) continue;
+                existingEvIds.add(ev.id);
                 existingEvIds.add(obs.evidenceId);
-                const ev = mapObservationToEvidence(obs, job.id, providerSourceId);
                 db.saveEvidence(ev);
                 deterministicEvidenceCount++;
               }
@@ -1111,6 +1116,9 @@ export const researchService = {
                 businessName: job.businessName,
                 campaignBrief: briefResult,
                 channelDrafts,
+                evidenceList: aiEvidence,
+                mode: 'SKIPPED_BUDGET',
+                note: 'AI quality evaluation skipped to stay within serverless stage budget; scored using deterministic rubric.',
               })
             : await aiService.evaluateCampaignQuality({
                 businessName: job.businessName,

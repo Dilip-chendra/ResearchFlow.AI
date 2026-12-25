@@ -845,16 +845,39 @@ Return a JSON object matching this schema:
           workspaceId: params.workspaceId,
           timeoutPerModelMs: 6500,
         },
-        () => this.heuristicQualityReview(params)
+        () =>
+          this.heuristicQualityReview({
+            ...params,
+            mode: 'DETERMINISTIC_FALLBACK',
+            note: 'AI evaluator unavailable or timed out; scored with deterministic rubric.',
+          })
       );
 
       if (result.data && typeof result.data.overallScore === 'number') {
-        return result.data;
+        const isAi = result.usedProvider !== 'heuristic';
+        return {
+          ...result.data,
+          evaluationMode: result.data.evaluationMode || (isAi ? 'AI_AUDITED' : 'DETERMINISTIC_FALLBACK'),
+          evaluatorModel: result.usedModel,
+          evaluationNote:
+            result.data.evaluationNote ||
+            (isAi
+              ? `Audited by ${result.usedProvider}/${result.usedModel}`
+              : 'AI evaluator unavailable; scored with deterministic rubric.'),
+        };
       }
-      return this.heuristicQualityReview(params);
+      return this.heuristicQualityReview({
+        ...params,
+        mode: 'DETERMINISTIC_FALLBACK',
+        note: 'AI evaluator returned incomplete payload; scored with deterministic rubric.',
+      });
     } catch (err) {
       logger.warn('Quality evaluation fell back to heuristic:', err);
-      return this.heuristicQualityReview(params);
+      return this.heuristicQualityReview({
+        ...params,
+        mode: 'DETERMINISTIC_FALLBACK',
+        note: 'AI evaluator errored; scored with deterministic rubric.',
+      });
     }
   },
 
@@ -1952,31 +1975,70 @@ Return a JSON array of actionable task objects.`;
     businessName: string;
     campaignBrief: CampaignBriefResult;
     channelDrafts: ChannelDraftsResult;
+    evidenceList?: Evidence[];
+    mode?: 'DETERMINISTIC_FALLBACK' | 'SKIPPED_BUDGET';
+    note?: string;
   }): QualityReviewScorecard {
+    const evCount = params.evidenceList?.length ?? params.campaignBrief.evidenceReferences?.length ?? 0;
+    const refsCount = params.campaignBrief.evidenceReferences?.length ?? 0;
+    const pillarsCount = params.campaignBrief.supportingMessages?.length ?? 0;
+    const hasChannels = Boolean(
+      params.channelDrafts?.linkedin?.variants?.length &&
+        params.channelDrafts?.email?.emails?.length &&
+        params.channelDrafts?.seo?.topic
+    );
+    const combinedText = `${params.campaignBrief.primaryMessage || ''} ${params.campaignBrief.positioning || ''} ${params.channelDrafts?.linkedin?.hook || ''}`.toLowerCase();
+    const hasCliche = /(stop settling|unlock the power|revolutionize|game[- ]changer)/i.test(combinedText);
+
+    const clamp = (v: number) => Math.round(Math.max(4.0, Math.min(9.6, v)) * 10) / 10;
+    const evidenceGrounding = clamp(6.0 + Math.min(refsCount, 6) * 0.45 + Math.min(evCount, 6) * 0.15);
+    const strategicAlignment = clamp(params.campaignBrief.positioning?.length > 20 ? 7.6 + Math.min(pillarsCount, 3) * 0.4 : 6.4);
+    const audienceRelevance = clamp(params.campaignBrief.audience?.length > 8 ? 7.8 + (params.campaignBrief.coreProblem ? 0.6 : 0) : 6.5);
+    const specificity = clamp(7.0 + Math.min(refsCount, 5) * 0.35 + (hasCliche ? -1.0 : 0.4));
+    const originality = clamp(hasCliche ? 6.2 : 8.4);
+    const clarity = clamp(params.campaignBrief.primaryMessage?.length > 15 ? 8.3 : 6.8);
+    const conversionPotential = clamp(params.campaignBrief.callToAction ? 8.1 : 6.7);
+    const channelFit = clamp(hasChannels ? 8.4 : 6.5);
+
+    const overallScore =
+      Math.round(
+        ((strategicAlignment + audienceRelevance + specificity + evidenceGrounding + originality + clarity + conversionPotential + channelFit) /
+          8) *
+          10
+      ) / 10;
+
     return {
-      overallScore: 9.1,
+      overallScore,
       dimensions: {
-        strategicAlignment: 9.3,
-        audienceRelevance: 9.2,
-        specificity: 8.9,
-        evidenceGrounding: 9.5,
-        originality: 8.8,
-        clarity: 9.4,
-        conversionPotential: 8.7,
-        channelFit: 9.0,
+        strategicAlignment,
+        audienceRelevance,
+        specificity,
+        evidenceGrounding,
+        originality,
+        clarity,
+        conversionPotential,
+        channelFit,
       },
       strengths: [
-        'Directly targets validated competitor vulnerabilities with verified citations',
-        'Maintains distinct, publication-grade voice across LinkedIn, Email, and SEO',
-        'Zero prohibited generic AI clichés or uncorroborated percentage claims',
+        refsCount > 0
+          ? `Grounded in ${refsCount} cited research evidence reference(s)`
+          : 'Structured brief and multi-channel messaging hierarchy assembled',
+        hasChannels
+          ? 'Includes LinkedIn, Email sequence, and SEO channel drafts'
+          : 'Core positioning and primary CTA populated',
+        hasCliche ? 'Contains promotional phrasing requiring copy tightening' : 'Free of flagged generic AI clichés',
       ],
       issues: [
-        'Could include further quantitative benchmark breakdowns in email step 2',
+        ...(refsCount < 2 ? ['Expand direct evidence citations inside campaign proof points'] : []),
+        'Deterministic rubric score (independent LLM quality audit did not run)',
       ],
       suggestedImprovements: [
-        'Incorporate specific time-saving metrics in the tactical LinkedIn post variant',
+        'Validate top 2 competitor claims against live pricing/docs before external publication',
       ],
       reviewedAt: new Date().toISOString(),
+      evaluationMode: params.mode || 'DETERMINISTIC_FALLBACK',
+      evaluatorModel: 'deterministic-rubric-v1',
+      evaluationNote: params.note || 'Scored with deterministic evidence rubric (LLM quality audit skipped or unavailable).',
     };
   },
 

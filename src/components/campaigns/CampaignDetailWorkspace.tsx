@@ -1112,24 +1112,38 @@ export const CampaignDetailWorkspace: React.FC<CampaignDetailWorkspaceProps> = (
               </div>
               <div className="text-right">
                 <div className="text-2xl font-black text-[#0B5D4B]">
-                  {campaign.qualityReview?.overallScore || 9.1}
+                  {campaign.qualityReview?.overallScore ?? '—'}
                   <span className="text-xs font-normal text-zinc-400">/10</span>
                 </div>
-                <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">PUBLICATION GRADE</span>
+                <span
+                  className={`text-[10px] font-bold uppercase tracking-wider ${
+                    campaign.qualityReview?.evaluationMode === 'AI_AUDITED'
+                      ? 'text-emerald-700'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  {campaign.qualityReview?.evaluationMode === 'AI_AUDITED'
+                    ? 'AI AUDITED'
+                    : campaign.qualityReview?.evaluationMode === 'SKIPPED_BUDGET'
+                      ? 'DETERMINISTIC (AI SKIPPED — BUDGET)'
+                      : campaign.qualityReview?.evaluationMode === 'DETERMINISTIC_FALLBACK'
+                        ? 'DETERMINISTIC FALLBACK'
+                        : 'NOT EVALUATED'}
+                </span>
               </div>
             </div>
 
             {/* Dimension Breakdown Sliders */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
               {[
-                { label: 'Strategic Alignment', score: campaign.qualityReview?.dimensions.strategicAlignment || 9.3 },
-                { label: 'Audience Relevance', score: campaign.qualityReview?.dimensions.audienceRelevance || 9.2 },
-                { label: 'Specificity', score: campaign.qualityReview?.dimensions.specificity || 8.9 },
-                { label: 'Evidence Grounding', score: campaign.qualityReview?.dimensions.evidenceGrounding || 9.5 },
-                { label: 'Originality (No Clichés)', score: campaign.qualityReview?.dimensions.originality || 8.8 },
-                { label: 'Clarity & Readability', score: campaign.qualityReview?.dimensions.clarity || 9.4 },
-                { label: 'Conversion Potential', score: campaign.qualityReview?.dimensions.conversionPotential || 8.7 },
-                { label: 'Channel Tone Fit', score: campaign.qualityReview?.dimensions.channelFit || 9.0 },
+                { label: 'Strategic Alignment', score: campaign.qualityReview?.dimensions.strategicAlignment ?? 0 },
+                { label: 'Audience Relevance', score: campaign.qualityReview?.dimensions.audienceRelevance ?? 0 },
+                { label: 'Specificity', score: campaign.qualityReview?.dimensions.specificity ?? 0 },
+                { label: 'Evidence Grounding', score: campaign.qualityReview?.dimensions.evidenceGrounding ?? 0 },
+                { label: 'Originality (No Clichés)', score: campaign.qualityReview?.dimensions.originality ?? 0 },
+                { label: 'Clarity & Readability', score: campaign.qualityReview?.dimensions.clarity ?? 0 },
+                { label: 'Conversion Potential', score: campaign.qualityReview?.dimensions.conversionPotential ?? 0 },
+                { label: 'Channel Tone Fit', score: campaign.qualityReview?.dimensions.channelFit ?? 0 },
               ].map((dim, i) => (
                 <div key={i} className="p-3 bg-zinc-50 rounded-xl border border-zinc-200/60 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">

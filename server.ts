@@ -75,6 +75,11 @@ async function startServer() {
     });
   });
 
+  // Unmatched API endpoints return explicit JSON 404 rather than falling into SPA/Vite middleware
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
   // Vite development middleware or static production serving (RF_SERVE_STATIC=true allows profiling dist/ locally)
   if (process.env.NODE_ENV !== 'production' && process.env.RF_SERVE_STATIC !== 'true') {
     const vite = await createViteServer({

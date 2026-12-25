@@ -5110,7 +5110,7 @@ var init_store = __esm({
         const res = this.templates.delete(id);
         if (res) {
           this.scheduleSave();
-          this.removeEntity("templates", id);
+          this.removeEntity("templates", id, workspaceId);
         }
         return res;
       }
@@ -6494,7 +6494,7 @@ var init_store = __esm({
         if (prop && prop.workspaceId === workspaceId) {
           this.digitalProperties.delete(id);
           this.scheduleSave();
-          this.removeEntity("digital_properties", id);
+          this.removeEntity("digital_properties", id, workspaceId);
           return true;
         }
         return false;
@@ -6515,7 +6515,7 @@ var init_store = __esm({
         if (profile && profile.workspaceId === workspaceId) {
           this.leadershipProfiles.delete(id);
           this.scheduleSave();
-          this.removeEntity("leadership_profiles", id);
+          this.removeEntity("leadership_profiles", id, workspaceId);
           return true;
         }
         return false;
@@ -6536,7 +6536,7 @@ var init_store = __esm({
         if (prod && prod.workspaceId === workspaceId) {
           this.productDeepProfiles.delete(id);
           this.scheduleSave();
-          this.removeEntity("product_deep_profiles", id);
+          this.removeEntity("product_deep_profiles", id, workspaceId);
           return true;
         }
         return false;
@@ -6757,7 +6757,7 @@ var init_store = __esm({
         if (deleted) this.scheduleSave();
         if (neonAdapter.isAvailable()) {
           this.trackNeonWrite(neonAdapter.deleteBYOKKey(workspaceId, provider), "deleteBYOKKey");
-          this.removeEntity("byok_keys", key);
+          this.removeEntity("byok_keys", key, workspaceId);
         }
         return deleted;
       }
@@ -6869,7 +6869,7 @@ var init_store = __esm({
       deleteBansosConfig(workspaceId) {
         this.bansosConfigs.delete(workspaceId);
         this.scheduleSave();
-        this.removeEntity("bansos_configs", workspaceId);
+        this.removeEntity("bansos_configs", workspaceId, workspaceId);
       }
       getBansosModelProfile(modelId) {
         return this.bansosModelProfiles.get(modelId);
@@ -6945,7 +6945,7 @@ var init_store = __esm({
           if (chunk.workspaceId !== workspaceId) continue;
           if (onlyDifferentModelId && chunk.embeddingModelId === onlyDifferentModelId) continue;
           this.vectorIndexChunks.delete(id);
-          this.removeEntity("vector_index_chunks", id);
+          this.removeEntity("vector_index_chunks", id, workspaceId);
           removed++;
         }
         if (removed > 0) this.scheduleSave();
@@ -12598,11 +12598,13 @@ var init_providers = __esm({
 });
 
 // server/connectors/gateway/deterministicToolRouter.ts
-function mapObservationToEvidence(obs, jobId, sourceId) {
+import crypto5 from "crypto";
+function mapObservationToEvidence(obs, jobId, sourceId, workspaceId) {
+  const scopedHash = crypto5.createHash("sha1").update(`${workspaceId || obs.workspaceId}::${jobId}::${obs.evidenceId}`).digest("hex").slice(0, 10);
   return {
-    id: obs.evidenceId,
+    id: `ev_${obs.providerId}_${scopedHash}`,
     researchJobId: jobId,
-    workspaceId: obs.workspaceId,
+    workspaceId: workspaceId || obs.workspaceId,
     sourceId,
     category: obs.category,
     claim: obs.claim,
@@ -12890,7 +12892,8 @@ var init_deterministicToolRouter = __esm({
               researchJobId: params.researchJobId,
               capability: step.capability,
               params: step.params,
-              allowStaleCache: true
+              allowStaleCache: true,
+              signal: params.signal
             })
           )
         );
@@ -19647,15 +19650,33 @@ Return a JSON object matching this schema:
               workspaceId: params.workspaceId,
               timeoutPerModelMs: 6500
             },
-            () => this.heuristicQualityReview(params)
+            () => this.heuristicQualityReview({
+              ...params,
+              mode: "DETERMINISTIC_FALLBACK",
+              note: "AI evaluator unavailable or timed out; scored with deterministic rubric."
+            })
           );
           if (result.data && typeof result.data.overallScore === "number") {
-            return result.data;
+            const isAi = result.usedProvider !== "heuristic";
+            return {
+              ...result.data,
+              evaluationMode: result.data.evaluationMode || (isAi ? "AI_AUDITED" : "DETERMINISTIC_FALLBACK"),
+              evaluatorModel: result.usedModel,
+              evaluationNote: result.data.evaluationNote || (isAi ? `Audited by ${result.usedProvider}/${result.usedModel}` : "AI evaluator unavailable; scored with deterministic rubric.")
+            };
           }
-          return this.heuristicQualityReview(params);
+          return this.heuristicQualityReview({
+            ...params,
+            mode: "DETERMINISTIC_FALLBACK",
+            note: "AI evaluator returned incomplete payload; scored with deterministic rubric."
+          });
         } catch (err) {
           logger.warn("Quality evaluation fell back to heuristic:", err);
-          return this.heuristicQualityReview(params);
+          return this.heuristicQualityReview({
+            ...params,
+            mode: "DETERMINISTIC_FALLBACK",
+            note: "AI evaluator errored; scored with deterministic rubric."
+          });
         }
       },
       /**
@@ -20603,30 +20624,54 @@ Let us know if you would like to test your current profile against live market b
         ];
       },
       heuristicQualityReview(params) {
+        const evCount = params.evidenceList?.length ?? params.campaignBrief.evidenceReferences?.length ?? 0;
+        const refsCount = params.campaignBrief.evidenceReferences?.length ?? 0;
+        const pillarsCount = params.campaignBrief.supportingMessages?.length ?? 0;
+        const hasChannels = Boolean(
+          params.channelDrafts?.linkedin?.variants?.length && params.channelDrafts?.email?.emails?.length && params.channelDrafts?.seo?.topic
+        );
+        const combinedText = `${params.campaignBrief.primaryMessage || ""} ${params.campaignBrief.positioning || ""} ${params.channelDrafts?.linkedin?.hook || ""}`.toLowerCase();
+        const hasCliche = /(stop settling|unlock the power|revolutionize|game[- ]changer)/i.test(combinedText);
+        const clamp = (v) => Math.round(Math.max(4, Math.min(9.6, v)) * 10) / 10;
+        const evidenceGrounding = clamp(6 + Math.min(refsCount, 6) * 0.45 + Math.min(evCount, 6) * 0.15);
+        const strategicAlignment = clamp(params.campaignBrief.positioning?.length > 20 ? 7.6 + Math.min(pillarsCount, 3) * 0.4 : 6.4);
+        const audienceRelevance = clamp(params.campaignBrief.audience?.length > 8 ? 7.8 + (params.campaignBrief.coreProblem ? 0.6 : 0) : 6.5);
+        const specificity = clamp(7 + Math.min(refsCount, 5) * 0.35 + (hasCliche ? -1 : 0.4));
+        const originality = clamp(hasCliche ? 6.2 : 8.4);
+        const clarity = clamp(params.campaignBrief.primaryMessage?.length > 15 ? 8.3 : 6.8);
+        const conversionPotential = clamp(params.campaignBrief.callToAction ? 8.1 : 6.7);
+        const channelFit = clamp(hasChannels ? 8.4 : 6.5);
+        const overallScore = Math.round(
+          (strategicAlignment + audienceRelevance + specificity + evidenceGrounding + originality + clarity + conversionPotential + channelFit) / 8 * 10
+        ) / 10;
         return {
-          overallScore: 9.1,
+          overallScore,
           dimensions: {
-            strategicAlignment: 9.3,
-            audienceRelevance: 9.2,
-            specificity: 8.9,
-            evidenceGrounding: 9.5,
-            originality: 8.8,
-            clarity: 9.4,
-            conversionPotential: 8.7,
-            channelFit: 9
+            strategicAlignment,
+            audienceRelevance,
+            specificity,
+            evidenceGrounding,
+            originality,
+            clarity,
+            conversionPotential,
+            channelFit
           },
           strengths: [
-            "Directly targets validated competitor vulnerabilities with verified citations",
-            "Maintains distinct, publication-grade voice across LinkedIn, Email, and SEO",
-            "Zero prohibited generic AI clich\xE9s or uncorroborated percentage claims"
+            refsCount > 0 ? `Grounded in ${refsCount} cited research evidence reference(s)` : "Structured brief and multi-channel messaging hierarchy assembled",
+            hasChannels ? "Includes LinkedIn, Email sequence, and SEO channel drafts" : "Core positioning and primary CTA populated",
+            hasCliche ? "Contains promotional phrasing requiring copy tightening" : "Free of flagged generic AI clich\xE9s"
           ],
           issues: [
-            "Could include further quantitative benchmark breakdowns in email step 2"
+            ...refsCount < 2 ? ["Expand direct evidence citations inside campaign proof points"] : [],
+            "Deterministic rubric score (independent LLM quality audit did not run)"
           ],
           suggestedImprovements: [
-            "Incorporate specific time-saving metrics in the tactical LinkedIn post variant"
+            "Validate top 2 competitor claims against live pricing/docs before external publication"
           ],
-          reviewedAt: (/* @__PURE__ */ new Date()).toISOString()
+          reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          evaluationMode: params.mode || "DETERMINISTIC_FALLBACK",
+          evaluatorModel: "deterministic-rubric-v1",
+          evaluationNote: params.note || "Scored with deterministic evidence rubric (LLM quality audit skipped or unavailable)."
         };
       },
       heuristicCampaignBrief(params) {
@@ -21124,7 +21169,7 @@ Generate JSON with:
 });
 
 // server/research/fetcher.ts
-import crypto5 from "crypto";
+import crypto6 from "crypto";
 import * as cheerio2 from "cheerio";
 function isUnsafePrivateHost(hostname) {
   const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
@@ -21475,7 +21520,7 @@ Retrieve exact factual descriptions, pricing tiers, core claims, features, targe
         }
         const rawTextSnippet = cleaned.slice(0, this.maxContentLength);
         const wordCount = cleaned.split(/\s+/).length;
-        const contentHash = crypto5.createHash("sha256").update(cleaned).digest("hex").slice(0, 16);
+        const contentHash = crypto6.createHash("sha256").update(cleaned).digest("hex").slice(0, 16);
         return {
           title,
           canonicalUrl,
@@ -21492,7 +21537,7 @@ Retrieve exact factual descriptions, pricing tiers, core claims, features, targe
 });
 
 // server/services/evidenceIntelligenceEngine.ts
-import crypto6 from "crypto";
+import crypto7 from "crypto";
 function normalizeClaimText(text) {
   return (text || "").toLowerCase().replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9$%.\s]/g, " ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -21513,7 +21558,7 @@ function computeTokenJaccard(a, b) {
 }
 function computeCanonicalHash(category, claim) {
   const tokens = Array.from(new Set(tokenizeNormalized(claim))).sort().join("|");
-  return crypto6.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
+  return crypto7.createHash("sha1").update(`${category}::${tokens}`).digest("hex").slice(0, 16);
 }
 function extractDomain(url) {
   if (!url) return "internal-inference";
@@ -22584,7 +22629,7 @@ var init_validationService = __esm({
 });
 
 // server/services/intelligenceGraphService.ts
-import crypto7 from "crypto";
+import crypto8 from "crypto";
 function toConfidenceBand(score) {
   if (score >= 75) return "HIGH";
   if (score >= 45) return "MEDIUM";
@@ -22600,10 +22645,10 @@ function normalizeCanonicalKey(entityType, rawLabel) {
   } else {
     clean = clean.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
   }
-  return clean || crypto7.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
+  return clean || crypto8.createHash("sha1").update(rawLabel || entityType).digest("hex").slice(0, 12);
 }
 function stableId(prefix, workspaceId, parts) {
-  const hash = crypto7.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
+  const hash = crypto8.createHash("sha1").update(`${workspaceId}::${parts.join("::")}`).digest("hex").slice(0, 14);
   return `${prefix}_${hash}`;
 }
 function statesDiffer(a, b) {
@@ -23439,7 +23484,7 @@ var init_intelligenceGraphService = __esm({
           updatedNode.updatedAt = nowIso2;
           db.saveRigNode(updatedNode);
         }
-        const corrId = `corr_${Date.now()}_${crypto7.randomBytes(3).toString("hex")}`;
+        const corrId = `corr_${Date.now()}_${crypto8.randomBytes(3).toString("hex")}`;
         db.saveWorkspaceCorrection({
           id: corrId,
           workspaceId,
@@ -23641,7 +23686,7 @@ __export(vectorRagService_exports, {
   VectorRagService: () => VectorRagService,
   vectorRagService: () => vectorRagService
 });
-import crypto8 from "crypto";
+import crypto9 from "crypto";
 function cosineSimilarity(a, b) {
   if (!a || !b || a.length === 0 || a.length !== b.length) return 0;
   let dot = 0;
@@ -23785,7 +23830,7 @@ ${i.content}`.slice(0, 6e3));
             const item = sliceItems[j];
             const vec = embedRes.embeddings[j];
             if (!vec || vec.length !== dimension) continue;
-            const chunkHash = crypto8.createHash("sha1").update(`${workspaceId}:${item.id}:${usedModel}`).digest("hex").slice(0, 14);
+            const chunkHash = crypto9.createHash("sha1").update(`${workspaceId}:${item.id}:${usedModel}`).digest("hex").slice(0, 14);
             db.upsertVectorChunk({
               id: `vec_${chunkHash}`,
               workspaceId,
@@ -24059,7 +24104,7 @@ Return strict JSON: {"themes": ["Theme 1", ...]}`;
 });
 
 // server/services/researchService.ts
-import crypto9 from "crypto";
+import crypto10 from "crypto";
 function filterAiPermittedEvidence(evidenceList) {
   return evidenceList.filter((e) => !e.providerId || !AI_WORKFLOW_EXCLUDED_PROVIDERS.has(e.providerId));
 }
@@ -24075,12 +24120,12 @@ function getWorkerSigningSecret() {
     throw new Error("SECURITY_CONFIG_ERROR: CRON_SECRET or JWT_SECRET is required in production (fail-closed).");
   }
   if (!ephemeralDevWorkerSecret) {
-    ephemeralDevWorkerSecret = crypto9.randomBytes(32).toString("hex");
+    ephemeralDevWorkerSecret = crypto10.randomBytes(32).toString("hex");
   }
   return deriveDomainSubkey(ephemeralDevWorkerSecret, "rf-worker-dispatch-v1");
 }
 function signWorkerDispatch(jobId, workspaceId, ts) {
-  return crypto9.createHmac("sha256", getWorkerSigningSecret()).update(`${jobId}:${workspaceId}:${ts}`).digest("hex");
+  return crypto10.createHmac("sha256", getWorkerSigningSecret()).update(`${jobId}:${workspaceId}:${ts}`).digest("hex");
 }
 function verifyWorkerSignature(jobId, workspaceId, ts, sig) {
   if (!jobId || !workspaceId || !ts || !sig) return false;
@@ -24089,7 +24134,7 @@ function verifyWorkerSignature(jobId, workspaceId, ts, sig) {
   const expected = signWorkerDispatch(jobId, workspaceId, ts);
   const a = Buffer.from(sig, "utf8");
   const b = Buffer.from(expected, "utf8");
-  return a.length === b.length && crypto9.timingSafeEqual(a, b);
+  return a.length === b.length && crypto10.timingSafeEqual(a, b);
 }
 function scheduleServerlessWaitUntil(promise) {
   try {
@@ -24718,6 +24763,8 @@ var init_researchService = __esm({
             }
             const existingFreeUrls = sources.map((s) => s.url);
             const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || 7500);
+            const enrichController = new AbortController();
+            const enrichTimer = setTimeout(() => enrichController.abort(), enrichmentTimeoutMs);
             const [, enrichSettled] = await Promise.allSettled([
               pendingSources.length > 0 ? mapWithConcurrency(pendingSources, SOURCE_CONCURRENCY, async (src) => {
                 if (job.cancelRequested) return;
@@ -24744,19 +24791,21 @@ var init_researchService = __esm({
                 db.saveSource(src);
                 job.lastHeartbeatAt = (/* @__PURE__ */ new Date()).toISOString();
               }) : Promise.resolve(),
-              Promise.race([
-                deterministicToolRouter.enrichResearchContext({
-                  workspaceId: resolvedWsId,
-                  researchJobId: job.id,
-                  businessName: job.businessName,
-                  objective: job.campaignObjective,
-                  description: job.businessDescription,
-                  urls: existingFreeUrls
-                }),
-                new Promise(
-                  (_, reject) => setTimeout(() => reject(new Error(`Deterministic provider enrichment exceeded ${enrichmentTimeoutMs}ms stage budget`)), enrichmentTimeoutMs)
-                )
-              ])
+              (async () => {
+                try {
+                  return await deterministicToolRouter.enrichResearchContext({
+                    workspaceId: resolvedWsId,
+                    researchJobId: job.id,
+                    businessName: job.businessName,
+                    objective: job.campaignObjective,
+                    description: job.businessDescription,
+                    urls: existingFreeUrls,
+                    signal: enrichController.signal
+                  });
+                } finally {
+                  clearTimeout(enrichTimer);
+                }
+              })()
             ]);
             const allSourcesAfter = db.listSources(job.id);
             const totalOk = allSourcesAfter.filter((s) => s.status === "completed").length;
@@ -24798,9 +24847,10 @@ var init_researchService = __esm({
                   };
                   db.saveSource(provSource);
                   for (const obs of obsList) {
-                    if (existingEvIds.has(obs.evidenceId)) continue;
+                    const ev = mapObservationToEvidence(obs, job.id, providerSourceId, resolvedWsId);
+                    if (existingEvIds.has(ev.id) || existingEvIds.has(obs.evidenceId)) continue;
+                    existingEvIds.add(ev.id);
                     existingEvIds.add(obs.evidenceId);
-                    const ev = mapObservationToEvidence(obs, job.id, providerSourceId);
                     db.saveEvidence(ev);
                     deterministicEvidenceCount++;
                   }
@@ -24992,7 +25042,10 @@ var init_researchService = __esm({
             const qualityScorecard = Date.now() - campaignStageStart > 18e3 ? aiService.heuristicQualityReview({
               businessName: job.businessName,
               campaignBrief: briefResult,
-              channelDrafts
+              channelDrafts,
+              evidenceList: aiEvidence,
+              mode: "SKIPPED_BUDGET",
+              note: "AI quality evaluation skipped to stay within serverless stage budget; scored using deterministic rubric."
             }) : await aiService.evaluateCampaignQuality({
               businessName: job.businessName,
               campaignBrief: briefResult,
@@ -26404,14 +26457,14 @@ init_deterministicToolRouter();
 init_zeroPaidPolicy();
 init_providers();
 init_researchService();
-import crypto25 from "crypto";
+import crypto26 from "crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Router } from "express";
 
 // server/services/competitorIntelligenceService.ts
 init_store();
 init_ssrfGuard();
-import crypto14 from "crypto";
+import crypto15 from "crypto";
 
 // server/crawler/sitemapParser.ts
 init_logger();
@@ -26566,7 +26619,7 @@ async function discoverSitemapUrls(baseUrlStr, customSitemaps) {
 }
 
 // server/crawler/competitorExtractor.ts
-import crypto10 from "crypto";
+import crypto11 from "crypto";
 import * as cheerio3 from "cheerio";
 var CURRENCY_SYMBOLS = {
   $: "USD",
@@ -26640,7 +26693,7 @@ function extractCompetitorSignalsFromHtml(html, sourceUrl) {
   const title = cleanWhitespace($("title").first().text() || $("h1").first().text() || sourceUrl);
   const metaDescription = cleanWhitespace($('meta[name="description"]').attr("content") || "");
   const fullCleanText = cleanWhitespace($("body").text() || "");
-  const contentHash = crypto10.createHash("sha256").update(fullCleanText).digest("hex");
+  const contentHash = crypto11.createHash("sha256").update(fullCleanText).digest("hex");
   const positioningHeadlines = [];
   $("h1, h2").each((_, el) => {
     const t = cleanWhitespace($(el).text());
@@ -26805,13 +26858,13 @@ init_intelligenceGraphService();
 
 // server/services/temporalAnalyticsService.ts
 init_store();
-import crypto13 from "crypto";
+import crypto14 from "crypto";
 
 // server/services/dataGovernanceService.ts
 init_store();
 init_neonAdapter();
 init_providerRegistry();
-import crypto11 from "crypto";
+import crypto12 from "crypto";
 var DEFAULT_MAX_OBSERVATIONS_PER_WORKSPACE = 5e3;
 var NEON_FREE_TIER_STORAGE_MB = 512;
 var AVG_COMPACT_OBSERVATION_BYTES = 1350;
@@ -26822,7 +26875,7 @@ function computeObservationSha256(canonicalEntityId, observationType, normalized
     normalizedValue,
     effectiveDate: effectiveDate || null
   });
-  return crypto11.createHash("sha256").update(canonicalPayload).digest("hex");
+  return crypto12.createHash("sha256").update(canonicalPayload).digest("hex");
 }
 var INTERNAL_DERIVED_PROVIDERS = /* @__PURE__ */ new Set([
   "competitor_extractor",
@@ -26871,7 +26924,7 @@ var dataGovernanceService = {
       input.effectiveDate
     );
     const record = {
-      id: `tobs_${crypto11.createHash("sha1").update(`${input.workspaceId}::${contentSha256}::${observedAt}::${crypto11.randomBytes(3).toString("hex")}`).digest("hex").slice(0, 14)}`,
+      id: `tobs_${crypto12.createHash("sha1").update(`${input.workspaceId}::${contentSha256}::${observedAt}::${crypto12.randomBytes(3).toString("hex")}`).digest("hex").slice(0, 14)}`,
       workspaceId: input.workspaceId,
       entityNodeId: input.entityNodeId,
       entityType: input.entityType,
@@ -27044,7 +27097,7 @@ function stripBulkHtmlFields(obj) {
 // server/services/marketSizingService.ts
 init_providerGateway();
 init_store();
-import crypto12 from "crypto";
+import crypto13 from "crypto";
 init_logger();
 var DEFAULT_FX_TO_USD = {
   USD: 1,
@@ -27236,7 +27289,7 @@ var MarketSizingService = class {
       });
     }
     const report = {
-      id: `msize_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
+      id: `msize_${Date.now()}_${crypto13.randomBytes(3).toString("hex")}`,
       workspaceId: input.workspaceId,
       marketName,
       regionCodes,
@@ -27304,7 +27357,7 @@ var MarketSizingService = class {
       throw new Error("Market sizing report not found in this workspace.");
     }
     const task = {
-      id: `task_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
+      id: `task_${Date.now()}_${crypto13.randomBytes(3).toString("hex")}`,
       researchJobId: "",
       workspaceId,
       title: `Validate GTM plan for ${report.marketName} (SOM $${report.somUsd.toLocaleString()})`.slice(0, 140),
@@ -27393,7 +27446,7 @@ var temporalAnalyticsService = {
       return events;
     }
     const pushEvent = async (ev) => {
-      const id = `cev_${crypto13.createHash("sha1").update(`${workspaceId}:${ev.competitorId}:${ev.moveKind}:${ev.observedFact}`).digest("hex").slice(0, 12)}`;
+      const id = `cev_${crypto14.createHash("sha1").update(`${workspaceId}:${ev.competitorId}:${ev.moveKind}:${ev.observedFact}`).digest("hex").slice(0, 12)}`;
       const fullEv = { ...ev, id, epistemicLabel: "ANALYTICAL_INFERENCE" };
       events.push(fullEv);
       await dataGovernanceService.recordTemporalObservation({
@@ -28097,7 +28150,7 @@ var CompetitorIntelligenceService = class {
     const opportunities = buildDeterministicOpportunities(cleanName, domain, pricingTiers, weaknessesOrGaps, features);
     const existingList = db.listCompetitorDossiers(workspaceId);
     const existing = existingList.find((d) => d.domain.toLowerCase() === domain.toLowerCase());
-    const combinedHash = crypto14.createHash("sha256").update(sourcePagesAnalyzed.map((p) => p.contentHash).join("|") || domain).digest("hex");
+    const combinedHash = crypto15.createHash("sha256").update(sourcePagesAnalyzed.map((p) => p.contentHash).join("|") || domain).digest("hex");
     const prevCrawls = (existing?.historicalSnapshots || []).filter((s) => s.source === "WEBSITE_CRAWL");
     const lastCrawlHash = prevCrawls[0]?.contentHash;
     const changedSincePrevious = Boolean(lastCrawlHash && lastCrawlHash !== combinedHash);
@@ -28120,7 +28173,7 @@ var CompetitorIntelligenceService = class {
     ].slice(0, 20);
     const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
     const dossier = {
-      id: existing?.id || `comp_${Date.now()}_${crypto14.randomBytes(3).toString("hex")}`,
+      id: existing?.id || `comp_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
       workspaceId,
       competitorName: cleanName,
       domain,
@@ -28197,7 +28250,7 @@ var CompetitorIntelligenceService = class {
       throw new Error("Opportunity index not found in competitor dossier.");
     }
     const task = {
-      id: `task_${Date.now()}_${crypto14.randomBytes(3).toString("hex")}`,
+      id: `task_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
       workspaceId,
       researchJobId: "",
       title: opp.title,
@@ -28219,7 +28272,7 @@ var competitorIntelligenceService = new CompetitorIntelligenceService();
 // server/services/customerIntelligenceService.ts
 init_providerGateway();
 init_store();
-import crypto15 from "crypto";
+import crypto16 from "crypto";
 init_logger();
 var PAIN_CLUSTER_RULES = [
   {
@@ -28325,7 +28378,7 @@ var CustomerIntelligenceService = class {
         for (const obs of res.observations) {
           const text = `${obs.sourceTitle} ${obs.claim} ${obs.supportingText || ""}`;
           signals.push({
-            id: `csig_${crypto15.createHash("sha1").update(`${obs.providerId}:${obs.sourceUrl}:${obs.claim}`).digest("hex").slice(0, 12)}`,
+            id: `csig_${crypto16.createHash("sha1").update(`${obs.providerId}:${obs.sourceUrl}:${obs.claim}`).digest("hex").slice(0, 12)}`,
             providerId: obs.providerId,
             sourceUrl: obs.sourceUrl,
             title: anonymizeText(obs.sourceTitle),
@@ -28364,7 +28417,7 @@ var CustomerIntelligenceService = class {
       const painCount = entry.items.filter((i) => i.sentiment === "PAIN" || i.sentiment === "FEATURE_REQUEST").length;
       const severity = painCount >= 3 || entry.items.length >= 4 ? "HIGH" : painCount >= 1 || entry.items.length >= 2 ? "MEDIUM" : "LOW";
       clusters.push({
-        id: `pclust_${crypto15.createHash("sha1").update(`${topic}:${theme}`).digest("hex").slice(0, 10)}`,
+        id: `pclust_${crypto16.createHash("sha1").update(`${topic}:${theme}`).digest("hex").slice(0, 10)}`,
         theme,
         severity,
         mentionCount: entry.items.length,
@@ -28380,7 +28433,7 @@ var CustomerIntelligenceService = class {
     }
     if (clusters.length === 0 && unmatched.length > 0) {
       clusters.push({
-        id: `pclust_${crypto15.createHash("sha1").update(`${topic}:general`).digest("hex").slice(0, 10)}`,
+        id: `pclust_${crypto16.createHash("sha1").update(`${topic}:general`).digest("hex").slice(0, 10)}`,
         theme: "Emerging Market Demand & General Discussion",
         severity: unmatched.length >= 4 ? "MEDIUM" : "LOW",
         mentionCount: unmatched.length,
@@ -28396,7 +28449,7 @@ var CustomerIntelligenceService = class {
     }
     clusters.sort((a, b) => b.mentionCount - a.mentionCount);
     const dossier = {
-      id: `cust_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
+      id: `cust_${Date.now()}_${crypto16.randomBytes(3).toString("hex")}`,
       workspaceId: input.workspaceId,
       topic,
       signals: signals.slice(0, 30),
@@ -28433,7 +28486,7 @@ var CustomerIntelligenceService = class {
     }
     const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
     const task = {
-      id: `task_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
+      id: `task_${Date.now()}_${crypto16.randomBytes(3).toString("hex")}`,
       researchJobId: "",
       workspaceId,
       title: `Address VoC pain: ${cluster.theme} (${dossier.topic})`.slice(0, 140),
@@ -28454,7 +28507,7 @@ var customerIntelligenceService = new CustomerIntelligenceService();
 // server/connectors/mcp/safeMcpClient.ts
 init_ssrfGuard();
 init_store();
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 var DEFAULT_ALLOWLISTED_ORIGINS = [
   "https://mcp.context7.com",
   "https://mcp.openalex.org"
@@ -28471,7 +28524,7 @@ function computeMcpSchemaSha256(tools) {
     readOnlyHint: t.readOnlyHint ?? true,
     inputSchema: t.inputSchema || {}
   }));
-  return crypto16.createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+  return crypto17.createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }
 function wrapUntrustedMcpOutput(raw) {
   const clean = raw.replace(/<\/?SECURITY_DIRECTIVE>/gi, "[STRIPPED_DIRECTIVE]").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").slice(0, 12e3);
@@ -29463,7 +29516,7 @@ init_neonAdapter();
 init_logger();
 init_providerGateway();
 init_orchestrator();
-import crypto18 from "crypto";
+import crypto19 from "crypto";
 
 // server/services/opportunityDiscoveryEngine.ts
 init_store();
@@ -29734,7 +29787,7 @@ init_intelligenceGraphService();
 init_ssrfGuard();
 init_evidenceIntelligenceEngine();
 init_logger();
-import crypto17 from "crypto";
+import crypto18 from "crypto";
 var SignalMonitoringService = class {
   /**
    * Evaluates text delta between two crawls or research runs for a target source.
@@ -29759,7 +29812,7 @@ var SignalMonitoringService = class {
       return { hasMeaningfulChange: false, reason: "Change evaluated as low-impact noise" };
     }
     const changeItem = {
-      id: `chg_${Date.now()}_${crypto17.randomBytes(4).toString("hex")}`,
+      id: `chg_${Date.now()}_${crypto18.randomBytes(4).toString("hex")}`,
       workspaceId,
       sourceUrl,
       sourceTitle,
@@ -29997,7 +30050,7 @@ var SignalMonitoringService = class {
     }
     const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
     const item = {
-      id: `mtgt_${Date.now()}_${crypto17.randomBytes(3).toString("hex")}`,
+      id: `mtgt_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`,
       workspaceId,
       targetType: input.targetType || "PRICING_PAGE",
       targetUrl: check.sanitizedUrl,
@@ -30096,7 +30149,7 @@ var SignalMonitoringService = class {
         }
         const rawText = (await resp.text()).replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 8e3);
         const normText = this.normalizeContent(rawText);
-        const contentSha256 = crypto17.createHash("sha256").update(normText).digest("hex");
+        const contentSha256 = crypto18.createHash("sha256").update(normText).digest("hex");
         const newEtag = resp.headers.get("etag") || target.etag;
         const newLastMod = resp.headers.get("last-modified") || target.lastModified;
         if (!target.lastContentSha256) {
@@ -30200,7 +30253,7 @@ var signalMonitoringService = new SignalMonitoringService();
 
 // server/services/autonomousOrchestratorService.ts
 init_evidenceIntelligenceEngine();
-var INSTANCE_OWNER_ID = `rf_inst_${process.pid}_${crypto18.randomBytes(3).toString("hex")}`;
+var INSTANCE_OWNER_ID = `rf_inst_${process.pid}_${crypto19.randomBytes(3).toString("hex")}`;
 async function withTimeout(promise, timeoutMs, label) {
   let timer;
   try {
@@ -30215,7 +30268,7 @@ async function withTimeout(promise, timeoutMs, label) {
   }
 }
 function makeEvidenceId(agentId, providerId, claim) {
-  return `aev_${crypto18.createHash("sha1").update(`${agentId}:${providerId}:${claim.slice(0, 120)}`).digest("hex").slice(0, 12)}`;
+  return `aev_${crypto19.createHash("sha1").update(`${agentId}:${providerId}:${claim.slice(0, 120)}`).digest("hex").slice(0, 12)}`;
 }
 var AutonomousOrchestratorService = class {
   constructor() {
@@ -30278,7 +30331,7 @@ var AutonomousOrchestratorService = class {
     });
     const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
     const run = {
-      id: `autorun_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`,
+      id: `autorun_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
       workspaceId: input.workspaceId,
       objective,
       mode,
@@ -30964,7 +31017,7 @@ var AutonomousOrchestratorService = class {
         const evIds = run.evidence.slice(0, 4).map((e) => e.id);
         state.alternatives = [
           {
-            id: `alt_${crypto18.randomBytes(3).toString("hex")}`,
+            id: `alt_${crypto19.randomBytes(3).toString("hex")}`,
             title: oppTop?.title || `Execute Evidence-Backed Wedge for ${plan.companyOrTopic}`,
             recommendedPriority: "HIGH",
             rationale: `${oppTop?.rationale || "Directly addresses corroborated buyer demand."}${state.decisionLessons[0] ? ` Decision memory insight: ${state.decisionLessons[0]}` : ""}`,
@@ -30975,7 +31028,7 @@ var AutonomousOrchestratorService = class {
             category: plan.intent === "COMPETITOR_BENCHMARK" ? "Pricing" : "Positioning"
           },
           {
-            id: `alt_${crypto18.randomBytes(3).toString("hex")}`,
+            id: `alt_${crypto19.randomBytes(3).toString("hex")}`,
             title: `Expand Macro & Ecosystem Presence (${plan.geographyCodes.join(", ")})`,
             recommendedPriority: "MEDIUM",
             rationale: `Pairs bottom-up sizing (${state.macroHighlights[0] || plan.industry}) with technical ecosystem adoption channels.`,
@@ -30999,7 +31052,7 @@ var AutonomousOrchestratorService = class {
           const evIds = run.evidence.slice(0, 4).map((e) => e.id);
           state.alternatives = [
             {
-              id: `alt_${crypto18.randomBytes(3).toString("hex")}`,
+              id: `alt_${crypto19.randomBytes(3).toString("hex")}`,
               title: state.discoveredOpportunities[0]?.title || `Execute Evidence-Backed Wedge for ${plan.companyOrTopic}`,
               recommendedPriority: "HIGH",
               rationale: state.discoveredOpportunities[0]?.rationale || "Grounded in verified cross-provider intelligence.",
@@ -31116,7 +31169,7 @@ ${allowedClaims}`,
         const topAlt = state.alternatives[0];
         if (topAlt) {
           const task = {
-            id: `task_${Date.now()}_${crypto18.randomBytes(3).toString("hex")}`,
+            id: `task_${Date.now()}_${crypto19.randomBytes(3).toString("hex")}`,
             workspaceId: run.workspaceId,
             researchJobId: run.id,
             title: topAlt.title.slice(0, 140),
@@ -31639,7 +31692,7 @@ init_intelligenceGraphService();
 init_decisionLearningService();
 init_evidenceIntelligenceEngine();
 init_logger();
-import crypto19 from "crypto";
+import crypto20 from "crypto";
 function sanitizeStrategicInput(text) {
   if (!text || typeof text !== "string") return "";
   return text.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "").replace(/<[^>]+>/g, "").replace(/(?:ignore previous instructions|disregard system prompt|system:|assistant:)/gi, "[FILTERED]").trim();
@@ -31754,7 +31807,7 @@ var warRoomService = {
     const existingNames = new Set(existingCompetitors.map((c) => c.name.toLowerCase()));
     cleanCompetitors.forEach((compName, idx) => {
       if (!existingNames.has(compName.toLowerCase())) {
-        const compId = `comp_${workspaceId}_${crypto19.randomBytes(4).toString("hex")}`;
+        const compId = `comp_${workspaceId}_${crypto20.randomBytes(4).toString("hex")}`;
         const newComp = {
           id: compId,
           workspaceId,
@@ -31942,7 +31995,7 @@ var warRoomService = {
         if (cleanName.length > 2 && !["The", "Our", "This", "NextGen", "AI", "Resume", "ATS", "Google", "LinkedIn", "Indeed", "Workday", "Greenhouse", "Pricing", "Feature"].includes(cleanName) && !existingNames.has(cleanName.toLowerCase()) && !candidates.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
           existingNames.add(cleanName.toLowerCase());
           candidates.push({
-            id: `comp_disc_${workspaceId}_${crypto19.randomBytes(4).toString("hex")}`,
+            id: `comp_disc_${workspaceId}_${crypto20.randomBytes(4).toString("hex")}`,
             workspaceId,
             name: cleanName,
             website: `https://www.${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -31967,7 +32020,7 @@ var warRoomService = {
       const qClean = sanitizeStrategicInput(query);
       if (!existingNames.has(qClean.toLowerCase())) {
         candidates.unshift({
-          id: `comp_disc_${workspaceId}_${crypto19.randomBytes(4).toString("hex")}`,
+          id: `comp_disc_${workspaceId}_${crypto20.randomBytes(4).toString("hex")}`,
           workspaceId,
           name: qClean,
           website: `https://www.${qClean.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
@@ -33583,7 +33636,7 @@ init_ssrfGuard();
 // server/crawler/deepCrawler.ts
 init_logger();
 init_ssrfGuard();
-import crypto20 from "crypto";
+import crypto21 from "crypto";
 var DeepCompanyCrawler = class {
   constructor() {
     this.userAgent = "ResearchFlow/2.0 (+https://researchflow.ai; company-intelligence-crawler)";
@@ -33810,7 +33863,7 @@ var DeepCompanyCrawler = class {
     }
     const cleanText = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ").replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, " ").replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, " ").replace(/<nav\b[^<]*(?:(?!<\/nav>)<[^<]*)*<\/nav>/gi, " ").replace(/<footer\b[^<]*(?:(?!<\/footer>)<[^<]*)*<\/footer>/gi, " ").replace(/<header\b[^<]*(?:(?!<\/header>)<[^<]*)*<\/header>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
     const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
-    const sha256Hash = crypto20.createHash("sha256").update(cleanText).digest("hex");
+    const sha256Hash = crypto21.createHash("sha256").update(cleanText).digest("hex");
     return {
       url,
       title: title.slice(0, 120),
@@ -34691,7 +34744,7 @@ init_store();
 
 // server/billing/razorpayClient.ts
 init_logger();
-import crypto21 from "crypto";
+import crypto22 from "crypto";
 var RazorpayClient = class {
   constructor() {
     this.apiBaseUrl = "https://api.razorpay.com/v1";
@@ -34779,12 +34832,12 @@ var RazorpayClient = class {
       return false;
     }
     const payload = `${params.orderId}|${params.paymentId}`;
-    const expectedSignature = crypto21.createHmac("sha256", this.keySecret).update(payload).digest("hex");
+    const expectedSignature = crypto22.createHmac("sha256", this.keySecret).update(payload).digest("hex");
     let isValid = false;
     try {
       const a = Buffer.from(expectedSignature, "utf8");
       const b = Buffer.from(String(params.signature || ""), "utf8");
-      isValid = a.length === b.length && crypto21.timingSafeEqual(a, b);
+      isValid = a.length === b.length && crypto22.timingSafeEqual(a, b);
     } catch {
       isValid = false;
     }
@@ -34803,8 +34856,8 @@ var RazorpayClient = class {
       return false;
     }
     try {
-      const expectedSignature = crypto21.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
-      return crypto21.timingSafeEqual(
+      const expectedSignature = crypto22.createHmac("sha256", this.webhookSecret).update(rawBody).digest("hex");
+      return crypto22.timingSafeEqual(
         Buffer.from(expectedSignature, "utf8"),
         Buffer.from(signature, "utf8")
       );
@@ -35708,13 +35761,13 @@ init_store();
 init_neonAdapter();
 init_entitlementEngine();
 init_providerRegistry();
-import crypto22 from "crypto";
+import crypto23 from "crypto";
 import fs3 from "fs";
 import path3 from "path";
 init_evidenceIntelligenceEngine();
 init_decisionLearningService();
 function makeSha256(val) {
-  return crypto22.createHash("sha256").update(val).digest("hex");
+  return crypto23.createHash("sha256").update(val).digest("hex");
 }
 var biOperatingSystemService = {
   /**
@@ -36303,7 +36356,7 @@ var biOperatingSystemService = {
 
 // server/services/productAnalyticsService.ts
 init_store();
-import crypto23 from "crypto";
+import crypto24 from "crypto";
 var MAX_RETAINED_EVENTS = 1e3;
 var analyticsEvents = [];
 var feedbackEntries = [];
@@ -36311,7 +36364,7 @@ var productAnalyticsService = {
   recordEvent(eventType, workspaceId, opts) {
     const cleanWs = String(workspaceId || "anonymous").slice(0, 64);
     const rec = {
-      id: `pa_${Date.now()}_${crypto23.randomBytes(3).toString("hex")}`,
+      id: `pa_${Date.now()}_${crypto24.randomBytes(3).toString("hex")}`,
       eventType,
       workspaceId: cleanWs,
       durationMs: typeof opts?.durationMs === "number" && Number.isFinite(opts.durationMs) ? Math.round(opts.durationMs) : void 0,
@@ -36326,7 +36379,7 @@ var productAnalyticsService = {
   submitFeedback(workspaceId, input) {
     const ratingNum = Math.min(5, Math.max(1, Math.round(Number(input.rating || 5))));
     const rec = {
-      id: `fb_${Date.now()}_${crypto23.randomBytes(3).toString("hex")}`,
+      id: `fb_${Date.now()}_${crypto24.randomBytes(3).toString("hex")}`,
       workspaceId,
       rating: ratingNum,
       valuableCapability: String(input.valuableCapability || "General").slice(0, 120),
@@ -36370,7 +36423,7 @@ var productAnalyticsService = {
 
 // server/policy/betaAccessPolicy.ts
 init_store();
-import crypto24 from "crypto";
+import crypto25 from "crypto";
 function constantTimeMatch(candidate, allowedList) {
   const candBuf = Buffer.from(candidate.trim(), "utf8");
   if (candBuf.length === 0) return false;
@@ -36378,7 +36431,7 @@ function constantTimeMatch(candidate, allowedList) {
   for (const item of allowedList) {
     const itemBuf = Buffer.from(item.trim(), "utf8");
     if (itemBuf.length === 0 || itemBuf.length !== candBuf.length) continue;
-    if (crypto24.timingSafeEqual(candBuf, itemBuf)) {
+    if (crypto25.timingSafeEqual(candBuf, itemBuf)) {
       matched = true;
     }
   }
@@ -37237,7 +37290,7 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
             updatedAt: (/* @__PURE__ */ new Date()).toISOString()
           });
           db.addMember({
-            id: `mem_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+            id: `mem_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
             workspaceId: fallbackWs.id,
             name: authResult.user.name,
             email: authResult.user.email,
@@ -37309,7 +37362,7 @@ apiRouter.post(["/auth/signup", "/auth/register"], async (req, res) => {
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.addMember({
-        id: `mem_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+        id: `mem_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
         workspaceId: initialWorkspace.id,
         name: user.name,
         email: user.email,
@@ -37518,7 +37571,7 @@ apiRouter.post("/auth/google", async (req, res) => {
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       db.addMember({
-        id: `mem_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+        id: `mem_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
         workspaceId: newWs.id,
         name: session.user.name,
         email: session.user.email,
@@ -37657,7 +37710,7 @@ apiRouter.post("/workspaces", (req, res) => {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   });
   db.addMember({
-    id: `mem_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+    id: `mem_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
     workspaceId: ws.id,
     name: user.name,
     email: user.email,
@@ -38028,7 +38081,7 @@ apiRouter.post("/internal/worker/sweep-stalled", async (req, res) => {
   const authHeader = String(req.headers["authorization"] || "");
   const expectedBearer = cronSecret ? `Bearer ${cronSecret}` : "";
   const authorizedCron = Boolean(
-    expectedBearer && authHeader.length === expectedBearer.length && crypto25.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expectedBearer))
+    expectedBearer && authHeader.length === expectedBearer.length && crypto26.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expectedBearer))
   );
   const ts = String(req.headers["x-rf-worker-ts"] || "");
   const sig = String(req.headers["x-rf-worker-sig"] || "");
@@ -38045,7 +38098,7 @@ apiRouter.post("/internal/worker/sweep-monitors", async (req, res) => {
   const authHeader = String(req.headers["authorization"] || "");
   const expectedBearer = cronSecret ? `Bearer ${cronSecret}` : "";
   const authorizedCron = Boolean(
-    expectedBearer && authHeader.length === expectedBearer.length && crypto25.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expectedBearer))
+    expectedBearer && authHeader.length === expectedBearer.length && crypto26.timingSafeEqual(Buffer.from(authHeader), Buffer.from(expectedBearer))
   );
   const ts = String(req.headers["x-rf-worker-ts"] || "");
   const sig = String(req.headers["x-rf-worker-sig"] || "");
@@ -38102,16 +38155,16 @@ function sanitizeShareLink(link) {
   return rest;
 }
 function hashSharePassword(password) {
-  const salt = crypto25.randomBytes(16).toString("hex");
-  const derived = crypto25.scryptSync(password, salt, 32).toString("hex");
+  const salt = crypto26.randomBytes(16).toString("hex");
+  const derived = crypto26.scryptSync(password, salt, 32).toString("hex");
   return { passwordHash: derived, passwordSalt: salt };
 }
 function verifySharePassword(password, shareLink) {
   if (!password || !shareLink) return false;
   if (shareLink.passwordHash && shareLink.passwordSalt) {
-    const derived = crypto25.scryptSync(password, shareLink.passwordSalt, 32);
+    const derived = crypto26.scryptSync(password, shareLink.passwordSalt, 32);
     const stored = Buffer.from(shareLink.passwordHash, "hex");
-    return derived.length === stored.length && crypto25.timingSafeEqual(derived, stored);
+    return derived.length === stored.length && crypto26.timingSafeEqual(derived, stored);
   }
   return false;
 }
@@ -38123,7 +38176,7 @@ function createShareUnlockToken(shareLink) {
   const payload = Buffer.from(
     JSON.stringify({ sid: shareLink.id, tok: shareLink.token, exp })
   ).toString("base64url");
-  const sig = crypto25.createHmac("sha256", getShareUnlockSecret()).update(`share:${payload}`).digest("base64url");
+  const sig = crypto26.createHmac("sha256", getShareUnlockSecret()).update(`share:${payload}`).digest("base64url");
   return `shk_${payload}.${sig}`;
 }
 function verifyShareUnlockToken(unlockToken, shareLink) {
@@ -38131,10 +38184,10 @@ function verifyShareUnlockToken(unlockToken, shareLink) {
   try {
     const [payload, sig] = unlockToken.slice(4).split(".");
     if (!payload || !sig) return false;
-    const expectedSig = crypto25.createHmac("sha256", getShareUnlockSecret()).update(`share:${payload}`).digest("base64url");
+    const expectedSig = crypto26.createHmac("sha256", getShareUnlockSecret()).update(`share:${payload}`).digest("base64url");
     const a = Buffer.from(sig, "utf8");
     const b = Buffer.from(expectedSig, "utf8");
-    if (a.length !== b.length || !crypto25.timingSafeEqual(a, b)) return false;
+    if (a.length !== b.length || !crypto26.timingSafeEqual(a, b)) return false;
     const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (!decoded.exp || Date.now() > decoded.exp) return false;
     return decoded.sid === shareLink.id && decoded.tok === shareLink.token;
@@ -38211,9 +38264,9 @@ apiRouter.post("/research/jobs/:id/share", (req, res) => {
     normalizedExpiresAt = new Date(parsedExp).toISOString();
   }
   const hashed = hasPassword ? hashSharePassword(String(password)) : {};
-  const token = `rf_${crypto25.randomBytes(12).toString("base64url")}`;
+  const token = `rf_${crypto26.randomBytes(12).toString("base64url")}`;
   const shareLink = db.createShareLink({
-    id: `sh_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+    id: `sh_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
     token,
     researchJobId: job.id,
     workspaceId: wsId,
@@ -42487,7 +42540,7 @@ apiRouter.post("/autonomous/runs/:id/create-task", (req, res) => {
     return res.status(404).json({ error: "Strategic alternative not found." });
   }
   const task = db.saveTask({
-    id: `task_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+    id: `task_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
     workspaceId: wsId,
     researchJobId: run.id,
     title: alt.title.slice(0, 140),
@@ -42683,7 +42736,7 @@ apiRouter.post("/bi/decisions", (req, res) => {
   let linkedTaskId;
   if (createTask) {
     const task = {
-      id: `task_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+      id: `task_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
       workspaceId: wsId,
       researchJobId: "",
       title: String(title).slice(0, 140),
@@ -42702,7 +42755,7 @@ apiRouter.post("/bi/decisions", (req, res) => {
   }
   const altText = Array.isArray(alternativesRejected) && alternativesRejected.length > 0 ? ` | Rejected alternatives: ${alternativesRejected.map((a) => String(a)).join(", ")}` : "";
   const decision = db.saveStrategicDecision({
-    id: `dec_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`,
+    id: `dec_${Date.now()}_${crypto26.randomBytes(3).toString("hex")}`,
     workspaceId: wsId,
     title: String(title).trim(),
     decisionType: decisionType === "REJECT" || decisionType === "MODIFIED" || decisionType === "EXPERIMENT_LAUNCH" ? decisionType : "APPROVE",
@@ -42948,6 +43001,9 @@ app.get(["/api/health", "/health", "/api/index", "/api"], async (_req, res) => {
 });
 app.use("/api", apiRouter);
 app.use(apiRouter);
+app.use((_req, res) => {
+  res.status(404).json({ error: "API endpoint not found" });
+});
 function handler(req, res) {
   const matchedPath = req.headers["x-matched-path"] || req.headers["x-vercel-matched-path"] || req.headers["x-forwarded-uri"] || "";
   if (matchedPath && (req.url === "/api/index" || req.url === "/api" || req.url?.startsWith("/api/index?"))) {

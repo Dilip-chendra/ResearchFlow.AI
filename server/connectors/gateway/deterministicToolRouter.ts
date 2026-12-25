@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { universalProviderGateway } from './providerGateway';
 import { Evidence, KnowledgeGapItem, ResearchSource } from '../../types';
 import { ProviderExecutionResult, UnifiedEvidenceObservation } from './types';
@@ -71,12 +72,20 @@ const COUNTRY_NAME_TO_ISO3: Array<{ regex: RegExp; iso3: string; currency: strin
 export function mapObservationToEvidence(
   obs: UnifiedEvidenceObservation,
   jobId: string,
-  sourceId: string
+  sourceId: string,
+  workspaceId?: string
 ): Evidence {
+  // Scope deterministic provider evidence IDs per job/workspace so two tenants researching
+  // the same URL or ticker never collide on app_evidence.id / trigger Postgres RLS rejections.
+  const scopedHash = crypto
+    .createHash('sha1')
+    .update(`${workspaceId || obs.workspaceId}::${jobId}::${obs.evidenceId}`)
+    .digest('hex')
+    .slice(0, 10);
   return {
-    id: obs.evidenceId,
+    id: `ev_${obs.providerId}_${scopedHash}`,
     researchJobId: jobId,
-    workspaceId: obs.workspaceId,
+    workspaceId: workspaceId || obs.workspaceId,
     sourceId,
     category: obs.category,
     claim: obs.claim,
@@ -341,6 +350,7 @@ export class DeterministicToolRouter {
     cik?: string;
     countryCode?: string;
     objectiveType?: ResearchRoutingObjective;
+    signal?: AbortSignal;
   }): Promise<DeterministicEnrichmentResult> {
     const plan = this.buildPlan(params);
     const providerResults: ProviderExecutionResult[] = [];
@@ -359,7 +369,7 @@ export class DeterministicToolRouter {
       detectedAt: new Date().toISOString(),
     }));
 
-    // Run independent first-wave steps concurrently (staying cleanly under stage budget)
+    // Run independent first-wave steps concurrently (propagating stage AbortSignal so timed-out requests abort cleanly)
     const waveResults = await Promise.allSettled(
       plan.steps.map((step) =>
         universalProviderGateway.execute(step.providerId, {
@@ -369,6 +379,7 @@ export class DeterministicToolRouter {
           capability: step.capability,
           params: step.params,
           allowStaleCache: true,
+          signal: params.signal,
         })
       )
     );

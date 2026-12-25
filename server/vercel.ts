@@ -76,6 +76,9 @@ app.get(['/api/health', '/health', '/api/index', '/api'], async (_req: Request, 
 // Mount API router on both /api prefix and root for full rewrite flexibility
 app.use('/api', apiRouter);
 app.use(apiRouter);
+app.use((_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
 
 // Export robust Vercel serverless function handler
 export default function handler(req: any, res: any) {
