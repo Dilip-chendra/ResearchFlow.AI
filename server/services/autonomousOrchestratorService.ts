@@ -724,37 +724,45 @@ export class AutonomousOrchestratorService {
         }
 
         if (this.canSpendExternal(state, 1)) {
+          const spentBefore = run.externalRequestsUsed;
           step.externalCallsMade += 2;
-          run.externalRequestsUsed += 2;
-          const custDossier = await customerIntelligenceService.analyzeTopic({
-            workspaceId: run.workspaceId,
-            topic: plan.companyOrTopic.split(/\s+/).slice(0, 4).join(' '),
-          });
-          for (const lim of custDossier.limitations) {
-            run.limitations.push(lim);
-          }
-          for (const cl of custDossier.clusters) {
-            state.customerClusters.push({
-              theme: cl.theme,
-              severity: cl.severity,
-              mentionCount: cl.mentionCount,
-              recommendedAction: cl.recommendedAction,
+          run.externalRequestsUsed = Math.min(run.plan.budget.maxExternalRequests, run.externalRequestsUsed + 2);
+          try {
+            const custDossier = await customerIntelligenceService.analyzeTopic({
+              workspaceId: run.workspaceId,
+              topic: plan.companyOrTopic.split(/\s+/).slice(0, 4).join(' '),
             });
-            this.addEvidence(state, {
-              agentId: step.agentId,
-              providerId: cl.providers[0] || 'stackexchange_api',
-              title: cl.theme,
-              claim: `${cl.theme} (${cl.mentionCount} signals): ${cl.representativeClaims[0]?.text || cl.recommendedAction}`,
-              sourceUrl: cl.representativeClaims[0]?.sourceUrl || 'https://stackoverflow.com',
-              licenseTag: 'CC BY-SA 4.0 / Public Community Feed',
-              attributionText: cl.biasNotice,
-              confidence: 'MEDIUM',
-              reusedFromMemory: false,
-              observedAt: custDossier.updatedAt,
-              aiUsagePolicy: 'ALLOWED_SYNTHESIS',
-            });
+            for (const lim of custDossier.limitations) {
+              run.limitations.push(lim);
+            }
+            for (const cl of custDossier.clusters) {
+              state.customerClusters.push({
+                theme: cl.theme,
+                severity: cl.severity,
+                mentionCount: cl.mentionCount,
+                recommendedAction: cl.recommendedAction,
+              });
+              this.addEvidence(state, {
+                agentId: step.agentId,
+                providerId: cl.providers[0] || 'stackexchange_api',
+                title: cl.theme,
+                claim: `${cl.theme} (${cl.mentionCount} signals): ${cl.representativeClaims[0]?.text || cl.recommendedAction}`,
+                sourceUrl: cl.representativeClaims[0]?.sourceUrl || 'https://stackoverflow.com',
+                licenseTag: 'CC BY-SA 4.0 / Public Community Feed',
+                attributionText: cl.biasNotice,
+                confidence: 'MEDIUM',
+                reusedFromMemory: false,
+                observedAt: custDossier.updatedAt,
+                aiUsagePolicy: 'ALLOWED_SYNTHESIS',
+              });
+            }
+            step.summary = `Clustered ${custDossier.signals.length} anonymized buyer signals into ${custDossier.clusters.length} theme(s).`;
+          } catch (custErr) {
+            // Refund reserved request count on immediate failure so a manual resume/retry can execute
+            run.externalRequestsUsed = spentBefore;
+            step.externalCallsMade = Math.max(0, step.externalCallsMade - 2);
+            throw custErr;
           }
-          step.summary = `Clustered ${custDossier.signals.length} anonymized buyer signals into ${custDossier.clusters.length} theme(s).`;
         } else {
           step.status = 'SKIPPED';
           step.summary = 'Skipped external VoC query due to mode external request cap.';

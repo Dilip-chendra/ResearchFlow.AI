@@ -902,7 +902,7 @@ export class NeonDatabaseAdapter {
           description = EXCLUDED.description,
           industry = EXCLUDED.industry,
           target_audience = EXCLUDED.target_audience,
-          updated_at = NOW()
+          updated_at = COALESCE(EXCLUDED.updated_at, NOW())
       `;
     } catch (err: any) {
       logger.warn('[NEON] Failed to save workspace to Postgres:', err.message);
@@ -1799,6 +1799,40 @@ export class NeonDatabaseAdapter {
     }
   }
 
+  public async getEntityById(
+    collection: string,
+    id: string,
+    workspaceId: string
+  ): Promise<{ collection: string; id: string; workspaceId: string | null; deleted: boolean; updatedAt: string; data: any } | null> {
+    if (!this.sql || !id || !workspaceId) return null;
+    try {
+      await this.ensureSchema();
+      const [, rows] = (await this.sql.transaction([
+        this.sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+        this.sql`
+          SELECT collection, id, workspace_id, deleted, updated_at, data
+          FROM app_entities
+          WHERE collection = ${collection}
+            AND id = ${id}
+            AND workspace_id = ${workspaceId}
+          LIMIT 1
+        `,
+      ])) as [any[], any[]];
+      const r = rows?.[0];
+      if (!r || r.deleted) return null;
+      return {
+        collection: r.collection,
+        id: r.id,
+        workspaceId: r.workspace_id || workspaceId,
+        deleted: false,
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+        data: typeof r.data === 'string' ? JSON.parse(r.data) : r.data,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public async getResearchJobBundle(jobId: string): Promise<{
     job?: ResearchJob;
     sources: ResearchSource[];
@@ -2233,6 +2267,49 @@ export class NeonDatabaseAdapter {
         }
       }
     });
+  }
+
+  /**
+   * Purge expired synthetic demo workspaces (ws_demo_sess_*) older than ttlMinutes from Neon.
+   * Never touches ws_demo_sandbox or authenticated user workspaces.
+   */
+  public async cleanupExpiredDemoWorkspaces(ttlMinutes = 120, batchLimit = 20): Promise<number> {
+    if (!this.sql) return 0;
+    const cutoffIso = new Date(Date.now() - Math.max(1, ttlMinutes) * 60_000).toISOString();
+    let purgedCount = 0;
+    try {
+      const staleRows = (await this.sql`
+        SELECT id
+        FROM app_workspaces
+        WHERE id LIKE 'ws_demo_sess_%'
+          AND updated_at < ${cutoffIso}
+        ORDER BY updated_at ASC
+        LIMIT ${Math.max(1, Math.min(50, batchLimit))}
+      `) as Array<{ id: string }>;
+
+      for (const row of staleRows) {
+        const wsId = row?.id;
+        if (!wsId || !wsId.startsWith('ws_demo_sess_')) continue;
+        await this.execNeonWrite(`cleanupExpiredDemoWorkspace(${wsId})`, async () => {
+          await this.sql!.transaction([
+            this.sql!`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+            this.sql!`DELETE FROM app_execution_tasks WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_campaign_assets WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_campaign_briefs WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_evidence WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_sources WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_research_jobs WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_entities WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_workspace_members WHERE workspace_id = ${wsId}`,
+            this.sql!`DELETE FROM app_workspaces WHERE id = ${wsId}`,
+          ]);
+        });
+        purgedCount++;
+      }
+    } catch (err: any) {
+      logger.warn('[NEON] Expired demo workspace cleanup skipped:', err?.message || err);
+    }
+    return purgedCount;
   }
 }
 

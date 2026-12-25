@@ -1166,7 +1166,7 @@ var init_neonAdapter = __esm({
           description = EXCLUDED.description,
           industry = EXCLUDED.industry,
           target_audience = EXCLUDED.target_audience,
-          updated_at = NOW()
+          updated_at = COALESCE(EXCLUDED.updated_at, NOW())
       `;
         } catch (err) {
           logger.warn("[NEON] Failed to save workspace to Postgres:", err.message);
@@ -2001,6 +2001,35 @@ var init_neonAdapter = __esm({
           return [];
         }
       }
+      async getEntityById(collection, id, workspaceId) {
+        if (!this.sql || !id || !workspaceId) return null;
+        try {
+          await this.ensureSchema();
+          const [, rows] = await this.sql.transaction([
+            this.sql`SELECT set_config('app.current_workspace_id', ${workspaceId}, true)`,
+            this.sql`
+          SELECT collection, id, workspace_id, deleted, updated_at, data
+          FROM app_entities
+          WHERE collection = ${collection}
+            AND id = ${id}
+            AND workspace_id = ${workspaceId}
+          LIMIT 1
+        `
+          ]);
+          const r = rows?.[0];
+          if (!r || r.deleted) return null;
+          return {
+            collection: r.collection,
+            id: r.id,
+            workspaceId: r.workspace_id || workspaceId,
+            deleted: false,
+            updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+            data: typeof r.data === "string" ? JSON.parse(r.data) : r.data
+          };
+        } catch {
+          return null;
+        }
+      }
       async getResearchJobBundle(jobId) {
         if (!this.sql) {
           return { sources: [], evidence: [], campaignAssets: [], tasks: [] };
@@ -2385,6 +2414,47 @@ var init_neonAdapter = __esm({
           }
         });
       }
+      /**
+       * Purge expired synthetic demo workspaces (ws_demo_sess_*) older than ttlMinutes from Neon.
+       * Never touches ws_demo_sandbox or authenticated user workspaces.
+       */
+      async cleanupExpiredDemoWorkspaces(ttlMinutes = 120, batchLimit = 20) {
+        if (!this.sql) return 0;
+        const cutoffIso = new Date(Date.now() - Math.max(1, ttlMinutes) * 6e4).toISOString();
+        let purgedCount = 0;
+        try {
+          const staleRows = await this.sql`
+        SELECT id
+        FROM app_workspaces
+        WHERE id LIKE 'ws_demo_sess_%'
+          AND updated_at < ${cutoffIso}
+        ORDER BY updated_at ASC
+        LIMIT ${Math.max(1, Math.min(50, batchLimit))}
+      `;
+          for (const row of staleRows) {
+            const wsId = row?.id;
+            if (!wsId || !wsId.startsWith("ws_demo_sess_")) continue;
+            await this.execNeonWrite(`cleanupExpiredDemoWorkspace(${wsId})`, async () => {
+              await this.sql.transaction([
+                this.sql`SELECT set_config('app.current_workspace_id', ${wsId}, true)`,
+                this.sql`DELETE FROM app_execution_tasks WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_campaign_assets WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_campaign_briefs WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_evidence WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_sources WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_research_jobs WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_entities WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_workspace_members WHERE workspace_id = ${wsId}`,
+                this.sql`DELETE FROM app_workspaces WHERE id = ${wsId}`
+              ]);
+            });
+            purgedCount++;
+          }
+        } catch (err) {
+          logger.warn("[NEON] Expired demo workspace cleanup skipped:", err?.message || err);
+        }
+        return purgedCount;
+      }
     };
     neonAdapter = new NeonDatabaseAdapter();
   }
@@ -2619,6 +2689,7 @@ var init_store = __esm({
         this.lastSecurityCursorIso = null;
         this.activeSyncPromise = null;
         this.activeSecuritySyncPromise = null;
+        this.lastDemoCleanupAt = 0;
         const customDbFile = (process.env.RF_DB_FILE || "").trim();
         const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
         const defaultDataDir = path.join(process.cwd(), "data");
@@ -4148,16 +4219,29 @@ var init_store = __esm({
             this.workspaces.delete(entry.workspaceId);
           }
         }
+        if (neonAdapter.isAvailable() && now - this.lastDemoCleanupAt > 5 * 6e4) {
+          this.lastDemoCleanupAt = now;
+          this.trackNeonWrite(
+            neonAdapter.cleanupExpiredDemoWorkspaces(120, 20).then(() => void 0),
+            "cleanupExpiredDemoWorkspaces"
+          );
+        }
+      }
+      async cleanupExpiredDemoWorkspacesInNeon(ttlMinutes = 120) {
+        if (!neonAdapter.isAvailable()) return 0;
+        return neonAdapter.cleanupExpiredDemoWorkspaces(ttlMinutes, 20);
       }
       ensureEphemeralDemoWorkspaceBase(sessWsId) {
         const existing = this.workspaces.get(sessWsId);
         const baseWs = DEFAULT_WORKSPACE;
         const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
+        const expIso = new Date(Date.now() + 2 * 60 * 60 * 1e3).toISOString();
         const sessWorkspace = existing || {
           ...baseWs,
           id: sessWsId,
           name: `${baseWs.name} (Session Sandbox)`,
           isDemo: true,
+          expiresAt: expIso,
           createdAt: nowIso2,
           updatedAt: nowIso2
         };
@@ -4206,15 +4290,36 @@ var init_store = __esm({
         if (!token) return null;
         this.evictExpiredDemoWorkspaces();
         const sess = this.sessions.get(token);
-        if (sess?.demoWorkspaceId) return sess.demoWorkspaceId;
+        if (sess?.demoWorkspaceId) {
+          if (new Date(sess.expiresAt).getTime() <= Date.now()) {
+            this.sessions.delete(token);
+            return null;
+          }
+          return sess.demoWorkspaceId;
+        }
         const ephem = this.ephemeralDemoSessions.get(token);
-        if (ephem) return ephem.workspaceId;
+        if (ephem) {
+          if (ephem.expiresAt <= Date.now()) {
+            this.ephemeralDemoSessions.delete(token);
+            return null;
+          }
+          return ephem.workspaceId;
+        }
         if (token.startsWith("tok_") && token.includes(".")) {
           try {
-            const payloadBase64 = token.substring(4).split(".")[0];
+            const withoutPrefix = token.substring(4);
+            const [payloadBase64, signature] = withoutPrefix.split(".");
+            if (!payloadBase64 || !signature) return null;
+            const secret = getSessionJwtSecret();
+            const expectedSig = crypto2.createHmac("sha256", secret).update(payloadBase64).digest("base64url");
+            const sigBuf = Buffer.from(signature);
+            const expBuf = Buffer.from(expectedSig);
+            if (sigBuf.length !== expBuf.length || !crypto2.timingSafeEqual(sigBuf, expBuf)) {
+              return null;
+            }
             const raw = Buffer.from(payloadBase64, "base64url").toString("utf-8");
             const payload = JSON.parse(raw);
-            if (payload?.isDemoSession && typeof payload?.demoWsId === "string") {
+            if (payload?.isDemoSession && typeof payload?.demoWsId === "string" && payload?.exp && payload.exp > Date.now()) {
               return payload.demoWsId;
             }
           } catch {
@@ -7196,6 +7301,17 @@ var init_store = __esm({
         if (!r) return void 0;
         if (workspaceId && r.workspaceId !== workspaceId) return void 0;
         return r;
+      }
+      async ensureAutonomousRunLoaded(id, workspaceId) {
+        const mem = this.getAutonomousRun(id, workspaceId);
+        if (mem) return mem;
+        if (!neonAdapter.isAvailable()) return void 0;
+        const rec = await neonAdapter.getEntityById("autonomous_runs", id, workspaceId);
+        if (rec?.data && rec.data.workspaceId === workspaceId) {
+          this.autonomousRuns.set(id, rec.data);
+          return rec.data;
+        }
+        return void 0;
       }
       findAutonomousRunByIdempotency(workspaceId, idempotencyKey) {
         if (!idempotencyKey) return void 0;
@@ -12894,7 +13010,11 @@ var init_deterministicToolRouter = __esm({
             {
               providerId: "hacker_news_api",
               capability: "search_discussions",
-              params: { capability: "search_discussions", query: primaryTopic, hitsPerPage: 5 },
+              params: {
+                capability: "search_discussions",
+                query: primaryTopic,
+                hitsPerPage: params.researchDepth === "deep" ? 8 : params.researchDepth === "quick" ? 3 : 5
+              },
               rationale: "Gather open buyer/developer perception signals"
             }
           );
@@ -12907,11 +13027,40 @@ var init_deterministicToolRouter = __esm({
             });
           }
         }
+        if (params.researchDepth === "deep") {
+          const existingProviders = new Set(steps.map((s) => s.providerId));
+          if (!existingProviders.has("wikidata_sparql_api")) {
+            steps.push({
+              providerId: "wikidata_sparql_api",
+              capability: "company_resolution",
+              params: { capability: "company_resolution", query: primaryTopic },
+              rationale: "Deep cross-source entity linking via Wikidata knowledge graph"
+            });
+          }
+          if (!existingProviders.has("openalex_api")) {
+            steps.push({
+              providerId: "openalex_api",
+              capability: "search_works",
+              params: { capability: "search_works", query: primaryTopic, perPage: 4 },
+              rationale: "Deep domain R&D and trend triangulation via OpenAlex"
+            });
+          }
+          if (!existingProviders.has("hacker_news_api")) {
+            steps.push({
+              providerId: "hacker_news_api",
+              capability: "search_discussions",
+              params: { capability: "search_discussions", query: primaryTopic, hitsPerPage: 6 },
+              rationale: "Deep practitioner & buyer sentiment checks on Hacker News"
+            });
+          }
+        }
+        const depthMaxSteps = params.researchDepth === "quick" ? 2 : params.researchDepth === "deep" ? 8 : 5;
+        const boundedSteps = steps.slice(0, depthMaxSteps);
         return {
           objectiveType: resolvedType,
-          selectedProviders: Array.from(new Set(steps.map((s) => s.providerId))),
+          selectedProviders: Array.from(new Set(boundedSteps.map((s) => s.providerId))),
           unavailableCapabilities,
-          steps
+          steps: boundedSteps
         };
       }
       /**
@@ -19107,11 +19256,11 @@ var init_gemini = __esm({
        * Stage 1: Extract structured evidence from a single web source using multi-model orchestrator
        */
       async extractEvidence(params) {
+        const itemCap = Math.max(2, Math.min(12, params.maxItems || 6));
         const prompt = `You are a precision market intelligence analyst.
 Analyze the provided raw scraped website text from source "${params.sourceTitle}" (${params.sourceUrl}).
 Business context under study: "${params.businessContext}".
-
-Extract distinct structured evidence records.
+Extract up to ${itemCap} distinct, verifiable structured evidence records.
 Rules:
 1. ONLY extract information that is explicitly stated in the source text.
 2. If pricing, features, or audiences are not present, do NOT invent them.
@@ -19161,7 +19310,7 @@ Return a valid JSON array of objects with the exact schema:
           const raw = result.data;
           const normalized = Array.isArray(raw) ? raw : Array.isArray(raw?.evidence) ? raw.evidence : Array.isArray(raw?.items) ? raw.items : Array.isArray(raw?.claims) ? raw.claims : Array.isArray(raw?.facts) ? raw.facts : Array.isArray(raw?.data) ? raw.data : raw?.claim && raw?.category ? [raw] : [];
           if (normalized.length > 0) {
-            return normalized;
+            return normalized.slice(0, itemCap);
           }
           return this.heuristicEvidenceExtraction(params);
         } catch (err) {
@@ -20334,108 +20483,149 @@ Return a JSON array of actionable task objects.`;
       // Heuristic Fallback Implementations
       // ----------------------------------------------------
       heuristicEvidenceExtraction(params) {
-        const rawText = params.rawText || "";
-        const text = rawText.toLowerCase();
+        const rawText = (params.rawText || "").replace(/\s+/g, " ").trim();
+        const maxItems = Math.max(2, Math.min(12, params.maxItems || 6));
         const items = [];
-        const priceMatch = rawText.match(/(\$\d+(?:\.\d{2})?(?:\s*\/\s*(?:mo|month|yr|year|user))?|\bfree\s+(?:trial|tier|plan)\b)/i);
-        if (priceMatch) {
-          items.push({
-            category: "Pricing",
-            claim: `Pricing advertised: ${priceMatch[0]}`,
-            supportingText: params.rawText.slice(Math.max(0, (priceMatch.index || 0) - 40), (priceMatch.index || 0) + 120),
-            evidenceType: "FACT",
-            confidence: "HIGH",
-            normalizedValue: priceMatch[0]
-          });
-        }
-        if (text.includes("feature") || text.includes("ai") || text.includes("automated") || text.includes("integration") || text.includes("resume")) {
-          const snippet = params.rawText.slice(0, 200);
-          items.push({
-            category: "Features",
-            claim: `Core capability highlights extracted from page introduction`,
-            supportingText: snippet,
-            evidenceType: "FACT",
-            confidence: "MEDIUM",
-            normalizedValue: "Automated workflow capabilities"
-          });
-        }
-        if (text.includes("for teams") || text.includes("students") || text.includes("enterprise") || text.includes("professionals")) {
-          items.push({
-            category: "Audience",
-            claim: "Target segment includes teams and specialized professionals",
-            supportingText: params.rawText.slice(100, 300),
-            evidenceType: "INFERENCE",
-            confidence: "MEDIUM",
-            normalizedValue: "Professional / Team tier"
-          });
-        }
+        const seenSnippets = /* @__PURE__ */ new Set();
+        const sentences = rawText.split(/(?<=[.!?])\s+|\s*\|\s*|\n+/).map((s) => s.trim()).filter((s) => s.length >= 28 && s.length <= 340);
+        const pushItem = (item) => {
+          if (items.length >= maxItems) return;
+          const key = item.supportingText.slice(0, 60).toLowerCase();
+          if (seenSnippets.has(key)) return;
+          seenSnippets.add(key);
+          items.push(item);
+        };
+        const extractByRegex = (re, category, evidenceType, confidence, labelPrefix) => {
+          for (const s of sentences) {
+            if (items.length >= maxItems) break;
+            const m = s.match(re);
+            if (m) {
+              pushItem({
+                category,
+                claim: `${labelPrefix}: ${s.slice(0, 150)}`,
+                supportingText: s.slice(0, 220),
+                evidenceType,
+                confidence,
+                normalizedValue: m[0].slice(0, 60)
+              });
+            }
+          }
+        };
+        extractByRegex(
+          /(?:\$\s?\d[\d,.]*(?:\.\d{1,2})?(?:\s*\/\s*(?:mo|month|yr|year|user|seat|gb|build|min))?|\b(?:free tier|free trial|enterprise pricing|per seat|annual billing)\b)/i,
+          "Pricing",
+          "FACT",
+          "HIGH",
+          "Pricing model signal"
+        );
+        extractByRegex(
+          /(?:\b\d+(?:\.\d+)?%|\b\d+(?:,\d{3})+\b|\b(?:latency|uptime|sla|faster|throughput|revenue|arr|users|customers|billion|million)\b)/i,
+          "Trust Signals",
+          "FACT",
+          "HIGH",
+          "Quantitative benchmark"
+        );
+        extractByRegex(
+          /\b(?:slow|expensive|lock-?in|churn|frustrat|pain|complex|error|timeout|limit|cap|problem|bottleneck)\b/i,
+          "Pain Points",
+          "FACT",
+          "MEDIUM",
+          "Buyer/operational friction"
+        );
+        extractByRegex(
+          /\b(?:api|sdk|sso|saml|audit|workflow|automat|integrat|self-hosted|cloud|analytics|security|compliance)\b/i,
+          "Features",
+          "FACT",
+          "MEDIUM",
+          "Platform capability"
+        );
+        extractByRegex(
+          /\b(?:for teams|enterprise|developers|startups|engineers|students|marketers|growth|b2b)\b/i,
+          "Audience",
+          "INFERENCE",
+          "MEDIUM",
+          "Target segment focus"
+        );
         if (items.length === 0) {
-          items.push({
+          pushItem({
             category: "Product",
-            claim: `Public overview for ${params.sourceTitle}`,
-            supportingText: params.rawText.slice(0, 150),
+            claim: `Primary source capture from ${params.sourceTitle}: ${rawText.slice(0, 130)}`,
+            supportingText: rawText.slice(0, 220),
             evidenceType: "FACT",
             confidence: "LOW",
             normalizedValue: params.sourceTitle
           });
         }
-        return items;
+        return items.slice(0, maxItems);
       },
       heuristicIntelligenceSynthesis(params) {
-        const evidenceIds = params.evidenceList.map((e) => e.id);
+        const evidence = params.evidenceList || [];
+        const evidenceIds = evidence.map((e) => e.id);
         const bName = params.businessName || "Your Business";
-        const audience = params.targetAudience || "high-intent decision makers";
-        const objective = params.campaignObjective || "Acquire target customers";
-        const pricingItems = params.evidenceList.filter((e) => e.category === "Pricing");
-        const painItems = params.evidenceList.filter((e) => e.category === "Pain Points" || e.category === "Potential Gaps");
-        const diffItems = params.evidenceList.filter((e) => e.category === "Differentiators" || e.category === "Features");
-        const messagingItems = params.evidenceList.filter((e) => e.category === "Messaging" || e.category === "Positioning");
-        const topPricing = pricingItems[0]?.claim || "Competitor pricing structures rely on opaque subscription tiers and upfront commitments.";
-        const topPain = painItems[0]?.claim || `Target audience (${audience}) experiences friction with generic vendor solutions that lack verified proof.`;
-        const topDiff = diffItems[0]?.claim || `Market incumbents lack specialized workflows and verified outcome calibration for ${audience}.`;
+        const audience = params.targetAudience || "target buyers";
+        const maxFindings = Math.max(2, Math.min(10, params.maxFindings || 5));
+        const domains = Array.from(
+          new Set(
+            evidence.map((e) => {
+              try {
+                return e.sourceUrl ? new URL(e.sourceUrl).hostname : "";
+              } catch {
+                return "";
+              }
+            }).filter(Boolean)
+          )
+        );
+        const pricingItems = evidence.filter((e) => e.category === "Pricing");
+        const painItems = evidence.filter((e) => e.category === "Pain Points" || e.category === "Potential Gaps");
+        const diffItems = evidence.filter((e) => e.category === "Differentiators" || e.category === "Features" || e.category === "Trust Signals");
+        const messagingItems = evidence.filter((e) => e.category === "Messaging" || e.category === "Positioning");
+        const topPricing = pricingItems[0]?.claim || "Insufficient direct pricing evidence retrieved from accessible sources; manual pricing verification recommended.";
+        const topPain = painItems[0]?.claim || `No direct friction quotes extracted from public pages for ${audience}; validate buyer complaints via discovery calls.`;
+        const topDiff = diffItems[0]?.claim || `Limited public capability benchmarks extracted; supply additional competitor docs URLs for deeper comparison.`;
+        const evidenceCoverageNote = evidence.length < 4 ? `Insufficient evidence warning: only ${evidence.length} item(s) collected (${domains.length} domain(s)). Conclusions are strictly bounded to retrieved sources.` : `Synthesized ${evidence.length} source-linked facts across ${domains.length} verified domain(s) (${domains.slice(0, 4).join(", ")}).`;
+        const synthesizedFindings = evidence.slice(0, maxFindings).map((ev, idx) => ({
+          id: `find_${Date.now()}_${idx + 1}`,
+          category: ev.category || "Market Intelligence",
+          title: ev.claim.length > 72 ? `${ev.claim.slice(0, 69)}...` : ev.claim,
+          statement: `${ev.claim} (Source: ${ev.sourceTitle || ev.sourceUrl || "Primary retrieval"}).`,
+          type: ev.category === "Pain Points" || ev.category === "Potential Gaps" ? "GAP" : "COMPETITIVE",
+          confidence: ev.confidence || "MEDIUM",
+          evidenceIds: [ev.id]
+        }));
+        if (synthesizedFindings.length === 0) {
+          synthesizedFindings.push({
+            id: `find_${Date.now()}_insufficient`,
+            category: "Research Limitations",
+            title: "Insufficient verified source evidence retrieved",
+            statement: `Zero verifiable evidence items were extracted for ${bName}. Add accessible public URLs or competitor documentation to run a deeper synthesis.`,
+            type: "GAP",
+            confidence: "LOW",
+            evidenceIds: []
+          });
+        }
         return {
-          competitiveLandscape: `Analyzed ${params.evidenceList.length} verified evidence points across market sources. Competitor landscape shows incumbent focus on generalized features, creating an immediate opportunity for ${bName} to lead with specialized, evidence-backed value.`,
+          competitiveLandscape: `${evidenceCoverageNote} Primary objective: "${params.campaignObjective}" for ${audience}.`,
           audienceSignals: [
-            `Target audience (${audience}) actively seeks transparent pricing and verifiable outcome metrics.`,
-            topPain
+            topPain,
+            ...evidence.filter((e) => e.category === "Audience").slice(0, 2).map((e) => e.claim)
           ],
-          messagingPatterns: [
-            messagingItems[0]?.claim || "Competitors rely on cosmetic claims and volume promises without verified benchmark metrics.",
-            "Heavy emphasis on annual subscription lock-in rather than flexible, transparent engagement."
-          ],
-          positioningGaps: [
-            `Absence of transparent, evidence-grounded solutions specifically tailored for ${audience}.`,
-            topDiff
-          ],
+          messagingPatterns: messagingItems.length > 0 ? messagingItems.slice(0, 3).map((e) => e.claim) : [evidence[0]?.claim || `Messaging patterns unconfirmed (insufficient public marketing copy in retrieved sources).`],
+          positioningGaps: [topPricing, topDiff],
           marketOpportunities: [
             {
               id: `opp_${Date.now()}_1`,
-              title: `Evidence-Backed Positioning Wedge for ${bName}`,
-              description: `Directly counter competitor vulnerabilities (${topPricing}) by presenting verified proof points and transparent value to ${audience}.`,
-              impact: "HIGH",
-              recommendedAction: `Deploy targeted multi-channel campaigns highlighting ${bName}'s verifiable advantages and transparent structure.`,
+              title: `Evidence-Backed Wedge for ${bName}`,
+              description: `Address verified market context for ${audience}: ${pricingItems[0]?.claim || painItems[0]?.claim || diffItems[0]?.claim || "focus on transparent capabilities backed by direct citations."}`,
+              impact: evidence.length >= 4 ? "HIGH" : "MEDIUM",
+              recommendedAction: `Validate top ${Math.min(3, Math.max(1, evidence.length))} cited observations in sales/campaign assets for ${audience}.`,
               evidenceIds: evidenceIds.slice(0, 3)
             }
           ],
-          potentialDifferentiators: [
-            `Verifiable evidence-backed outcomes over ungrounded claims`,
-            `Tailored solution architecture designed specifically for ${audience}`,
-            `Radical pricing transparency and frictionless onboarding`
-          ],
-          findings: [
-            {
-              id: `find_${Date.now()}_1`,
-              category: "Market Gap",
-              title: "Incumbent Vulnerability & Evidence Deficit",
-              statement: `Competitors fail to address specific friction points: "${topPain}". This allows ${bName} to capture demand with targeted evidence.`,
-              type: "GAP",
-              confidence: "HIGH",
-              evidenceIds: evidenceIds.slice(0, 3)
-            }
-          ],
+          potentialDifferentiators: diffItems.length > 0 ? diffItems.slice(0, 4).map((d) => d.claim) : [`Verifiable evidence traceability across ${domains.length || 1} domain(s)`],
+          findings: synthesizedFindings,
           risks: [
-            "Incumbents have higher domain authority on broad search terms; focus on high-intent long-tail channels.",
-            "Market noise requires rigorous citation and verifiable proof in all customer-facing collateral."
+            evidence.length < 4 ? `Limited source coverage (${evidence.length} items across ${domains.length} domain(s)) increases uncertainty; expand source URLs before major spend.` : `Competitor pages may update pricing or packaging without notice; schedule recurring monitoring.`,
+            pricingItems.length === 0 ? `Missing pricing verification: no explicit dollar/tier figures found in crawled sources.` : `Pricing sensitivity verified from ${pricingItems.length} source excerpt(s).`
           ]
         };
       },
@@ -24164,6 +24354,10 @@ import crypto10 from "crypto";
 function filterAiPermittedEvidence(evidenceList) {
   return evidenceList.filter((e) => !e.providerId || !AI_WORKFLOW_EXCLUDED_PROVIDERS.has(e.providerId));
 }
+function getDepthProfile(job) {
+  const d = job.researchDepth === "quick" || job.researchDepth === "deep" ? job.researchDepth : "detailed";
+  return { depth: d, ...RESEARCH_DEPTH_PROFILES[d] };
+}
 function getWorkerSigningSecret() {
   const configured2 = (process.env.CRON_SECRET || process.env.JWT_SECRET || "").trim();
   if (configured2) {
@@ -24238,7 +24432,7 @@ async function mapWithConcurrency(items, concurrency, fn) {
 function normalizeUrlKey(url) {
   return url.trim().toLowerCase().replace(/\/+$/, "");
 }
-var AI_WORKFLOW_EXCLUDED_PROVIDERS, MAX_SOURCES_PER_JOB, OVERALL_JOB_DEADLINE_MS, SOURCE_CONCURRENCY, EXTRACTION_CONCURRENCY, STALL_THRESHOLD_MS, LOCK_TTL_MS, SERVERLESS_STEP_BUDGET_MS, TERMINAL_JOB_STATUSES, ephemeralDevWorkerSecret, STAGE_DEFINITIONS, ACTIVE_JOB_STATUSES, activeRunLoops, researchService;
+var AI_WORKFLOW_EXCLUDED_PROVIDERS, RESEARCH_DEPTH_PROFILES, MAX_SOURCES_PER_JOB, OVERALL_JOB_DEADLINE_MS, SOURCE_CONCURRENCY, EXTRACTION_CONCURRENCY, STALL_THRESHOLD_MS, LOCK_TTL_MS, SERVERLESS_STEP_BUDGET_MS, TERMINAL_JOB_STATUSES, ephemeralDevWorkerSecret, STAGE_DEFINITIONS, ACTIVE_JOB_STATUSES, activeRunLoops, researchService;
 var init_researchService = __esm({
   "server/services/researchService.ts"() {
     init_store();
@@ -24255,6 +24449,38 @@ var init_researchService = __esm({
     init_logger();
     init_cryptoVault();
     AI_WORKFLOW_EXCLUDED_PROVIDERS = /* @__PURE__ */ new Set(["fred_api"]);
+    RESEARCH_DEPTH_PROFILES = {
+      quick: {
+        maxUrls: 3,
+        rawSliceChars: 6e3,
+        enrichmentTimeoutMs: 3500,
+        maxClaimsPerSource: 3,
+        maxAiBudgetMs: 5500,
+        tokenBudget: 4e4,
+        maxFindings: 3,
+        label: "Quick Overview"
+      },
+      detailed: {
+        maxUrls: 8,
+        rawSliceChars: 12e3,
+        enrichmentTimeoutMs: 7500,
+        maxClaimsPerSource: 6,
+        maxAiBudgetMs: 8500,
+        tokenBudget: 12e4,
+        maxFindings: 6,
+        label: "Detailed Research"
+      },
+      deep: {
+        maxUrls: 15,
+        rawSliceChars: 18e3,
+        enrichmentTimeoutMs: 10500,
+        maxClaimsPerSource: 10,
+        maxAiBudgetMs: 11500,
+        tokenBudget: 24e4,
+        maxFindings: 10,
+        label: "Deep Analysis"
+      }
+    };
     MAX_SOURCES_PER_JOB = Number(process.env.RF_MAX_SOURCES || 8);
     OVERALL_JOB_DEADLINE_MS = Number(process.env.RF_JOB_DEADLINE_MS || 24e4);
     SOURCE_CONCURRENCY = 4;
@@ -24452,11 +24678,15 @@ var init_researchService = __esm({
       },
       createJob(input, workspaceId) {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const depth = input.researchDepth === "quick" || input.researchDepth === "deep" ? input.researchDepth : "detailed";
+        const profile = RESEARCH_DEPTH_PROFILES[depth];
         const allUrls = [
           ...input.competitorUrls.filter(Boolean),
           ...(input.additionalUrls || []).filter(Boolean)
         ];
-        const uniqueUrls = Array.from(new Set(allUrls)).slice(0, MAX_SOURCES_PER_JOB);
+        const urlCap = Math.max(MAX_SOURCES_PER_JOB, profile.maxUrls);
+        const effectiveCap = depth === "quick" ? profile.maxUrls : urlCap;
+        const uniqueUrls = Array.from(new Set(allUrls)).slice(0, effectiveCap);
         const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
         const job = {
           id: jobId,
@@ -24467,16 +24697,17 @@ var init_researchService = __esm({
           targetAudience: input.targetAudience,
           competitorUrls: uniqueUrls.filter((u) => input.competitorUrls.includes(u)),
           additionalUrls: uniqueUrls.filter((u) => !input.competitorUrls.includes(u)),
+          researchDepth: depth,
           status: "queued",
           currentStage: "QUEUED",
           stages: buildInitialStages(uniqueUrls.length),
-          currentStepMessage: `Job queued for bounded research pipeline (${uniqueUrls.length} source(s))`,
+          currentStepMessage: `${profile.label} queued (${uniqueUrls.length} source(s), max ${profile.maxClaimsPerSource} claims/source)`,
           progressPercent: 5,
           sourcesCount: uniqueUrls.length,
           evidenceCount: 0,
           conflictsCount: 0,
           tasksCount: 0,
-          tokenBudget: 12e4,
+          tokenBudget: profile.tokenBudget,
           tokensUsed: 0,
           retryCount: 0,
           isDemo: input.isDemo || false,
@@ -24810,15 +25041,16 @@ var init_researchService = __esm({
             break;
           }
           case "COLLECTING_SOURCES": {
+            const depthCfg = getDepthProfile(job);
             const pendingSources = sources.filter((s) => s.status !== "completed");
             let completedHere = sources.filter((s) => s.status === "completed").length;
             let failedHere = 0;
             if (pendingSources.length > 0) {
-              job.currentStepMessage = `Collecting ${pendingSources.length} URL(s) + deterministic free feeds concurrently...`;
+              job.currentStepMessage = `Collecting ${pendingSources.length} URL(s) + ${depthCfg.label} free feeds concurrently...`;
               db.saveResearchJob(job);
             }
             const existingFreeUrls = sources.map((s) => s.url);
-            const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || 7500);
+            const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || depthCfg.enrichmentTimeoutMs);
             const enrichController = new AbortController();
             const enrichTimer = setTimeout(() => enrichController.abort(), enrichmentTimeoutMs);
             const [, enrichSettled] = await Promise.allSettled([
@@ -24832,7 +25064,7 @@ var init_researchService = __esm({
                 src.canonicalUrl = result.canonicalUrl;
                 src.retrievedAt = (/* @__PURE__ */ new Date()).toISOString();
                 src.wordCount = result.wordCount;
-                src.rawTextSnippet = (result.rawTextSnippet || "").slice(0, 12e3);
+                src.rawTextSnippet = (result.rawTextSnippet || "").slice(0, depthCfg.rawSliceChars);
                 if (result.success) {
                   src.status = "completed";
                   src.failureReason = void 0;
@@ -24856,6 +25088,7 @@ var init_researchService = __esm({
                     objective: job.campaignObjective,
                     description: job.businessDescription,
                     urls: existingFreeUrls,
+                    researchDepth: depthCfg.depth,
                     signal: enrichController.signal
                   });
                 } finally {
@@ -24947,6 +25180,7 @@ var init_researchService = __esm({
             break;
           }
           case "EXTRACTING_EVIDENCE": {
+            const depthCfg = getDepthProfile(job);
             const fetchedSources = db.listSources(job.id).filter((s) => s.status === "completed" && s.rawTextSnippet && s.rawTextSnippet.length > 40);
             const existingEvidence = db.listEvidence(job.id);
             const sourcesAlreadyExtracted = new Set(existingEvidence.map((e) => e.sourceId));
@@ -24954,7 +25188,7 @@ var init_researchService = __esm({
             let extractedCount = existingEvidence.length;
             let processedSources = fetchedSources.length - toExtract.length;
             if (toExtract.length > 0) {
-              job.currentStepMessage = `Extracting evidence across ${toExtract.length} source(s)...`;
+              job.currentStepMessage = `Extracting evidence (${depthCfg.label}: up to ${depthCfg.maxClaimsPerSource}/source) across ${toExtract.length} source(s)...`;
               db.saveResearchJob(job);
               await mapWithConcurrency(toExtract, EXTRACTION_CONCURRENCY, async (src) => {
                 if (job.cancelRequested) return;
@@ -24963,7 +25197,8 @@ var init_researchService = __esm({
                   sourceTitle: src.title,
                   rawText: src.rawTextSnippet,
                   businessContext: `${job.businessName}: ${job.businessDescription}`,
-                  workspaceId: resolvedWsId
+                  workspaceId: resolvedWsId,
+                  maxItems: depthCfg.maxClaimsPerSource
                 });
                 for (const item of extracted) {
                   const hasSupport = Boolean(item.supportingText && item.supportingText.trim().length >= 12 && src.url);
@@ -25036,6 +25271,7 @@ var init_researchService = __esm({
             break;
           }
           case "GENERATING_INTELLIGENCE": {
+            const depthCfg = getDepthProfile(job);
             const allEvidence = db.listEvidence(job.id);
             const aiEvidence = filterAiPermittedEvidence(allEvidence);
             const matches = decisionLearningService.retrieveRelevantOutcomes(
@@ -25053,7 +25289,9 @@ var init_researchService = __esm({
               targetAudience: job.targetAudience,
               evidenceList: aiEvidence,
               institutionalLearnings,
-              workspaceId: resolvedWsId
+              workspaceId: resolvedWsId,
+              maxFindings: depthCfg.maxFindings,
+              researchDepth: depthCfg.depth
             });
             const existingIntel = db.getIntelligenceByJobId(job.id);
             const intelReport = {
@@ -25072,6 +25310,7 @@ var init_researchService = __esm({
             break;
           }
           case "GENERATING_CAMPAIGNS": {
+            const depthCfg = getDepthProfile(job);
             const allEvidence = db.listEvidence(job.id);
             const aiEvidence = filterAiPermittedEvidence(allEvidence);
             const intelReport = db.getIntelligenceByJobId(job.id);
@@ -25089,8 +25328,10 @@ var init_researchService = __esm({
               evidenceList: aiEvidence,
               workspaceId: resolvedWsId
             });
+            const draftCutoffMs = Math.min(7500, Math.round(depthCfg.maxAiBudgetMs * 0.72));
+            const qualityCutoffMs = Math.min(9500, Math.round(depthCfg.maxAiBudgetMs * 0.88));
             const campaignElapsedAfterBrief = Date.now() - campaignStageStart;
-            const channelDrafts = campaignElapsedAfterBrief > 7500 ? aiService.heuristicChannelDrafts({
+            const channelDrafts = campaignElapsedAfterBrief > draftCutoffMs ? aiService.heuristicChannelDrafts({
               businessName: job.businessName,
               campaignBrief: briefResult,
               evidenceList: aiEvidence
@@ -25100,13 +25341,13 @@ var init_researchService = __esm({
               evidenceList: aiEvidence,
               workspaceId: resolvedWsId
             });
-            const qualityScorecard = Date.now() - campaignStageStart > 8500 ? aiService.heuristicQualityReview({
+            const qualityScorecard = Date.now() - campaignStageStart > qualityCutoffMs ? aiService.heuristicQualityReview({
               businessName: job.businessName,
               campaignBrief: briefResult,
               channelDrafts,
               evidenceList: aiEvidence,
               mode: "SKIPPED_BUDGET",
-              note: "Scored with structured evidence review to complete within cloud stage budget."
+              note: `Scored with structured evidence review (${depthCfg.label} stage budget).`
             }) : await aiService.evaluateCampaignQuality({
               businessName: job.businessName,
               campaignBrief: briefResult,
@@ -30900,37 +31141,44 @@ var AutonomousOrchestratorService = class {
           return;
         }
         if (this.canSpendExternal(state, 1)) {
+          const spentBefore = run.externalRequestsUsed;
           step.externalCallsMade += 2;
-          run.externalRequestsUsed += 2;
-          const custDossier = await customerIntelligenceService.analyzeTopic({
-            workspaceId: run.workspaceId,
-            topic: plan.companyOrTopic.split(/\s+/).slice(0, 4).join(" ")
-          });
-          for (const lim of custDossier.limitations) {
-            run.limitations.push(lim);
-          }
-          for (const cl of custDossier.clusters) {
-            state.customerClusters.push({
-              theme: cl.theme,
-              severity: cl.severity,
-              mentionCount: cl.mentionCount,
-              recommendedAction: cl.recommendedAction
+          run.externalRequestsUsed = Math.min(run.plan.budget.maxExternalRequests, run.externalRequestsUsed + 2);
+          try {
+            const custDossier = await customerIntelligenceService.analyzeTopic({
+              workspaceId: run.workspaceId,
+              topic: plan.companyOrTopic.split(/\s+/).slice(0, 4).join(" ")
             });
-            this.addEvidence(state, {
-              agentId: step.agentId,
-              providerId: cl.providers[0] || "stackexchange_api",
-              title: cl.theme,
-              claim: `${cl.theme} (${cl.mentionCount} signals): ${cl.representativeClaims[0]?.text || cl.recommendedAction}`,
-              sourceUrl: cl.representativeClaims[0]?.sourceUrl || "https://stackoverflow.com",
-              licenseTag: "CC BY-SA 4.0 / Public Community Feed",
-              attributionText: cl.biasNotice,
-              confidence: "MEDIUM",
-              reusedFromMemory: false,
-              observedAt: custDossier.updatedAt,
-              aiUsagePolicy: "ALLOWED_SYNTHESIS"
-            });
+            for (const lim of custDossier.limitations) {
+              run.limitations.push(lim);
+            }
+            for (const cl of custDossier.clusters) {
+              state.customerClusters.push({
+                theme: cl.theme,
+                severity: cl.severity,
+                mentionCount: cl.mentionCount,
+                recommendedAction: cl.recommendedAction
+              });
+              this.addEvidence(state, {
+                agentId: step.agentId,
+                providerId: cl.providers[0] || "stackexchange_api",
+                title: cl.theme,
+                claim: `${cl.theme} (${cl.mentionCount} signals): ${cl.representativeClaims[0]?.text || cl.recommendedAction}`,
+                sourceUrl: cl.representativeClaims[0]?.sourceUrl || "https://stackoverflow.com",
+                licenseTag: "CC BY-SA 4.0 / Public Community Feed",
+                attributionText: cl.biasNotice,
+                confidence: "MEDIUM",
+                reusedFromMemory: false,
+                observedAt: custDossier.updatedAt,
+                aiUsagePolicy: "ALLOWED_SYNTHESIS"
+              });
+            }
+            step.summary = `Clustered ${custDossier.signals.length} anonymized buyer signals into ${custDossier.clusters.length} theme(s).`;
+          } catch (custErr) {
+            run.externalRequestsUsed = spentBefore;
+            step.externalCallsMade = Math.max(0, step.externalCallsMade - 2);
+            throw custErr;
           }
-          step.summary = `Clustered ${custDossier.signals.length} anonymized buyer signals into ${custDossier.clusters.length} theme(s).`;
         } else {
           step.status = "SKIPPED";
           step.summary = "Skipped external VoC query due to mode external request cap.";
@@ -37540,7 +37788,24 @@ apiRouter.post("/auth/login", async (req, res) => {
     activeWorkspaceId: workspaces[0]?.id || ""
   });
 });
-apiRouter.post("/auth/demo", async (_req, res) => {
+apiRouter.post("/auth/demo", async (req, res) => {
+  const clientIp = typeof req.headers["x-forwarded-for"] === "string" && req.headers["x-forwarded-for"].split(",")[0].trim() || req.ip || "unknown";
+  try {
+    const rl = await checkDistributedRouteRateLimit(
+      `demo_init:${clientIp}`,
+      Number(process.env.RF_DEMO_RATE_LIMIT_MAX || 25),
+      36e5
+    );
+    if (!rl.allowed) {
+      return sendHttpError(
+        res,
+        429,
+        "Too many demo workspaces initialized recently. Please reuse your open sandbox or create a free account.",
+        "DEMO_RATE_LIMITED"
+      );
+    }
+  } catch {
+  }
   const demoSession = db.createEphemeralDemoSession();
   ensureDemoSandboxPopulated(demoSession.workspace.id);
   await db.flushNeonWrites();
@@ -37549,6 +37814,7 @@ apiRouter.post("/auth/demo", async (_req, res) => {
     token: demoSession.token,
     workspaces: [demoSession.workspace],
     activeWorkspaceId: demoSession.workspace.id,
+    expiresAt: demoSession.workspace.expiresAt,
     isDemo: true
   });
 });
@@ -37748,8 +38014,9 @@ apiRouter.get("/workspaces", (req, res) => {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: "Unauthenticated" });
   if (user.id === "usr_demo_founder") {
-    const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
-    return res.json(demoWs ? [demoWs] : []);
+    const ephemWsId = db.getDemoSessionWorkspaceId(getRequestToken(req));
+    const activeDemoWs = db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID) || db.getWorkspace(DEMO_WORKSPACE_ID);
+    return res.json(activeDemoWs ? [activeDemoWs] : []);
   }
   const workspaces = db.getWorkspacesForUser(user.id);
   res.json(workspaces);
@@ -37794,6 +38061,21 @@ apiRouter.get("/workspaces/:id", (req, res) => {
   if (!user) return res.status(401).json({ error: "Unauthenticated" });
   const ws = db.getWorkspace(req.params.id);
   if (!ws) return res.status(404).json({ error: "Workspace not found" });
+  if (user.id === "usr_demo_founder") {
+    const ephemWsId = db.getDemoSessionWorkspaceId(getRequestToken(req));
+    const allowedWsId = ephemWsId || DEMO_WORKSPACE_ID;
+    if (ws.id !== allowedWsId && ws.id !== DEMO_WORKSPACE_ID) {
+      db.recordSecurityEvent({
+        type: "CROSS_TENANT_BLOCKED",
+        actorUserId: user.id,
+        targetWorkspaceId: ws.id,
+        endpoint: req.originalUrl,
+        summary: `Blocked cross-session demo workspace read targeting ${ws.id}`
+      });
+      return res.status(403).json({ error: "Forbidden: Demo session cannot access another demo workspace." });
+    }
+    return res.json(ws);
+  }
   if (!db.isUserAuthorizedForWorkspace(user.id, ws.id)) {
     db.recordSecurityEvent({
       type: "CROSS_TENANT_BLOCKED",
@@ -38021,6 +38303,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
         activeModel: preferredModel
       });
     }
+    const rawDepth = String(req.body?.researchDepth || "detailed").toLowerCase();
+    const researchDepth = rawDepth === "quick" || rawDepth === "deep" ? rawDepth : "detailed";
     if (req.body?.allowDuplicate !== true) {
       const existingDuplicate = researchService.findRecentDuplicateJob(
         {
@@ -38029,7 +38313,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
           campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
           targetAudience: targetAudience || "Target buyers and decision makers",
           competitorUrls: competitorUrls || [],
-          additionalUrls: additionalUrls || []
+          additionalUrls: additionalUrls || [],
+          researchDepth
         },
         wsId
       );
@@ -38044,7 +38329,8 @@ apiRouter.post("/research/jobs", async (req, res) => {
         campaignObjective: campaignObjective || "Identify competitive positioning and GTM opportunities",
         targetAudience: targetAudience || "Target buyers and decision makers",
         competitorUrls: competitorUrls || [],
-        additionalUrls: additionalUrls || []
+        additionalUrls: additionalUrls || [],
+        researchDepth
       },
       wsId
     );
@@ -42573,6 +42859,7 @@ apiRouter.post("/autonomous/runs", async (req, res, next) => {
       executeSynchronously: req.body?.executeSynchronously === true,
       offlineTestMode: req.body?.offlineTestMode === true
     });
+    await db.flushNeonWrites();
     res.json({ success: true, run });
   } catch (err) {
     if (err?.message === "UNAUTHENTICATED" || err?.message === "UNAUTHORIZED_WORKSPACE") {
@@ -42581,9 +42868,9 @@ apiRouter.post("/autonomous/runs", async (req, res, next) => {
     res.status(400).json({ error: err?.message || "Failed to launch autonomous research run." });
   }
 });
-apiRouter.get("/autonomous/runs/:id", (req, res) => {
+apiRouter.get("/autonomous/runs/:id", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
-  const run = autonomousOrchestratorService.getRun(wsId, req.params.id);
+  const run = await db.ensureAutonomousRunLoaded(req.params.id, wsId) || autonomousOrchestratorService.getRun(wsId, req.params.id);
   if (!run) {
     return res.status(404).json({ error: "Autonomous run not found in this workspace." });
   }
@@ -42592,7 +42879,9 @@ apiRouter.get("/autonomous/runs/:id", (req, res) => {
 apiRouter.post("/autonomous/runs/:id/cancel", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
   try {
+    await db.ensureAutonomousRunLoaded(req.params.id, wsId);
     const run = await autonomousOrchestratorService.cancelRun(wsId, req.params.id);
+    await db.flushNeonWrites();
     res.json({ success: true, run });
   } catch (err) {
     res.status(404).json({ error: err?.message || "Run not found." });
@@ -42601,7 +42890,9 @@ apiRouter.post("/autonomous/runs/:id/cancel", async (req, res) => {
 apiRouter.post("/autonomous/runs/:id/resume", async (req, res) => {
   const wsId = getWorkspaceId(req, res);
   try {
+    await db.ensureAutonomousRunLoaded(req.params.id, wsId);
     const run = await autonomousOrchestratorService.resumeRun(wsId, req.params.id);
+    await db.flushNeonWrites();
     res.json({ success: true, run });
   } catch (err) {
     res.status(404).json({ error: err?.message || "Run not found." });

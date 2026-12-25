@@ -2040,6 +2040,8 @@ export class PersistentDatabaseStore {
     return { user, token, isNewUser };
   }
 
+  private lastDemoCleanupAt = 0;
+
   public evictExpiredDemoWorkspaces(): void {
     const now = Date.now();
     for (const [tok, entry] of this.ephemeralDemoSessions.entries()) {
@@ -2048,17 +2050,31 @@ export class PersistentDatabaseStore {
         this.workspaces.delete(entry.workspaceId);
       }
     }
+    if (neonAdapter.isAvailable() && now - this.lastDemoCleanupAt > 5 * 60_000) {
+      this.lastDemoCleanupAt = now;
+      this.trackNeonWrite(
+        neonAdapter.cleanupExpiredDemoWorkspaces(120, 20).then(() => undefined),
+        'cleanupExpiredDemoWorkspaces'
+      );
+    }
+  }
+
+  public async cleanupExpiredDemoWorkspacesInNeon(ttlMinutes = 120): Promise<number> {
+    if (!neonAdapter.isAvailable()) return 0;
+    return neonAdapter.cleanupExpiredDemoWorkspaces(ttlMinutes, 20);
   }
 
   public ensureEphemeralDemoWorkspaceBase(sessWsId: string): Workspace {
     const existing = this.workspaces.get(sessWsId);
     const baseWs = DEFAULT_WORKSPACE;
     const nowIso = new Date().toISOString();
+    const expIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
     const sessWorkspace: Workspace = existing || {
       ...baseWs,
       id: sessWsId,
       name: `${baseWs.name} (Session Sandbox)`,
       isDemo: true,
+      expiresAt: expIso,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -2112,15 +2128,36 @@ export class PersistentDatabaseStore {
     if (!token) return null;
     this.evictExpiredDemoWorkspaces();
     const sess = this.sessions.get(token);
-    if (sess?.demoWorkspaceId) return sess.demoWorkspaceId;
+    if (sess?.demoWorkspaceId) {
+      if (new Date(sess.expiresAt).getTime() <= Date.now()) {
+        this.sessions.delete(token);
+        return null;
+      }
+      return sess.demoWorkspaceId;
+    }
     const ephem = this.ephemeralDemoSessions.get(token);
-    if (ephem) return ephem.workspaceId;
+    if (ephem) {
+      if (ephem.expiresAt <= Date.now()) {
+        this.ephemeralDemoSessions.delete(token);
+        return null;
+      }
+      return ephem.workspaceId;
+    }
     if (token.startsWith('tok_') && token.includes('.')) {
       try {
-        const payloadBase64 = token.substring(4).split('.')[0];
+        const withoutPrefix = token.substring(4);
+        const [payloadBase64, signature] = withoutPrefix.split('.');
+        if (!payloadBase64 || !signature) return null;
+        const secret = getSessionJwtSecret();
+        const expectedSig = crypto.createHmac('sha256', secret).update(payloadBase64).digest('base64url');
+        const sigBuf = Buffer.from(signature);
+        const expBuf = Buffer.from(expectedSig);
+        if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+          return null;
+        }
         const raw = Buffer.from(payloadBase64, 'base64url').toString('utf-8');
         const payload = JSON.parse(raw);
-        if (payload?.isDemoSession && typeof payload?.demoWsId === 'string') {
+        if (payload?.isDemoSession && typeof payload?.demoWsId === 'string' && payload?.exp && payload.exp > Date.now()) {
           return payload.demoWsId;
         }
       } catch {}
@@ -5616,6 +5653,18 @@ export class PersistentDatabaseStore {
     if (!r) return undefined;
     if (workspaceId && r.workspaceId !== workspaceId) return undefined;
     return r;
+  }
+
+  async ensureAutonomousRunLoaded(id: string, workspaceId: string): Promise<AutonomousRunRecord | undefined> {
+    const mem = this.getAutonomousRun(id, workspaceId);
+    if (mem) return mem;
+    if (!neonAdapter.isAvailable()) return undefined;
+    const rec = await neonAdapter.getEntityById('autonomous_runs', id, workspaceId);
+    if (rec?.data && rec.data.workspaceId === workspaceId) {
+      this.autonomousRuns.set(id, rec.data);
+      return rec.data;
+    }
+    return undefined;
   }
 
   findAutonomousRunByIdempotency(workspaceId: string, idempotencyKey: string): AutonomousRunRecord | undefined {

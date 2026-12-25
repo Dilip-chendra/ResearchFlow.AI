@@ -291,13 +291,13 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
       {/* Sub-navigation tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-zinc-200 pb-2">
         {[
-          { id: 'graph', label: 'Entity Graph (RIG)', icon: Network },
-          { id: 'timeline', label: 'Market Timeline & Diff (TMM)', icon: Clock },
-          { id: 'evidence', label: 'Evidence & Gaps (EIE)', icon: ShieldCheck },
-          { id: 'opportunities', label: 'Opportunities & Signals (ODE/SIE)', icon: Lightbulb },
-          { id: 'learning', label: 'Decision Loop & Benchmark (DIL)', icon: GitBranch },
+          { id: 'graph', label: 'Market Relationship Graph', icon: Network },
+          { id: 'timeline', label: 'Market Change Timeline', icon: Clock },
+          { id: 'evidence', label: 'Source Verification & Gaps', icon: ShieldCheck },
+          { id: 'opportunities', label: 'Opportunities & Signals', icon: Lightbulb },
+          { id: 'learning', label: 'Decision Learning Loop', icon: GitBranch },
           { id: 'compounding', label: 'Compounding & Personalization', icon: Sliders },
-          { id: 'demo', label: '11-Step Investor Walkthrough', icon: Sparkles },
+          { id: 'demo', label: 'Interactive Walkthrough', icon: Sparkles },
         ].map(t => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -542,7 +542,7 @@ export const IntelligenceAdvantageCenterView: React.FC = () => {
               onClick={handleEvaluateEvidence}
               className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-900 text-white hover:bg-zinc-800"
             >
-              Re-Run EIE Audit
+              Run Quality Audit
             </button>
           </div>
 

@@ -143,6 +143,7 @@ export class DeterministicToolRouter {
     cik?: string;
     countryCode?: string;
     objectiveType?: ResearchRoutingObjective;
+    researchDepth?: 'quick' | 'detailed' | 'deep';
   }): DeterministicRoutePlan {
     const combinedText = `${params.businessName} ${params.objective} ${params.description || ''} ${(params.urls || []).join(' ')}`;
 
@@ -301,7 +302,7 @@ export class DeterministicToolRouter {
         });
       }
     } else {
-      // COMPETITOR_MONITORING (smallest sufficient default footprint)
+      // COMPETITOR_MONITORING (scaled by researchDepth: quick = 1 primary step, detailed = 2-3 steps, deep = multi-angle expansion)
       steps.push(
         {
           providerId: 'gleif_lei_api',
@@ -312,7 +313,11 @@ export class DeterministicToolRouter {
         {
           providerId: 'hacker_news_api',
           capability: 'search_discussions',
-          params: { capability: 'search_discussions', query: primaryTopic, hitsPerPage: 5 },
+          params: {
+            capability: 'search_discussions',
+            query: primaryTopic,
+            hitsPerPage: params.researchDepth === 'deep' ? 8 : params.researchDepth === 'quick' ? 3 : 5,
+          },
           rationale: 'Gather open buyer/developer perception signals',
         }
       );
@@ -326,11 +331,43 @@ export class DeterministicToolRouter {
       }
     }
 
+    if (params.researchDepth === 'deep') {
+      const existingProviders = new Set(steps.map((s) => s.providerId));
+      if (!existingProviders.has('wikidata_sparql_api')) {
+        steps.push({
+          providerId: 'wikidata_sparql_api',
+          capability: 'company_resolution',
+          params: { capability: 'company_resolution', query: primaryTopic },
+          rationale: 'Deep cross-source entity linking via Wikidata knowledge graph',
+        });
+      }
+      if (!existingProviders.has('openalex_api')) {
+        steps.push({
+          providerId: 'openalex_api',
+          capability: 'search_works',
+          params: { capability: 'search_works', query: primaryTopic, perPage: 4 },
+          rationale: 'Deep domain R&D and trend triangulation via OpenAlex',
+        });
+      }
+      if (!existingProviders.has('hacker_news_api')) {
+        steps.push({
+          providerId: 'hacker_news_api',
+          capability: 'search_discussions',
+          params: { capability: 'search_discussions', query: primaryTopic, hitsPerPage: 6 },
+          rationale: 'Deep practitioner & buyer sentiment checks on Hacker News',
+        });
+      }
+    }
+
+    const depthMaxSteps =
+      params.researchDepth === 'quick' ? 2 : params.researchDepth === 'deep' ? 8 : 5;
+    const boundedSteps = steps.slice(0, depthMaxSteps);
+
     return {
       objectiveType: resolvedType,
-      selectedProviders: Array.from(new Set(steps.map((s) => s.providerId))),
+      selectedProviders: Array.from(new Set(boundedSteps.map((s) => s.providerId))),
       unavailableCapabilities,
-      steps,
+      steps: boundedSteps,
     };
   }
 
@@ -350,6 +387,7 @@ export class DeterministicToolRouter {
     cik?: string;
     countryCode?: string;
     objectiveType?: ResearchRoutingObjective;
+    researchDepth?: 'quick' | 'detailed' | 'deep';
     signal?: AbortSignal;
   }): Promise<DeterministicEnrichmentResult> {
     const plan = this.buildPlan(params);

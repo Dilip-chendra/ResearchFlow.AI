@@ -186,12 +186,13 @@ export const aiService = {
     rawText: string;
     businessContext: string;
     workspaceId?: string;
+    maxItems?: number;
   }): Promise<ExtractedEvidenceItem[]> {
+    const itemCap = Math.max(2, Math.min(12, params.maxItems || 6));
     const prompt = `You are a precision market intelligence analyst.
 Analyze the provided raw scraped website text from source "${params.sourceTitle}" (${params.sourceUrl}).
 Business context under study: "${params.businessContext}".
-
-Extract distinct structured evidence records.
+Extract up to ${itemCap} distinct, verifiable structured evidence records.
 Rules:
 1. ONLY extract information that is explicitly stated in the source text.
 2. If pricing, features, or audiences are not present, do NOT invent them.
@@ -256,7 +257,7 @@ Return a valid JSON array of objects with the exact schema:
                   : (raw?.claim && raw?.category ? [raw] : []);
 
       if (normalized.length > 0) {
-        return normalized;
+        return normalized.slice(0, itemCap);
       }
       return this.heuristicEvidenceExtraction(params);
     } catch (err) {
@@ -276,6 +277,8 @@ Return a valid JSON array of objects with the exact schema:
     evidenceList: Evidence[];
     workspaceId?: string;
     institutionalLearnings?: string[];
+    maxFindings?: number;
+    researchDepth?: 'quick' | 'detailed' | 'deep';
   }): Promise<IntelligenceResult> {
     const evidenceContext = params.evidenceList.map((e, idx) => ({
       id: e.id,
@@ -1603,62 +1606,97 @@ Return a JSON array of actionable task objects.`;
     sourceTitle: string;
     rawText: string;
     businessContext: string;
+    maxItems?: number;
   }): ExtractedEvidenceItem[] {
-    const rawText = params.rawText || '';
-    const text = rawText.toLowerCase();
+    const rawText = (params.rawText || '').replace(/\s+/g, ' ').trim();
+    const maxItems = Math.max(2, Math.min(12, params.maxItems || 6));
     const items: ExtractedEvidenceItem[] = [];
+    const seenSnippets = new Set<string>();
 
-    // Check pricing patterns
-    const priceMatch = rawText.match(/(\$\d+(?:\.\d{2})?(?:\s*\/\s*(?:mo|month|yr|year|user))?|\bfree\s+(?:trial|tier|plan)\b)/i);
-    if (priceMatch) {
-      items.push({
-        category: 'Pricing',
-        claim: `Pricing advertised: ${priceMatch[0]}`,
-        supportingText: params.rawText.slice(Math.max(0, (priceMatch.index || 0) - 40), (priceMatch.index || 0) + 120),
-        evidenceType: 'FACT',
-        confidence: 'HIGH',
-        normalizedValue: priceMatch[0],
-      });
-    }
+    const sentences = rawText
+      .split(/(?<=[.!?])\s+|\s*\|\s*|\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 28 && s.length <= 340);
 
-    // Check features
-    if (text.includes('feature') || text.includes('ai') || text.includes('automated') || text.includes('integration') || text.includes('resume')) {
-      const snippet = params.rawText.slice(0, 200);
-      items.push({
-        category: 'Features',
-        claim: `Core capability highlights extracted from page introduction`,
-        supportingText: snippet,
-        evidenceType: 'FACT',
-        confidence: 'MEDIUM',
-        normalizedValue: 'Automated workflow capabilities',
-      });
-    }
+    const pushItem = (item: ExtractedEvidenceItem) => {
+      if (items.length >= maxItems) return;
+      const key = item.supportingText.slice(0, 60).toLowerCase();
+      if (seenSnippets.has(key)) return;
+      seenSnippets.add(key);
+      items.push(item);
+    };
 
-    // Check positioning / audience
-    if (text.includes('for teams') || text.includes('students') || text.includes('enterprise') || text.includes('professionals')) {
-      items.push({
-        category: 'Audience',
-        claim: 'Target segment includes teams and specialized professionals',
-        supportingText: params.rawText.slice(100, 300),
-        evidenceType: 'INFERENCE',
-        confidence: 'MEDIUM',
-        normalizedValue: 'Professional / Team tier',
-      });
-    }
+    const extractByRegex = (
+      re: RegExp,
+      category: ResearchCategory,
+      evidenceType: ExtractedEvidenceItem['evidenceType'],
+      confidence: ConfidenceLevel,
+      labelPrefix: string
+    ) => {
+      for (const s of sentences) {
+        if (items.length >= maxItems) break;
+        const m = s.match(re);
+        if (m) {
+          pushItem({
+            category,
+            claim: `${labelPrefix}: ${s.slice(0, 150)}`,
+            supportingText: s.slice(0, 220),
+            evidenceType,
+            confidence,
+            normalizedValue: m[0].slice(0, 60),
+          });
+        }
+      }
+    };
 
-    // Default fact
+    extractByRegex(
+      /(?:\$\s?\d[\d,.]*(?:\.\d{1,2})?(?:\s*\/\s*(?:mo|month|yr|year|user|seat|gb|build|min))?|\b(?:free tier|free trial|enterprise pricing|per seat|annual billing)\b)/i,
+      'Pricing',
+      'FACT',
+      'HIGH',
+      'Pricing model signal'
+    );
+    extractByRegex(
+      /(?:\b\d+(?:\.\d+)?%|\b\d+(?:,\d{3})+\b|\b(?:latency|uptime|sla|faster|throughput|revenue|arr|users|customers|billion|million)\b)/i,
+      'Trust Signals',
+      'FACT',
+      'HIGH',
+      'Quantitative benchmark'
+    );
+    extractByRegex(
+      /\b(?:slow|expensive|lock-?in|churn|frustrat|pain|complex|error|timeout|limit|cap|problem|bottleneck)\b/i,
+      'Pain Points',
+      'FACT',
+      'MEDIUM',
+      'Buyer/operational friction'
+    );
+    extractByRegex(
+      /\b(?:api|sdk|sso|saml|audit|workflow|automat|integrat|self-hosted|cloud|analytics|security|compliance)\b/i,
+      'Features',
+      'FACT',
+      'MEDIUM',
+      'Platform capability'
+    );
+    extractByRegex(
+      /\b(?:for teams|enterprise|developers|startups|engineers|students|marketers|growth|b2b)\b/i,
+      'Audience',
+      'INFERENCE',
+      'MEDIUM',
+      'Target segment focus'
+    );
+
     if (items.length === 0) {
-      items.push({
+      pushItem({
         category: 'Product',
-        claim: `Public overview for ${params.sourceTitle}`,
-        supportingText: params.rawText.slice(0, 150),
+        claim: `Primary source capture from ${params.sourceTitle}: ${rawText.slice(0, 130)}`,
+        supportingText: rawText.slice(0, 220),
         evidenceType: 'FACT',
         confidence: 'LOW',
         normalizedValue: params.sourceTitle,
       });
     }
 
-    return items;
+    return items.slice(0, maxItems);
   },
 
   heuristicIntelligenceSynthesis(params: {
@@ -1668,64 +1706,98 @@ Return a JSON array of actionable task objects.`;
     targetAudience: string;
     evidenceList: Evidence[];
     institutionalLearnings?: string[];
+    maxFindings?: number;
+    researchDepth?: 'quick' | 'detailed' | 'deep';
   }): IntelligenceResult {
-    const evidenceIds = params.evidenceList.map(e => e.id);
+    const evidence = params.evidenceList || [];
+    const evidenceIds = evidence.map((e) => e.id);
     const bName = params.businessName || 'Your Business';
-    const audience = params.targetAudience || 'high-intent decision makers';
-    const objective = params.campaignObjective || 'Acquire target customers';
+    const audience = params.targetAudience || 'target buyers';
+    const maxFindings = Math.max(2, Math.min(10, params.maxFindings || 5));
 
-    const pricingItems = params.evidenceList.filter(e => e.category === 'Pricing');
-    const painItems = params.evidenceList.filter(e => e.category === 'Pain Points' || e.category === 'Potential Gaps');
-    const diffItems = params.evidenceList.filter(e => e.category === 'Differentiators' || e.category === 'Features');
-    const messagingItems = params.evidenceList.filter(e => e.category === 'Messaging' || e.category === 'Positioning');
+    const domains = Array.from(
+      new Set(
+        evidence
+          .map((e) => {
+            try {
+              return e.sourceUrl ? new URL(e.sourceUrl).hostname : '';
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean)
+      )
+    );
 
-    const topPricing = pricingItems[0]?.claim || 'Competitor pricing structures rely on opaque subscription tiers and upfront commitments.';
-    const topPain = painItems[0]?.claim || `Target audience (${audience}) experiences friction with generic vendor solutions that lack verified proof.`;
-    const topDiff = diffItems[0]?.claim || `Market incumbents lack specialized workflows and verified outcome calibration for ${audience}.`;
+    const pricingItems = evidence.filter((e) => e.category === 'Pricing');
+    const painItems = evidence.filter((e) => e.category === 'Pain Points' || e.category === 'Potential Gaps');
+    const diffItems = evidence.filter((e) => e.category === 'Differentiators' || e.category === 'Features' || e.category === 'Trust Signals');
+    const messagingItems = evidence.filter((e) => e.category === 'Messaging' || e.category === 'Positioning');
+
+    const topPricing = pricingItems[0]?.claim || 'Insufficient direct pricing evidence retrieved from accessible sources; manual pricing verification recommended.';
+    const topPain = painItems[0]?.claim || `No direct friction quotes extracted from public pages for ${audience}; validate buyer complaints via discovery calls.`;
+    const topDiff = diffItems[0]?.claim || `Limited public capability benchmarks extracted; supply additional competitor docs URLs for deeper comparison.`;
+
+    const evidenceCoverageNote =
+      evidence.length < 4
+        ? `Insufficient evidence warning: only ${evidence.length} item(s) collected (${domains.length} domain(s)). Conclusions are strictly bounded to retrieved sources.`
+        : `Synthesized ${evidence.length} source-linked facts across ${domains.length} verified domain(s) (${domains.slice(0, 4).join(', ')}).`;
+
+    const synthesizedFindings = evidence.slice(0, maxFindings).map((ev, idx) => ({
+      id: `find_${Date.now()}_${idx + 1}`,
+      category: ev.category || 'Market Intelligence',
+      title: ev.claim.length > 72 ? `${ev.claim.slice(0, 69)}...` : ev.claim,
+      statement: `${ev.claim} (Source: ${ev.sourceTitle || ev.sourceUrl || 'Primary retrieval'}).`,
+      type: (ev.category === 'Pain Points' || ev.category === 'Potential Gaps' ? 'GAP' : 'COMPETITIVE') as 'GAP' | 'COMPETITIVE',
+      confidence: ev.confidence || 'MEDIUM',
+      evidenceIds: [ev.id],
+    }));
+
+    if (synthesizedFindings.length === 0) {
+      synthesizedFindings.push({
+        id: `find_${Date.now()}_insufficient`,
+        category: 'Research Limitations',
+        title: 'Insufficient verified source evidence retrieved',
+        statement: `Zero verifiable evidence items were extracted for ${bName}. Add accessible public URLs or competitor documentation to run a deeper synthesis.`,
+        type: 'GAP',
+        confidence: 'LOW',
+        evidenceIds: [],
+      });
+    }
 
     return {
-      competitiveLandscape: `Analyzed ${params.evidenceList.length} verified evidence points across market sources. Competitor landscape shows incumbent focus on generalized features, creating an immediate opportunity for ${bName} to lead with specialized, evidence-backed value.`,
+      competitiveLandscape: `${evidenceCoverageNote} Primary objective: "${params.campaignObjective}" for ${audience}.`,
       audienceSignals: [
-        `Target audience (${audience}) actively seeks transparent pricing and verifiable outcome metrics.`,
         topPain,
+        ...evidence.filter((e) => e.category === 'Audience').slice(0, 2).map((e) => e.claim),
       ],
-      messagingPatterns: [
-        messagingItems[0]?.claim || 'Competitors rely on cosmetic claims and volume promises without verified benchmark metrics.',
-        'Heavy emphasis on annual subscription lock-in rather than flexible, transparent engagement.',
-      ],
-      positioningGaps: [
-        `Absence of transparent, evidence-grounded solutions specifically tailored for ${audience}.`,
-        topDiff,
-      ],
+      messagingPatterns:
+        messagingItems.length > 0
+          ? messagingItems.slice(0, 3).map((e) => e.claim)
+          : [evidence[0]?.claim || `Messaging patterns unconfirmed (insufficient public marketing copy in retrieved sources).`],
+      positioningGaps: [topPricing, topDiff],
       marketOpportunities: [
         {
           id: `opp_${Date.now()}_1`,
-          title: `Evidence-Backed Positioning Wedge for ${bName}`,
-          description: `Directly counter competitor vulnerabilities (${topPricing}) by presenting verified proof points and transparent value to ${audience}.`,
-          impact: 'HIGH',
-          recommendedAction: `Deploy targeted multi-channel campaigns highlighting ${bName}'s verifiable advantages and transparent structure.`,
+          title: `Evidence-Backed Wedge for ${bName}`,
+          description: `Address verified market context for ${audience}: ${pricingItems[0]?.claim || painItems[0]?.claim || diffItems[0]?.claim || 'focus on transparent capabilities backed by direct citations.'}`,
+          impact: evidence.length >= 4 ? 'HIGH' : 'MEDIUM',
+          recommendedAction: `Validate top ${Math.min(3, Math.max(1, evidence.length))} cited observations in sales/campaign assets for ${audience}.`,
           evidenceIds: evidenceIds.slice(0, 3),
         },
       ],
-      potentialDifferentiators: [
-        `Verifiable evidence-backed outcomes over ungrounded claims`,
-        `Tailored solution architecture designed specifically for ${audience}`,
-        `Radical pricing transparency and frictionless onboarding`,
-      ],
-      findings: [
-        {
-          id: `find_${Date.now()}_1`,
-          category: 'Market Gap',
-          title: 'Incumbent Vulnerability & Evidence Deficit',
-          statement: `Competitors fail to address specific friction points: "${topPain}". This allows ${bName} to capture demand with targeted evidence.`,
-          type: 'GAP',
-          confidence: 'HIGH',
-          evidenceIds: evidenceIds.slice(0, 3),
-        },
-      ],
+      potentialDifferentiators:
+        diffItems.length > 0
+          ? diffItems.slice(0, 4).map((d) => d.claim)
+          : [`Verifiable evidence traceability across ${domains.length || 1} domain(s)`],
+      findings: synthesizedFindings,
       risks: [
-        'Incumbents have higher domain authority on broad search terms; focus on high-intent long-tail channels.',
-        'Market noise requires rigorous citation and verifiable proof in all customer-facing collateral.',
+        evidence.length < 4
+          ? `Limited source coverage (${evidence.length} items across ${domains.length} domain(s)) increases uncertainty; expand source URLs before major spend.`
+          : `Competitor pages may update pricing or packaging without notice; schedule recurring monitoring.`,
+        pricingItems.length === 0
+          ? `Missing pricing verification: no explicit dollar/tier figures found in crawled sources.`
+          : `Pricing sensitivity verified from ${pricingItems.length} source excerpt(s).`,
       ],
     };
   },

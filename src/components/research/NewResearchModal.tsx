@@ -392,6 +392,7 @@ Enhancv,https://enhancv.com/pricing,Visual Resume Builder,Popular for tech pivot
         targetAudience: targetAudience.trim() || 'Target customers and decision makers',
         competitorUrls,
         preferredModel,
+        researchDepth,
       });
 
       if (!job?.id) {

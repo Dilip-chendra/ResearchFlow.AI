@@ -37,7 +37,69 @@ export interface CreateJobInput {
   targetAudience: string;
   competitorUrls: string[];
   additionalUrls?: string[];
+  researchDepth?: 'quick' | 'detailed' | 'deep';
   isDemo?: boolean;
+}
+
+export const RESEARCH_DEPTH_PROFILES: Record<
+  'quick' | 'detailed' | 'deep',
+  {
+    maxUrls: number;
+    rawSliceChars: number;
+    enrichmentTimeoutMs: number;
+    maxClaimsPerSource: number;
+    maxAiBudgetMs: number;
+    tokenBudget: number;
+    maxFindings: number;
+    label: string;
+  }
+> = {
+  quick: {
+    maxUrls: 3,
+    rawSliceChars: 6_000,
+    enrichmentTimeoutMs: 3_500,
+    maxClaimsPerSource: 3,
+    maxAiBudgetMs: 5_500,
+    tokenBudget: 40_000,
+    maxFindings: 3,
+    label: 'Quick Overview',
+  },
+  detailed: {
+    maxUrls: 8,
+    rawSliceChars: 12_000,
+    enrichmentTimeoutMs: 7_500,
+    maxClaimsPerSource: 6,
+    maxAiBudgetMs: 8_500,
+    tokenBudget: 120_000,
+    maxFindings: 6,
+    label: 'Detailed Research',
+  },
+  deep: {
+    maxUrls: 15,
+    rawSliceChars: 18_000,
+    enrichmentTimeoutMs: 10_500,
+    maxClaimsPerSource: 10,
+    maxAiBudgetMs: 11_500,
+    tokenBudget: 240_000,
+    maxFindings: 10,
+    label: 'Deep Analysis',
+  },
+};
+
+function getDepthProfile(job: ResearchJob): {
+  depth: 'quick' | 'detailed' | 'deep';
+  maxUrls: number;
+  rawSliceChars: number;
+  enrichmentTimeoutMs: number;
+  maxClaimsPerSource: number;
+  maxAiBudgetMs: number;
+  tokenBudget: number;
+  maxFindings: number;
+  label: string;
+} {
+  const d: 'quick' | 'detailed' | 'deep' =
+    job.researchDepth === 'quick' || job.researchDepth === 'deep' ? job.researchDepth : 'detailed';
+  return { depth: d, ...RESEARCH_DEPTH_PROFILES[d] };
 }
 
 const MAX_SOURCES_PER_JOB = Number(process.env.RF_MAX_SOURCES || 8);
@@ -359,12 +421,16 @@ export const researchService = {
 
   createJob(input: CreateJobInput, workspaceId: string): ResearchJob {
     const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const depth = input.researchDepth === 'quick' || input.researchDepth === 'deep' ? input.researchDepth : 'detailed';
+    const profile = RESEARCH_DEPTH_PROFILES[depth];
     const allUrls = [
       ...input.competitorUrls.filter(Boolean),
       ...(input.additionalUrls || []).filter(Boolean),
     ];
 
-    const uniqueUrls = Array.from(new Set(allUrls)).slice(0, MAX_SOURCES_PER_JOB);
+    const urlCap = Math.max(MAX_SOURCES_PER_JOB, profile.maxUrls);
+    const effectiveCap = depth === 'quick' ? profile.maxUrls : urlCap;
+    const uniqueUrls = Array.from(new Set(allUrls)).slice(0, effectiveCap);
     const nowIso = new Date().toISOString();
 
     const job: ResearchJob = {
@@ -376,16 +442,17 @@ export const researchService = {
       targetAudience: input.targetAudience,
       competitorUrls: uniqueUrls.filter((u) => input.competitorUrls.includes(u)),
       additionalUrls: uniqueUrls.filter((u) => !input.competitorUrls.includes(u)),
+      researchDepth: depth,
       status: 'queued',
       currentStage: 'QUEUED',
       stages: buildInitialStages(uniqueUrls.length),
-      currentStepMessage: `Job queued for bounded research pipeline (${uniqueUrls.length} source(s))`,
+      currentStepMessage: `${profile.label} queued (${uniqueUrls.length} source(s), max ${profile.maxClaimsPerSource} claims/source)`,
       progressPercent: 5,
       sourcesCount: uniqueUrls.length,
       evidenceCount: 0,
       conflictsCount: 0,
       tasksCount: 0,
-      tokenBudget: 120_000,
+      tokenBudget: profile.tokenBudget,
       tokensUsed: 0,
       retryCount: 0,
       isDemo: input.isDemo || false,
@@ -776,17 +843,18 @@ export const researchService = {
       }
 
       case 'COLLECTING_SOURCES': {
+        const depthCfg = getDepthProfile(job);
         const pendingSources = sources.filter((s) => s.status !== 'completed');
         let completedHere = sources.filter((s) => s.status === 'completed').length;
         let failedHere = 0;
 
         if (pendingSources.length > 0) {
-          job.currentStepMessage = `Collecting ${pendingSources.length} URL(s) + deterministic free feeds concurrently...`;
+          job.currentStepMessage = `Collecting ${pendingSources.length} URL(s) + ${depthCfg.label} free feeds concurrently...`;
           db.saveResearchJob(job);
         }
 
         const existingFreeUrls = sources.map((s) => s.url);
-        const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || 7500);
+        const enrichmentTimeoutMs = Number(process.env.RF_ENRICHMENT_TIMEOUT_MS || depthCfg.enrichmentTimeoutMs);
         const enrichController = new AbortController();
         const enrichTimer = setTimeout(() => enrichController.abort(), enrichmentTimeoutMs);
         const [, enrichSettled] = await Promise.allSettled([
@@ -802,7 +870,7 @@ export const researchService = {
                 src.canonicalUrl = result.canonicalUrl;
                 src.retrievedAt = new Date().toISOString();
                 src.wordCount = result.wordCount;
-                src.rawTextSnippet = (result.rawTextSnippet || '').slice(0, 12000);
+                src.rawTextSnippet = (result.rawTextSnippet || '').slice(0, depthCfg.rawSliceChars);
 
                 if (result.success) {
                   src.status = 'completed';
@@ -828,6 +896,7 @@ export const researchService = {
                 objective: job.campaignObjective,
                 description: job.businessDescription,
                 urls: existingFreeUrls,
+                researchDepth: depthCfg.depth,
                 signal: enrichController.signal,
               });
             } finally {
@@ -929,6 +998,7 @@ export const researchService = {
       }
 
       case 'EXTRACTING_EVIDENCE': {
+        const depthCfg = getDepthProfile(job);
         const fetchedSources = db
           .listSources(job.id)
           .filter((s) => s.status === 'completed' && s.rawTextSnippet && s.rawTextSnippet.length > 40);
@@ -941,7 +1011,7 @@ export const researchService = {
         let processedSources = fetchedSources.length - toExtract.length;
 
         if (toExtract.length > 0) {
-          job.currentStepMessage = `Extracting evidence across ${toExtract.length} source(s)...`;
+          job.currentStepMessage = `Extracting evidence (${depthCfg.label}: up to ${depthCfg.maxClaimsPerSource}/source) across ${toExtract.length} source(s)...`;
           db.saveResearchJob(job);
 
           await mapWithConcurrency(toExtract, EXTRACTION_CONCURRENCY, async (src) => {
@@ -952,6 +1022,7 @@ export const researchService = {
               rawText: src.rawTextSnippet!,
               businessContext: `${job.businessName}: ${job.businessDescription}`,
               workspaceId: resolvedWsId,
+              maxItems: depthCfg.maxClaimsPerSource,
             });
 
             for (const item of extracted) {
@@ -1044,6 +1115,7 @@ export const researchService = {
       }
 
       case 'GENERATING_INTELLIGENCE': {
+        const depthCfg = getDepthProfile(job);
         const allEvidence = db.listEvidence(job.id);
         const aiEvidence = filterAiPermittedEvidence(allEvidence);
         const matches = decisionLearningService.retrieveRelevantOutcomes(
@@ -1062,6 +1134,8 @@ export const researchService = {
           evidenceList: aiEvidence,
           institutionalLearnings,
           workspaceId: resolvedWsId,
+          maxFindings: depthCfg.maxFindings,
+          researchDepth: depthCfg.depth,
         });
 
         const existingIntel = db.getIntelligenceByJobId(job.id);
@@ -1083,6 +1157,7 @@ export const researchService = {
       }
 
       case 'GENERATING_CAMPAIGNS': {
+        const depthCfg = getDepthProfile(job);
         const allEvidence = db.listEvidence(job.id);
         const aiEvidence = filterAiPermittedEvidence(allEvidence);
         const intelReport = db.getIntelligenceByJobId(job.id);
@@ -1102,9 +1177,11 @@ export const researchService = {
           workspaceId: resolvedWsId,
         });
 
+        const draftCutoffMs = Math.min(7_500, Math.round(depthCfg.maxAiBudgetMs * 0.72));
+        const qualityCutoffMs = Math.min(9_500, Math.round(depthCfg.maxAiBudgetMs * 0.88));
         const campaignElapsedAfterBrief = Date.now() - campaignStageStart;
         const channelDrafts =
-          campaignElapsedAfterBrief > 7_500
+          campaignElapsedAfterBrief > draftCutoffMs
             ? aiService.heuristicChannelDrafts({
                 businessName: job.businessName,
                 campaignBrief: briefResult,
@@ -1119,14 +1196,14 @@ export const researchService = {
 
         // Preserve strict <12s serverless stage budget for Vercel Hobby reliability
         const qualityScorecard =
-          Date.now() - campaignStageStart > 8_500
+          Date.now() - campaignStageStart > qualityCutoffMs
             ? aiService.heuristicQualityReview({
                 businessName: job.businessName,
                 campaignBrief: briefResult,
                 channelDrafts,
                 evidenceList: aiEvidence,
                 mode: 'SKIPPED_BUDGET',
-                note: 'Scored with structured evidence review to complete within cloud stage budget.',
+                note: `Scored with structured evidence review (${depthCfg.label} stage budget).`,
               })
             : await aiService.evaluateCampaignQuality({
                 businessName: job.businessName,

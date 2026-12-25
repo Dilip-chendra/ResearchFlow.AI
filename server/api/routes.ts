@@ -861,8 +861,27 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   });
 });
 
-// Ephemeral Per-Session Demo Sandbox endpoint (strictly isolated per anonymous visitor session!)
-apiRouter.post('/auth/demo', async (_req: Request, res: Response) => {
+// Ephemeral Per-Session Demo Sandbox endpoint (strictly isolated + rate-limited per visitor)
+apiRouter.post('/auth/demo', async (req: Request, res: Response) => {
+  const clientIp =
+    (typeof req.headers['x-forwarded-for'] === 'string' && req.headers['x-forwarded-for'].split(',')[0].trim()) ||
+    req.ip ||
+    'unknown';
+  try {
+    const rl = await checkDistributedRouteRateLimit(
+      `demo_init:${clientIp}`,
+      Number(process.env.RF_DEMO_RATE_LIMIT_MAX || 25),
+      3_600_000
+    );
+    if (!rl.allowed) {
+      return sendHttpError(
+        res,
+        429,
+        'Too many demo workspaces initialized recently. Please reuse your open sandbox or create a free account.',
+        'DEMO_RATE_LIMITED'
+      );
+    }
+  } catch {}
   const demoSession = db.createEphemeralDemoSession();
   ensureDemoSandboxPopulated(demoSession.workspace.id);
   await db.flushNeonWrites();
@@ -871,6 +890,7 @@ apiRouter.post('/auth/demo', async (_req: Request, res: Response) => {
     token: demoSession.token,
     workspaces: [demoSession.workspace],
     activeWorkspaceId: demoSession.workspace.id,
+    expiresAt: demoSession.workspace.expiresAt,
     isDemo: true,
   });
 });
@@ -1102,8 +1122,9 @@ apiRouter.get('/workspaces', (req: Request, res: Response) => {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Unauthenticated' });
   if (user.id === 'usr_demo_founder') {
-    const demoWs = db.getWorkspace(DEMO_WORKSPACE_ID);
-    return res.json(demoWs ? [demoWs] : []);
+    const ephemWsId = db.getDemoSessionWorkspaceId(getRequestToken(req));
+    const activeDemoWs = db.getWorkspace(ephemWsId || DEMO_WORKSPACE_ID) || db.getWorkspace(DEMO_WORKSPACE_ID);
+    return res.json(activeDemoWs ? [activeDemoWs] : []);
   }
   const workspaces = db.getWorkspacesForUser(user.id);
   res.json(workspaces);
@@ -1152,6 +1173,21 @@ apiRouter.get('/workspaces/:id', (req: Request, res: Response) => {
   if (!user) return res.status(401).json({ error: 'Unauthenticated' });
   const ws = db.getWorkspace(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  if (user.id === 'usr_demo_founder') {
+    const ephemWsId = db.getDemoSessionWorkspaceId(getRequestToken(req));
+    const allowedWsId = ephemWsId || DEMO_WORKSPACE_ID;
+    if (ws.id !== allowedWsId && ws.id !== DEMO_WORKSPACE_ID) {
+      db.recordSecurityEvent({
+        type: 'CROSS_TENANT_BLOCKED',
+        actorUserId: user.id,
+        targetWorkspaceId: ws.id,
+        endpoint: req.originalUrl,
+        summary: `Blocked cross-session demo workspace read targeting ${ws.id}`,
+      });
+      return res.status(403).json({ error: 'Forbidden: Demo session cannot access another demo workspace.' });
+    }
+    return res.json(ws);
+  }
   if (!db.isUserAuthorizedForWorkspace(user.id, ws.id)) {
     db.recordSecurityEvent({
       type: 'CROSS_TENANT_BLOCKED',
@@ -1412,6 +1448,10 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
       });
     }
 
+    const rawDepth = String(req.body?.researchDepth || 'detailed').toLowerCase();
+    const researchDepth: 'quick' | 'detailed' | 'deep' =
+      rawDepth === 'quick' || rawDepth === 'deep' ? rawDepth : 'detailed';
+
     if (req.body?.allowDuplicate !== true) {
       const existingDuplicate = researchService.findRecentDuplicateJob(
         {
@@ -1421,6 +1461,7 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
           targetAudience: targetAudience || 'Target buyers and decision makers',
           competitorUrls: competitorUrls || [],
           additionalUrls: additionalUrls || [],
+          researchDepth,
         },
         wsId
       );
@@ -1437,6 +1478,7 @@ apiRouter.post('/research/jobs', async (req: Request, res: Response) => {
         targetAudience: targetAudience || 'Target buyers and decision makers',
         competitorUrls: competitorUrls || [],
         additionalUrls: additionalUrls || [],
+        researchDepth,
       },
       wsId
     );
@@ -6658,6 +6700,7 @@ apiRouter.post('/autonomous/runs', async (req: Request, res: Response, next: any
       executeSynchronously: req.body?.executeSynchronously === true,
       offlineTestMode: req.body?.offlineTestMode === true,
     });
+    await db.flushNeonWrites();
     res.json({ success: true, run });
   } catch (err: any) {
     if (err?.message === 'UNAUTHENTICATED' || err?.message === 'UNAUTHORIZED_WORKSPACE') {
@@ -6667,9 +6710,9 @@ apiRouter.post('/autonomous/runs', async (req: Request, res: Response, next: any
   }
 });
 
-apiRouter.get('/autonomous/runs/:id', (req: Request, res: Response) => {
+apiRouter.get('/autonomous/runs/:id', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req, res);
-  const run = autonomousOrchestratorService.getRun(wsId, req.params.id);
+  const run = (await db.ensureAutonomousRunLoaded(req.params.id, wsId)) || autonomousOrchestratorService.getRun(wsId, req.params.id);
   if (!run) {
     return res.status(404).json({ error: 'Autonomous run not found in this workspace.' });
   }
@@ -6679,7 +6722,9 @@ apiRouter.get('/autonomous/runs/:id', (req: Request, res: Response) => {
 apiRouter.post('/autonomous/runs/:id/cancel', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req, res);
   try {
+    await db.ensureAutonomousRunLoaded(req.params.id, wsId);
     const run = await autonomousOrchestratorService.cancelRun(wsId, req.params.id);
+    await db.flushNeonWrites();
     res.json({ success: true, run });
   } catch (err: any) {
     res.status(404).json({ error: err?.message || 'Run not found.' });
@@ -6689,7 +6734,9 @@ apiRouter.post('/autonomous/runs/:id/cancel', async (req: Request, res: Response
 apiRouter.post('/autonomous/runs/:id/resume', async (req: Request, res: Response) => {
   const wsId = getWorkspaceId(req, res);
   try {
+    await db.ensureAutonomousRunLoaded(req.params.id, wsId);
     const run = await autonomousOrchestratorService.resumeRun(wsId, req.params.id);
+    await db.flushNeonWrites();
     res.json({ success: true, run });
   } catch (err: any) {
     res.status(404).json({ error: err?.message || 'Run not found.' });

@@ -162,6 +162,7 @@ export interface Workspace {
   targetAudience?: string;
   ownerId: string;
   isDemo?: boolean;
+  expiresAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -715,6 +716,7 @@ export interface ResearchJob {
   targetAudience: string;
   competitorUrls: string[];
   additionalUrls?: string[];
+  researchDepth?: 'quick' | 'detailed' | 'deep';
   status: JobStatus;
   currentStage?: ResearchStageKey;
   stages?: ResearchStageState[];

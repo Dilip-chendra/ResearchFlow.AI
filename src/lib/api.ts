@@ -329,6 +329,7 @@ export const api = {
     competitorUrls: string[];
     additionalUrls?: string[];
     preferredModel?: string;
+    researchDepth?: 'quick' | 'detailed' | 'deep';
   }) => request<ResearchJob>('/api/research/jobs', { method: 'POST', body: JSON.stringify(data) }),
   discoverCompetitors: (data: {
     businessName?: string;
