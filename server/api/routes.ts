@@ -220,7 +220,7 @@ apiRouter.use(async (req, res, next) => {
     }
 
     // Sliding-window rate limits on auth & expensive operations (cross-instance DB backed when Postgres configured)
-    if (reqPath.startsWith('/auth/') && reqPath !== '/auth/me' && reqPath !== '/auth/profile') {
+    if (reqPath.startsWith('/auth/') && reqPath !== '/auth/me' && reqPath !== '/auth/profile' && reqPath !== '/auth/beta-status') {
       const rl = await checkDistributedRouteRateLimit(`auth:${clientIp}:${reqPath}`, 40, 60_000);
       if (!rl.allowed) {
         db.recordOperationalMetric('rate_limit');

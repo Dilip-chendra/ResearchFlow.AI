@@ -2263,40 +2263,51 @@ var init_neonAdapter = __esm({
       async checkDistributedRateLimit(bucketKey, maxRequests, windowMs) {
         if (!this.sql) return null;
         if (!this.isAvailable()) {
-          return { allowed: false, retryAfterSec: 30, failClosed: true };
-        }
-        try {
-          await this.ensureSchema();
-          const safeWindowMs = Math.max(1e3, Math.floor(windowMs));
-          const rows = await this.sql`
-        INSERT INTO distributed_rate_limits (bucket_key, request_count, reset_at, updated_at)
-        VALUES (${bucketKey}, 1, NOW() + (${safeWindowMs} * INTERVAL '1 millisecond'), NOW())
-        ON CONFLICT (bucket_key) DO UPDATE SET
-          request_count = CASE
-            WHEN distributed_rate_limits.reset_at <= NOW() THEN 1
-            ELSE distributed_rate_limits.request_count + 1
-          END,
-          reset_at = CASE
-            WHEN distributed_rate_limits.reset_at <= NOW() THEN NOW() + (${safeWindowMs} * INTERVAL '1 millisecond')
-            ELSE distributed_rate_limits.reset_at
-          END,
-          updated_at = NOW()
-        RETURNING request_count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::integer AS retry_after_sec
-      `;
-          const row = rows?.[0];
-          if (!row) {
+          await new Promise((r) => setTimeout(r, 200));
+          if (!this.isAvailable()) {
             return { allowed: false, retryAfterSec: 30, failClosed: true };
           }
-          const count = Number(row.request_count || 0);
-          const retryAfterSec = Math.max(1, Number(row.retry_after_sec || 1));
-          if (count > maxRequests) {
-            return { allowed: false, retryAfterSec };
-          }
-          return { allowed: true, retryAfterSec: 0 };
-        } catch (err) {
-          logger.warn(`[NEON] Distributed rate limit fail-closed for ${bucketKey}:`, err?.message || err);
-          return { allowed: false, retryAfterSec: 30, failClosed: true };
         }
+        const safeWindowMs = Math.max(1e3, Math.floor(windowMs));
+        let lastErr;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            await this.ensureSchema();
+            const rows = await this.sql`
+          INSERT INTO distributed_rate_limits (bucket_key, request_count, reset_at, updated_at)
+          VALUES (${bucketKey}, 1, NOW() + (${safeWindowMs} * INTERVAL '1 millisecond'), NOW())
+          ON CONFLICT (bucket_key) DO UPDATE SET
+            request_count = CASE
+              WHEN distributed_rate_limits.reset_at <= NOW() THEN 1
+              ELSE distributed_rate_limits.request_count + 1
+            END,
+            reset_at = CASE
+              WHEN distributed_rate_limits.reset_at <= NOW() THEN NOW() + (${safeWindowMs} * INTERVAL '1 millisecond')
+              ELSE distributed_rate_limits.reset_at
+            END,
+            updated_at = NOW()
+          RETURNING request_count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::integer AS retry_after_sec
+        `;
+            const row = rows?.[0];
+            if (!row) {
+              return { allowed: false, retryAfterSec: 30, failClosed: true };
+            }
+            const count = Number(row.request_count || 0);
+            const retryAfterSec = Math.max(1, Number(row.retry_after_sec || 1));
+            if (count > maxRequests) {
+              return { allowed: false, retryAfterSec };
+            }
+            return { allowed: true, retryAfterSec: 0 };
+          } catch (err) {
+            lastErr = err;
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 150));
+              continue;
+            }
+          }
+        }
+        logger.warn(`[NEON] Distributed rate limit fail-closed for ${bucketKey}:`, lastErr?.message || lastErr);
+        return { allowed: false, retryAfterSec: 30, failClosed: true };
       }
       saveSourceQualityProfile(profile) {
         return this.execNeonWrite(`saveSourceQualityProfile(${profile.id})`, async () => {
@@ -24637,7 +24648,7 @@ var init_researchService = __esm({
             stage.completedAt = (/* @__PURE__ */ new Date()).toISOString();
             stage.durationMs = Date.now() - stageStartMs;
             if (!["awaiting_review", "approved", "completed", "partial", "failed"].includes(job.status)) {
-              job.progressPercent = this.recomputeProgressPercent(job);
+              job.progressPercent = Math.max(job.progressPercent || 0, this.recomputeProgressPercent(job));
             }
           }
           job.lastHeartbeatAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -36890,7 +36901,7 @@ apiRouter.use(async (req, res, next) => {
         correlationId
       });
     }
-    if (reqPath.startsWith("/auth/") && reqPath !== "/auth/me" && reqPath !== "/auth/profile") {
+    if (reqPath.startsWith("/auth/") && reqPath !== "/auth/me" && reqPath !== "/auth/profile" && reqPath !== "/auth/beta-status") {
       const rl = await checkDistributedRouteRateLimit(`auth:${clientIp}:${reqPath}`, 40, 6e4);
       if (!rl.allowed) {
         db.recordOperationalMetric("rate_limit");

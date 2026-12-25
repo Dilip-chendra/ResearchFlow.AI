@@ -2105,40 +2105,51 @@ export class NeonDatabaseAdapter {
   ): Promise<{ allowed: boolean; retryAfterSec: number; failClosed?: boolean } | null> {
     if (!this.sql) return null;
     if (!this.isAvailable()) {
-      return { allowed: false, retryAfterSec: 30, failClosed: true };
-    }
-    try {
-      await this.ensureSchema();
-      const safeWindowMs = Math.max(1000, Math.floor(windowMs));
-      const rows = (await this.sql`
-        INSERT INTO distributed_rate_limits (bucket_key, request_count, reset_at, updated_at)
-        VALUES (${bucketKey}, 1, NOW() + (${safeWindowMs} * INTERVAL '1 millisecond'), NOW())
-        ON CONFLICT (bucket_key) DO UPDATE SET
-          request_count = CASE
-            WHEN distributed_rate_limits.reset_at <= NOW() THEN 1
-            ELSE distributed_rate_limits.request_count + 1
-          END,
-          reset_at = CASE
-            WHEN distributed_rate_limits.reset_at <= NOW() THEN NOW() + (${safeWindowMs} * INTERVAL '1 millisecond')
-            ELSE distributed_rate_limits.reset_at
-          END,
-          updated_at = NOW()
-        RETURNING request_count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::integer AS retry_after_sec
-      `) as any[];
-      const row = rows?.[0];
-      if (!row) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (!this.isAvailable()) {
         return { allowed: false, retryAfterSec: 30, failClosed: true };
       }
-      const count = Number(row.request_count || 0);
-      const retryAfterSec = Math.max(1, Number(row.retry_after_sec || 1));
-      if (count > maxRequests) {
-        return { allowed: false, retryAfterSec };
-      }
-      return { allowed: true, retryAfterSec: 0 };
-    } catch (err: any) {
-      logger.warn(`[NEON] Distributed rate limit fail-closed for ${bucketKey}:`, err?.message || err);
-      return { allowed: false, retryAfterSec: 30, failClosed: true };
     }
+    const safeWindowMs = Math.max(1000, Math.floor(windowMs));
+    let lastErr: any;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await this.ensureSchema();
+        const rows = (await this.sql`
+          INSERT INTO distributed_rate_limits (bucket_key, request_count, reset_at, updated_at)
+          VALUES (${bucketKey}, 1, NOW() + (${safeWindowMs} * INTERVAL '1 millisecond'), NOW())
+          ON CONFLICT (bucket_key) DO UPDATE SET
+            request_count = CASE
+              WHEN distributed_rate_limits.reset_at <= NOW() THEN 1
+              ELSE distributed_rate_limits.request_count + 1
+            END,
+            reset_at = CASE
+              WHEN distributed_rate_limits.reset_at <= NOW() THEN NOW() + (${safeWindowMs} * INTERVAL '1 millisecond')
+              ELSE distributed_rate_limits.reset_at
+            END,
+            updated_at = NOW()
+          RETURNING request_count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (reset_at - NOW()))))::integer AS retry_after_sec
+        `) as any[];
+        const row = rows?.[0];
+        if (!row) {
+          return { allowed: false, retryAfterSec: 30, failClosed: true };
+        }
+        const count = Number(row.request_count || 0);
+        const retryAfterSec = Math.max(1, Number(row.retry_after_sec || 1));
+        if (count > maxRequests) {
+          return { allowed: false, retryAfterSec };
+        }
+        return { allowed: true, retryAfterSec: 0 };
+      } catch (err: any) {
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
+      }
+    }
+    logger.warn(`[NEON] Distributed rate limit fail-closed for ${bucketKey}:`, lastErr?.message || lastErr);
+    return { allowed: false, retryAfterSec: 30, failClosed: true };
   }
 
   public saveSourceQualityProfile(profile: SourceQualityProfile): Promise<void> {

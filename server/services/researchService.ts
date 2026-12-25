@@ -706,7 +706,7 @@ export const researchService = {
         stage.completedAt = new Date().toISOString();
         stage.durationMs = Date.now() - stageStartMs;
         if (!['awaiting_review', 'approved', 'completed', 'partial', 'failed'].includes(job.status)) {
-          job.progressPercent = this.recomputeProgressPercent(job);
+          job.progressPercent = Math.max(job.progressPercent || 0, this.recomputeProgressPercent(job));
         }
       }
 
